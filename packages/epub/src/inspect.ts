@@ -1,4 +1,10 @@
-import { EPUB, type Contributor, type LanguageMap, type TocItem } from "foliate-js/epub.js";
+import {
+  EPUB,
+  type Contributor,
+  type EpubLoader,
+  type LanguageMap,
+  type TocItem,
+} from "foliate-js/epub.js";
 import { BlobReader, BlobWriter, configure, TextWriter, ZipReader } from "foliate-js/vendor/zip.js";
 import { countBefore, PositionCounter } from "./positions";
 
@@ -74,13 +80,7 @@ export async function inspectEpub(file: Blob): Promise<BookFacts> {
   }
 }
 
-interface ZipLoader {
-  loadText(name: string): Promise<string> | null;
-  loadBlob(name: string, type?: string): Promise<Blob> | null;
-  getSize(name: string): number;
-}
-
-async function zipLoader(zip: ZipReader): Promise<ZipLoader> {
+async function zipLoader(zip: ZipReader): Promise<EpubLoader> {
   configure({ useWebWorkers: false });
   const entries = new Map((await zip.getEntries()).map((entry) => [entry.filename, entry]));
   return {
@@ -150,7 +150,7 @@ function* flattenToc(items: TocItem[], depth = 0): Generator<{ item: TocItem; de
   }
 }
 
-async function readCover(book: EPUB, loader: ZipLoader): Promise<Blob | null> {
+async function readCover(book: EPUB, loader: EpubLoader): Promise<Blob | null> {
   const cover = book.resources.cover;
   if (!cover?.href || !cover.mediaType.startsWith("image/")) return null;
   const blob = await loader.loadBlob(cover.href, cover.mediaType);

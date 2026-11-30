@@ -1,5 +1,6 @@
 import { Dexie, type EntityTable } from "dexie";
-import type { Book, Chapter } from "./book";
+import type { Chapter } from "@margin/epub";
+import type { Book } from "./book";
 
 export interface BookRecord extends Book {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -49,7 +50,7 @@ export class FileStore {
     try {
       await root.removeEntry(name, { recursive: true });
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+      if (!isNotFound(error)) throw error;
     }
   }
 
@@ -71,7 +72,7 @@ export class FileStore {
       const file = await (await this.dir.getFileHandle(key)).getFile();
       return new Blob([file], { type });
     } catch (error) {
-      if (error instanceof DOMException && error.name === "NotFoundError") return null;
+      if (isNotFound(error)) return null;
       throw error;
     }
   }
@@ -79,6 +80,10 @@ export class FileStore {
   async delete(key: string): Promise<void> {
     await this.dir.removeEntry(key).catch(() => {});
   }
+}
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "NotFoundError";
 }
 
 export const bookFileKey = (contentHash: string) => `${contentHash}.epub`;

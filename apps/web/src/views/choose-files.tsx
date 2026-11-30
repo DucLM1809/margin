@@ -55,6 +55,6 @@ export function ChooseFiles() {
 
 function failureMessage(outcome: Extract<ImportOutcome, { status: "failed" }>): string {
   return outcome.reason === "duplicate"
-    ? t("library.import.duplicate", { file: outcome.file })
+    ? t("library.import.duplicate")
     : t("library.import.failed", { file: outcome.file });
 }

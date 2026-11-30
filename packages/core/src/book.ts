@@ -1,3 +1,5 @@
+export type { Chapter } from "@margin/epub";
+
 /** Where the reader is with a Book (see CONTEXT.md). */
 export type BookStatus = "NEW" | "READING" | "FINISHED";
 
@@ -24,15 +26,6 @@ export interface Book {
   favorite: boolean;
   /** Milliseconds since the epoch. */
   addedAt: number;
-}
-
-/** One entry in a Book's table of contents, in reading order. */
-export interface Chapter {
-  title: string;
-  /** Nesting level in the table of contents; 0 is top level. */
-  depth: number;
-  /** The Page the chapter starts on (1-based). */
-  page: number;
 }
 
 /** Background and title colours for Generated covers, all with readable contrast. */

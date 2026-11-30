@@ -44,7 +44,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   const db = openDatabase(name);
   // Not awaited: some browsers answer with a permission prompt.
   void keepStorage().catch(() => {});
-  const [, files] = await Promise.all([db.open(), FileStore.open(name)]);
+  const [, fileStore] = await Promise.all([db.open(), FileStore.open(name)]);
 
   async function importFile(file: File): Promise<ImportOutcome> {
     let facts: BookFacts;
@@ -88,8 +88,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     const bookKey = bookFileKey(facts.contentHash);
     const coverKey = coverFileKey(facts.contentHash);
     try {
-      await files.write(bookKey, file);
-      if (facts.cover) await files.write(coverKey, facts.cover);
+      await fileStore.write(bookKey, file);
+      if (facts.cover) await fileStore.write(coverKey, facts.cover);
       await db.transaction("rw", db.books, db.bookTexts, async () => {
         await db.books.add(record);
         await db.bookTexts.add({
@@ -99,7 +99,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         });
       });
     } catch (error) {
-      await Promise.all([files.delete(bookKey), files.delete(coverKey)]);
+      await Promise.all([fileStore.delete(bookKey), fileStore.delete(coverKey)]);
       throw error;
     }
     return toBook(record);
@@ -110,9 +110,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const records = await db.books.filter((book) => book.removedAt === null).toArray();
       return records.sort((a, b) => a.addedAt - b.addedAt).map(toBook);
     },
-    async import(list) {
+    async import(files) {
       const outcomes: ImportOutcome[] = [];
-      for (const file of list) outcomes.push(await importFile(file));
+      for (const file of files) outcomes.push(await importFile(file));
       return outcomes;
     },
     async chapters(bookId) {
@@ -121,7 +121,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async cover(bookId) {
       const record = await db.books.get(bookId);
       if (!record?.coverType) return null;
-      return files.read(coverFileKey(record.contentHash), record.coverType);
+      return fileStore.read(coverFileKey(record.contentHash), record.coverType);
     },
     close() {
       db.close();

@@ -23,7 +23,7 @@ const FOREGROUND: Record<CoverColour, string> = {
   cream: "text-cv-cream",
 };
 
-export type BookCoverProps = { title: string; className?: string } & (
+export type BookCoverProps = { title: string } & (
   | {
       kind: "image";
       /** Object or asset URL of the cover image; null while it loads. */
@@ -37,10 +37,8 @@ export type BookCoverProps = { title: string; className?: string } & (
  * hand-lettered title). Decorative: the Book's title is always shown beside it.
  */
 export function BookCover(props: BookCoverProps) {
-  const frame = cn(
-    "@container relative aspect-[2/3] w-full overflow-hidden rounded-sm shadow-[0_1px_2px_rgb(26_23_20/0.12),0_6px_16px_-6px_rgb(26_23_20/0.28)]",
-    props.className,
-  );
+  const frame =
+    "@container relative aspect-[2/3] w-full overflow-hidden rounded-sm shadow-[0_1px_2px_rgb(26_23_20/0.12),0_6px_16px_-6px_rgb(26_23_20/0.28)]";
 
   if (props.kind === "image") {
     return (

@@ -16,7 +16,7 @@ export const en = {
   "library.books": "Books",
   "library.import.adding": "Adding your book…",
   "library.import.failed": "Margin couldn’t open {file}.",
-  "library.import.duplicate": "{file} is already in your library.",
+  "library.import.duplicate": "Already in your library.",
   "book.status.new": "New",
 } as const;
 
