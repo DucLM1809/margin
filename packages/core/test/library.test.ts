@@ -1,18 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { openLibrary, type Library } from "../src/index";
-
-const opened: Library[] = [];
-
-async function freshLibrary(): Promise<Library> {
-  const library = await openLibrary({ name: `test-${crypto.randomUUID()}` });
-  opened.push(library);
-  return library;
-}
-
-afterEach(async () => {
-  await Promise.all(opened.splice(0).map((library) => library.destroy()));
-  vi.restoreAllMocks();
-});
+import { describe, expect, it, vi } from "vitest";
+import { freshLibrary } from "./library-helper";
 
 describe("Library", () => {
   it("has no Books when first opened", async () => {

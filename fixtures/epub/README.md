@@ -1,0 +1,44 @@
+# Fixture EPUBs
+
+Real, freely redistributable EPUBs that the Library tests (`packages/core/test`) and the
+Playwright tests (`apps/web/e2e`) import. Files are committed unchanged, as downloaded on
+30 November 2026; their SHA-256 hashes are asserted in `packages/core/test/import.test.ts`,
+so replacing a file means updating its expected values there.
+
+## Standard Ebooks
+
+Downloaded from [standardebooks.org](https://standardebooks.org). Each file's `dc:rights`
+states that the source text and artwork are believed to be in the United States public
+domain and that Standard Ebooks' own contributions are dedicated to the public domain under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| File                                                                    | Book                                         | Source                                                                                             |
+| ----------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `arthur-conan-doyle_a-study-in-scarlet.epub`                            | A Study in Scarlet, Arthur Conan Doyle       | https://standardebooks.org/ebooks/arthur-conan-doyle/a-study-in-scarlet                            |
+| `h-g-wells_the-time-machine.epub`                                       | The Time Machine, H. G. Wells                | https://standardebooks.org/ebooks/h-g-wells/the-time-machine                                       |
+| `jane-austen_pride-and-prejudice.epub`                                  | Pride and Prejudice, Jane Austen             | https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice                                  |
+| `joseph-conrad_short-fiction.epub`                                      | Short Fiction, Joseph Conrad (1.5 MB)        | https://standardebooks.org/ebooks/joseph-conrad/short-fiction                                      |
+| `kate-chopin_the-awakening.epub`                                        | The Awakening, Kate Chopin                   | https://standardebooks.org/ebooks/kate-chopin/the-awakening                                        |
+| `mary-shelley_frankenstein.epub`                                        | Frankenstein, Mary Shelley                   | https://standardebooks.org/ebooks/mary-shelley/frankenstein                                        |
+| `oscar-wilde_the-importance-of-being-earnest.epub`                      | The Importance of Being Earnest, Oscar Wilde | https://standardebooks.org/ebooks/oscar-wilde/the-importance-of-being-earnest                      |
+| `robert-louis-stevenson_the-strange-case-of-dr-jekyll-and-mr-hyde.epub` | Dr. Jekyll and Mr. Hyde, R. L. Stevenson     | https://standardebooks.org/ebooks/robert-louis-stevenson/the-strange-case-of-dr-jekyll-and-mr-hyde |
+
+## Project Gutenberg
+
+Messier, machine-made EPUB 2 files: NCX navigation, a cover found only through the legacy
+`<meta name="cover">`, and front matter split into odd sections. Each is public domain in the
+United States (`dc:rights`: "Public domain in the USA."), and each file carries the Project
+Gutenberg License, which allows redistribution of the unchanged file with that licence
+included. Downloaded from the Project Gutenberg mirror at gutenberg.pglaf.org.
+
+| File                             | Book                                                                                 | Source                              |
+| -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
+| `gutenberg-84_frankenstein.epub` | Frankenstein; or, The modern Prometheus (another edition of the Standard Ebooks one) | https://www.gutenberg.org/ebooks/84 |
+
+## Synthetic
+
+Made for Margin's tests and dedicated to the public domain under CC0.
+
+| File                      | What it is                                                 |
+| ------------------------- | ---------------------------------------------------------- |
+| `synthetic/no-cover.epub` | A two-chapter EPUB 3 with no cover image (Generated cover) |

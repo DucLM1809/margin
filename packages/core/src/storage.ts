@@ -1,13 +1,26 @@
 import { Dexie, type EntityTable } from "dexie";
-import type { Book } from "./book";
+import type { Book, Chapter } from "./book";
 
 export interface BookRecord extends Book {
+  /** Media type of the cover image in the file store, when the Book has one. */
+  coverType: string | null;
+  lastOpenedAt: number | null;
+  finishedAt: number | null;
   updatedAt: number;
   removedAt: number | null;
 }
 
+/** What the reader needs from a Book's text, kept apart from the list of Books. */
+export interface BookTextRecord {
+  bookId: string;
+  chapters: Chapter[];
+  /** CFI of each Page's first character; positions[0] is Page 1. */
+  positions: string[];
+}
+
 export type MarginDatabase = Dexie & {
   books: EntityTable<BookRecord, "id">;
+  bookTexts: EntityTable<BookTextRecord, "bookId">;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -15,19 +28,61 @@ export function openDatabase(name: string): MarginDatabase {
   db.version(1).stores({
     books: "id, updatedAt",
   });
+  db.version(2).stores({
+    books: "id, &contentHash, updatedAt",
+    bookTexts: "bookId",
+  });
   return db;
 }
 
-/** Book files and covers live in OPFS, one directory per library. */
-export async function openFileStore(name: string): Promise<FileSystemDirectoryHandle> {
-  const root = await navigator.storage.getDirectory();
-  return root.getDirectoryHandle(name, { create: true });
+/** Book files and covers live in OPFS, one directory per library, named by content hash. */
+export class FileStore {
+  constructor(private readonly dir: FileSystemDirectoryHandle) {}
+
+  static async open(name: string): Promise<FileStore> {
+    const root = await navigator.storage.getDirectory();
+    return new FileStore(await root.getDirectoryHandle(name, { create: true }));
+  }
+
+  static async remove(name: string): Promise<void> {
+    const root = await navigator.storage.getDirectory();
+    try {
+      await root.removeEntry(name, { recursive: true });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+    }
+  }
+
+  async write(key: string, blob: Blob): Promise<void> {
+    const handle = await this.dir.getFileHandle(key, { create: true });
+    const writable = await handle.createWritable();
+    try {
+      await writable.write(blob);
+      await writable.close();
+    } catch (error) {
+      await writable.abort().catch(() => {});
+      throw error;
+    }
+  }
+
+  /** The stored bytes, or null when nothing is stored under the key. */
+  async read(key: string, type: string): Promise<Blob | null> {
+    try {
+      const file = await (await this.dir.getFileHandle(key)).getFile();
+      return new Blob([file], { type });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotFoundError") return null;
+      throw error;
+    }
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.dir.removeEntry(key).catch(() => {});
+  }
 }
 
-export async function removeFileStore(name: string): Promise<void> {
-  const root = await navigator.storage.getDirectory();
-  await root.removeEntry(name, { recursive: true });
-}
+export const bookFileKey = (contentHash: string) => `${contentHash}.epub`;
+export const coverFileKey = (contentHash: string) => `${contentHash}.cover`;
 
 /** Ask the browser not to evict the library when space runs low. */
 export async function keepStorage(): Promise<void> {

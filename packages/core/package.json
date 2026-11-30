@@ -11,10 +11,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@margin/epub": "workspace:*",
     "dexie": "4.4.7"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "5.1.2",
+    "fflate": "0.8.2",
     "playwright": "1.65.1",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

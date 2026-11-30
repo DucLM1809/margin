@@ -13,6 +13,11 @@ export const en = {
     "Your books stay on this device, and Margin opens them with no network.",
   "library.empty.chooseFiles": "Choose files",
   "library.empty.footnote": "Works with DRM-free EPUB 2 and EPUB 3.",
+  "library.books": "Books",
+  "library.import.adding": "Adding your book…",
+  "library.import.failed": "Margin couldn’t open {file}.",
+  "library.import.duplicate": "{file} is already in your library.",
+  "book.status.new": "New",
 } as const;
 
 export type MessageKey = keyof typeof en;
