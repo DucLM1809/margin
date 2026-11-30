@@ -1,0 +1,3 @@
+# A Page is a fixed 1,024-character position, not a Screen
+
+EPUBs have no fixed pages, and what fits on a Screen changes with text size, typeface, spacing, margins and device. We define a Page as every 1,024 characters of a Book's text (a Readium-style positions list), so "Page 4 of 318" names the same place on every Device and at every setting, and Bookmarks, export and Sync can cite it. The cost: a Page turn moves one Screen, which can span less than one Page at large text sizes or more than one at small sizes, so the Page shown in the footer (the Page of the first character on the Screen) does not always change by exactly one. Reading positions themselves are stored as CFIs; Pages are labels computed from them.

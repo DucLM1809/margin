@@ -1,0 +1,75 @@
+# Margin
+
+A local-first reader for DRM-free, reflowable EPUBs that people already own. Books live on the device; only metadata, reading positions and annotations move between devices.
+
+## Library
+
+**Book**:
+One DRM-free, reflowable EPUB 2 or 3 in the user's library, identified across devices by the hash of its file.
+_Avoid_: Title, ebook, file
+
+**Book status**:
+Where the reader is with a Book: New until the first Page turn past the opening Screen, then Reading, and Finished only when the user marks it so.
+_Avoid_: Done, complete, read
+
+**Import**:
+Bringing an EPUB file into the library on this device, ending with a Book or a failure.
+_Avoid_: Upload, add (as a noun)
+
+**Remove**:
+Taking a Book off this Device: its file is deleted, but its Highlights, Notes, Bookmarks and Reading position are kept, and importing the same file again brings the Book back with them.
+_Avoid_: Delete
+
+**Generated cover**:
+A typographic cover (colour plus hand-lettered title) made for a Book whose EPUB has no cover image.
+_Avoid_: Placeholder cover
+
+## Reading
+
+**Page**:
+A fixed position in a Book, every 1,024 characters of text; "Page 4 of 318" means the same place on every device and at every text size.
+_Avoid_: Printed page, publisher page
+
+**Screen**:
+The text visible in the reader right now; how many Pages it spans depends on text size, typeface, spacing and margins.
+_Avoid_: Page (for what is on screen), view
+
+**Page turn**:
+Moving the reader forward or back by one Screen.
+_Avoid_: Page flip
+
+**Spread**:
+Two Screens shown side by side as facing pages on wide displays.
+
+**Reading position**:
+Where the user is in a Book, stored as a CFI; the latest one wins across devices.
+_Avoid_: Progress (for the location itself), last page
+
+**CFI**:
+EPUB Canonical Fragment Identifier: a stable pointer to a location or range inside a Book.
+
+**Reading settings**:
+The user's one set of theme, typeface, text size, line spacing, margins and page-turn style, applied to every Book.
+_Avoid_: Book settings, preferences
+
+**Bookmark**:
+A saved Reading position the user marked deliberately, shown with its Page and a snippet.
+
+## Annotations
+
+**Highlight**:
+A saved text range in a Book with a colour: Yellow, Green or Pink.
+_Avoid_: Annotation, mark, butter/sage/blush (those are design token names only)
+
+**Note**:
+Free text attached to a Highlight; it has no existence without one.
+_Avoid_: Comment, annotation
+
+## Sync
+
+**Device**:
+One phone, tablet or computer signed in to the user's account.
+
+**Sync**:
+Moving Book metadata, Reading positions, Bookmarks, Highlights, Collections and settings between the user's Devices; the EPUB file itself never leaves the Device.
+_Avoid_: Backup, cloud library
