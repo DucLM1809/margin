@@ -1,0 +1,76 @@
+/*
+ * Margin design tokens (SRS section 6). Raw values only; theme.css maps them
+ * onto Tailwind and the shadcn/ui variable set.
+ */
+:root {
+  --paper: #f3ece0;
+  --paper-2: #eae0cf;
+  --card: #fbf7f0;
+  --line: #dacfbd;
+  --line-soft: #e8dfd0;
+  --line-drop: #b9a98f;
+
+  --ink: #1a1714;
+  --ink-hover: #3a332c;
+  --ink-2: #5c5348;
+  --on-ink: #fbf7f0;
+  --on-ink-2: #f08a4b;
+
+  --orange: #e8611c;
+  --orange-ink: #a63d0b;
+  --orange-tint: #f8d9c4;
+
+  --forest: #1f3a2f;
+  --forest-2: #2b4c3f;
+  --forest-track: #36544a;
+  --on-forest: #f3ece0;
+  --on-forest-2: #c9d3c7;
+
+  --hl-butter: #f6dd9a;
+  --hl-sage: #cfdcc4;
+  --hl-blush: #f4cfc9;
+  --sw-butter: #d9a021;
+  --sw-sage: #5e8b6c;
+  --sw-blush: #c9635a;
+
+  --danger: #9e2b1e;
+  --danger-tint: #f6d6cf;
+
+  --cv-orange: #e8611c;
+  --cv-ink: #1a1714;
+  --cv-forest: #2e4a3d;
+  --cv-sage: #a9b89f;
+  --cv-blush: #f0bfba;
+  --cv-butter: #f1dca7;
+  --cv-cream: #fbf7f0;
+
+  --heat-0: #e3d8c6;
+  --heat-1: #f8d9c4;
+  --heat-2: #f2a574;
+  --heat-3: #e8611c;
+  --heat-4: #a63d0b;
+
+  --reader-day: #fbf7f0;
+  --reader-paper: #f6e7c2;
+  --reader-night: #1f3a2f;
+
+  --hover: rgb(26 23 20 / 0.06);
+  --hover-forest: rgb(243 236 224 / 0.1);
+  --scrim: rgb(26 23 20 / 0.42);
+
+  --face-display: "Literata", Georgia, serif;
+  --face-ui: "Figtree", system-ui, sans-serif;
+  --face-hand: "Gochi Hand", "Comic Sans MS", cursive;
+  --read-literata: "Literata", Georgia, serif;
+  --read-source: "Source Serif 4", Georgia, serif;
+  --read-atkinson: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  --shape-button: 8px;
+  --shape-chip: 20px;
+  --shape-sheet: 28px;
+
+  --motion-press: 140ms;
+  --motion-favorite: 340ms;
+  --motion-toast: 350ms;
+  --motion-shimmer: 1.5s;
+}
