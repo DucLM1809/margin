@@ -14,8 +14,12 @@ function EmptyLibrary() {
   return (
     <>
       <header className="flex flex-col">
-        <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">{t("library.title")}</h1>
-        <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">{t("library.empty.subtitle")}</p>
+        <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
+          {t("library.title")}
+        </h1>
+        <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">
+          {t("library.empty.subtitle")}
+        </p>
         <Underline width={130} />
       </header>
 
@@ -25,18 +29,23 @@ function EmptyLibrary() {
       >
         <EmptyShelf />
         <div className="flex flex-col items-center gap-2">
-          <h2 id="drop-heading" className="m-0 font-display text-[clamp(26px,4vw,34px)] font-extrabold tracking-[-0.02em]">
+          <h2
+            id="drop-heading"
+            className="m-0 font-display text-[clamp(26px,4vw,34px)] font-extrabold tracking-[-0.02em]"
+          >
             {t("library.empty.dropTitle")}
           </h2>
-          <p className="m-0 max-w-[460px] text-base leading-normal text-ink-2">{t("library.empty.dropBody")}</p>
+          <p className="m-0 max-w-[460px] text-base leading-normal text-ink-2">
+            {t("library.empty.dropBody")}
+          </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2.5">
-          <Button disabled>
-            {t("library.empty.chooseFiles")}
-          </Button>
+          <Button disabled>{t("library.empty.chooseFiles")}</Button>
         </div>
       </section>
-      <p className="m-0 font-hand text-[21px] leading-[1.3] text-orange-ink">{t("library.empty.footnote")}</p>
+      <p className="m-0 font-hand text-[21px] leading-[1.3] text-orange-ink">
+        {t("library.empty.footnote")}
+      </p>
     </>
   );
 }
@@ -47,16 +56,33 @@ const ADD_SLOT = 2;
 
 function EmptyShelf() {
   return (
-    <div aria-hidden="true" className="grid w-[min(100%,560px)] grid-cols-5 gap-[18px] border-b-4 border-ink pb-3.5">
+    <div
+      aria-hidden="true"
+      className="grid w-[min(100%,560px)] grid-cols-5 gap-[18px] border-b-4 border-ink pb-3.5"
+    >
       {SHELF_SLOTS.map((slot) =>
         slot === ADD_SLOT ? (
-          <div key={slot} className="flex aspect-[2/3] items-center justify-center rounded-sm border-2 border-dashed border-orange text-orange-ink">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <div
+            key={slot}
+            className="flex aspect-[2/3] items-center justify-center rounded-sm border-2 border-dashed border-orange text-orange-ink"
+          >
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            >
               <path d="M12 5v14M5 12h14" />
             </svg>
           </div>
         ) : (
-          <div key={slot} className="aspect-[2/3] rounded-sm border-2 border-dashed border-line-drop" />
+          <div
+            key={slot}
+            className="aspect-[2/3] rounded-sm border-2 border-dashed border-line-drop"
+          />
         ),
       )}
     </div>
