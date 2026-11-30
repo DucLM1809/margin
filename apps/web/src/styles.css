@@ -1,0 +1,23 @@
+@import "tailwindcss";
+@import "@margin/tokens/theme.css";
+@source "../../../packages/ui/src";
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--face-ui);
+  }
+  :where(a, button, input, textarea):focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  .on-forest :where(a, button, input):focus-visible {
+    outline-color: var(--on-forest);
+  }
+}
