@@ -9,8 +9,14 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: { baseURL: "http://localhost:4173", trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "phone-width", use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 } } },
+    {
+      name: "desktop",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "phone-width",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 } },
+    },
   ],
   webServer: {
     // CI builds once beforehand (turbo e2e depends on build); locally build here.

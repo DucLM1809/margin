@@ -9,7 +9,8 @@ export const en = {
   "library.title": "Library",
   "library.empty.subtitle": "No books yet",
   "library.empty.dropTitle": "Drop .epub files here",
-  "library.empty.dropBody": "Your books stay on this device, and Margin opens them with no network.",
+  "library.empty.dropBody":
+    "Your books stay on this device, and Margin opens them with no network.",
   "library.empty.chooseFiles": "Choose files",
   "library.empty.footnote": "Works with DRM-free EPUB 2 and EPUB 3.",
 } as const;

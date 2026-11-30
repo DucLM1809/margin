@@ -18,10 +18,9 @@ test("opens to an empty library", async ({ page }) => {
 
   await expect(page).toHaveURL("/library");
   await expectEmptyLibrary(page);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library" }),
+  ).toHaveAttribute("aria-current", "page");
 });
 
 test("shows the splash while the library opens", async ({ page }) => {
@@ -48,7 +47,9 @@ test("empty library fits the window without sideways scrolling", async ({ page }
   await page.goto("/library");
   await expectEmptyLibrary(page);
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
@@ -63,7 +64,10 @@ test("opens with the network off after one visit", async ({ page, context }) => 
   await expectEmptyLibrary(page);
 });
 
-test("opens from the start page with the network off after one visit", async ({ page, context }) => {
+test("opens from the start page with the network off after one visit", async ({
+  page,
+  context,
+}) => {
   await page.goto("/");
   await expectEmptyLibrary(page);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -80,7 +84,10 @@ test("page title and manifest come from the message catalog", async ({ page }) =
 
   await expect(page).toHaveTitle("Margin");
   const manifest = await (await page.request.get("/manifest.webmanifest")).json();
-  expect(manifest).toMatchObject({ name: "Margin", description: "Your books, read your way, with room in the margin." });
+  expect(manifest).toMatchObject({
+    name: "Margin",
+    description: "Your books, read your way, with room in the margin.",
+  });
 });
 
 test("loads no fonts from Google", async ({ page }) => {
