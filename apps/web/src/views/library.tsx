@@ -4,7 +4,7 @@ import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Underline } from "./underline";
 
-export function LibraryScreen() {
+export function LibraryView() {
   const { books } = useLibrary();
   return <AppShell>{books.length === 0 ? <EmptyLibrary /> : null}</AppShell>;
 }
@@ -41,12 +41,15 @@ function EmptyLibrary() {
   );
 }
 
+const SHELF_SLOTS = [0, 1, 2, 3, 4];
+/** The middle slot carries the plus sign. */
+const ADD_SLOT = 2;
+
 function EmptyShelf() {
-  const slots = [0, 1, 2, 3, 4];
   return (
     <div aria-hidden="true" className="grid w-[min(100%,560px)] grid-cols-5 gap-[18px] border-b-4 border-ink pb-3.5">
-      {slots.map((slot) =>
-        slot === 2 ? (
+      {SHELF_SLOTS.map((slot) =>
+        slot === ADD_SLOT ? (
           <div key={slot} className="flex aspect-[2/3] items-center justify-center rounded-sm border-2 border-dashed border-orange text-orange-ink">
             <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <path d="M12 5v14M5 12h14" />

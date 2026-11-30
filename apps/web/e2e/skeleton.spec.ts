@@ -44,7 +44,7 @@ test("empty library has no serious accessibility issues", async ({ page }) => {
   await expectNoSeriousAxeIssues(page);
 });
 
-test("empty library fits the screen without sideways scrolling", async ({ page }) => {
+test("empty library fits the window without sideways scrolling", async ({ page }) => {
   await page.goto("/library");
   await expectEmptyLibrary(page);
 
@@ -61,6 +61,26 @@ test("opens with the network off after one visit", async ({ page, context }) => 
   await page.reload();
 
   await expectEmptyLibrary(page);
+});
+
+test("opens from the start page with the network off after one visit", async ({ page, context }) => {
+  await page.goto("/");
+  await expectEmptyLibrary(page);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+  await context.setOffline(true);
+  await page.goto("/");
+
+  await expect(page).toHaveURL("/library");
+  await expectEmptyLibrary(page);
+});
+
+test("page title and manifest come from the message catalog", async ({ page }) => {
+  await page.goto("/library");
+
+  await expect(page).toHaveTitle("Margin");
+  const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+  expect(manifest).toMatchObject({ name: "Margin", description: "Your books, read your way, with room in the margin." });
 });
 
 test("loads no fonts from Google", async ({ page }) => {

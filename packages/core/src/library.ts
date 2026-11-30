@@ -26,7 +26,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
 
   return {
     async books() {
-      const records = await db.books.filter((book) => book.deletedAt === null).toArray();
+      const records = await db.books.filter((book) => book.removedAt === null).toArray();
       return records.map(({ id, title, author }) => ({ id, title, author }));
     },
     close() {

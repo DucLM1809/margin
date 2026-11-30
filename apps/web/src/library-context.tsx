@@ -1,6 +1,6 @@
 import { openLibrary, type Book, type Library } from "@margin/core";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
-import { Splash } from "./screens/splash";
+import { Splash } from "./views/splash";
 
 interface LibraryState {
   library: Library;

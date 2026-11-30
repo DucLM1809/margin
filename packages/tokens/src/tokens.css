@@ -65,7 +65,11 @@
   --read-source: "Source Serif 4", Georgia, serif;
   --read-atkinson: "Atkinson Hyperlegible", system-ui, sans-serif;
 
+  --shape-cover: 4px;
   --shape-button: 8px;
+  --shape-nav: 10px;
+  --shape-card: 14px;
+  --shape-panel: 22px;
   --shape-chip: 20px;
   --shape-sheet: 28px;
 

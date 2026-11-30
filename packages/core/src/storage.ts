@@ -3,7 +3,7 @@ import type { Book } from "./book";
 
 export interface BookRecord extends Book {
   updatedAt: number;
-  deletedAt: number | null;
+  removedAt: number | null;
 }
 
 export type MarginDatabase = Dexie & {

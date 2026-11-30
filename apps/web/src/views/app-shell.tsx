@@ -3,7 +3,7 @@ import { NavLink } from "react-router";
 import { t } from "../i18n/t";
 import { Underline } from "./underline";
 
-/** Desktop layout: left sidebar navigation, then the screen. Stacks at phone width. */
+/** Desktop layout: left sidebar navigation, then the current view. Stacks at phone width. */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-wrap items-stretch bg-paper text-ink">

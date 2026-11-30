@@ -1,6 +1,7 @@
 /*
  * Tailwind v4 theme generated from Margin tokens, plus the shadcn/ui variable
  * mapping from SRS section 6 ("Theme mapping"). Import after tailwindcss.
+ * Motion tokens have no Tailwind namespace; use them as duration-(--motion-press).
  */
 @import "./tokens.css";
 
@@ -66,17 +67,40 @@
   --color-danger: var(--danger);
   --color-danger-tint: var(--danger-tint);
   --color-hover: var(--hover);
+  --color-hover-forest: var(--hover-forest);
+  --color-scrim: var(--scrim);
+  --color-hl-butter: var(--hl-butter);
+  --color-hl-sage: var(--hl-sage);
+  --color-hl-blush: var(--hl-blush);
+  --color-sw-butter: var(--sw-butter);
+  --color-sw-sage: var(--sw-sage);
+  --color-sw-blush: var(--sw-blush);
+  --color-cv-orange: var(--cv-orange);
+  --color-cv-ink: var(--cv-ink);
+  --color-cv-forest: var(--cv-forest);
+  --color-cv-sage: var(--cv-sage);
+  --color-cv-blush: var(--cv-blush);
+  --color-cv-butter: var(--cv-butter);
+  --color-cv-cream: var(--cv-cream);
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-reader-day: var(--reader-day);
+  --color-reader-paper: var(--reader-paper);
+  --color-reader-night: var(--reader-night);
 
   --font-display: var(--face-display);
   --font-ui: var(--face-ui);
   --font-hand: var(--face-hand);
   --font-sans: var(--face-ui);
 
-  --radius-sm: 4px;
+  --radius-sm: var(--shape-cover);
   --radius-md: var(--shape-button);
-  --radius-lg: 10px;
-  --radius-xl: 14px;
-  --radius-2xl: 22px;
+  --radius-lg: var(--shape-nav);
+  --radius-xl: var(--shape-card);
+  --radius-2xl: var(--shape-panel);
   --radius-chip: var(--shape-chip);
   --radius-sheet: var(--shape-sheet);
 }

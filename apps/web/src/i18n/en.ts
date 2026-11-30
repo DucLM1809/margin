@@ -1,6 +1,7 @@
 /** English message catalog. Every visible string in the app comes from here. */
 export const en = {
   "app.name": "Margin",
+  "app.description": "Your books, read your way, with room in the margin.",
   "splash.tagline": "with room in the margin",
   "splash.status": "Opening your library",
   "nav.main": "Main",
