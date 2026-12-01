@@ -10,6 +10,7 @@ Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, s
 | `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …) |
 | `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                           |
 | `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it     |
+| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge  |
 | `CLAUDE.md`                                  | Project instructions Claude reads every session                                                  |
 | `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                       |
 | `docs/adr/`                                  | Architecture decision records; skills read and add to them                                       |
@@ -58,7 +59,15 @@ The repo has already been configured for these skills (the job of `/setup-matt-p
 2. **Specify.** `/to-spec` turns the conversation into a spec issue. `/to-tickets` breaks it into small tickets with blocking links. `/triage` moves issues through the labels.
 3. **Build.** `/implement` (one ticket) or `/implement-spec` (a whole spec) drive `/tdd` red-green-refactor at agreed seams.
 4. **Review.** `/code-review` checks the diff against this repo's standards and against the originating issue.
-5. **Ship.** Open a PR against `main` from a feature branch. CI and a Vercel preview run on it; the code owner merges.
+5. **Ship.** Open a PR against `main` from a feature branch. CI and a Vercel preview run on it, and the `Claude review` workflow runs `/code-review` and a diff-scoped `security-audit` in parallel. It approves and enables auto-merge only when both pass; see the header of `.github/workflows/claude-review.yml` for the exact gate. PRs touching sensitive paths still need the code owner.
+
+## Security audit
+
+`security-audit` is [Cloudflare's security audit skill](https://github.com/cloudflare/security-audit-skill), vendored in `.claude/skills/security-audit/` so CI and every contributor run the same pinned version. Ask Claude for a security question or focused review to use it in guidance mode; ask to "security audit this codebase" for the full six-phase audit, which writes its report outside the repo (default `~/security-audit-skill/<repo>/run-<N>`).
+
+On every PR, CI runs it as a `quick`, diff-scoped full audit with no code execution. Auto-merge is blocked when the run is incomplete or reports any `needs_validation` record or a `confirmed` finding above `informational`. The report is posted to the PR, and the full output is the run's `security-audit` artifact.
+
+To update the skill, follow `.claude/skills/security-audit/UPSTREAM.md`.
 
 When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, use `/ask-matt`.
 
