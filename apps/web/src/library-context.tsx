@@ -1,28 +1,38 @@
-import { openLibrary, type Book, type Library } from "@margin/core";
-import { createContext, use, useEffect, useState, type ReactNode } from "react";
+import { openLibrary, type Book, type ImportOutcome, type Library } from "@margin/core";
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { Splash } from "./views/splash";
 
 interface LibraryState {
   library: Library;
   books: Book[];
+  /** Import files, then refresh the shelf with whatever was added. */
+  importFiles(files: readonly File[]): Promise<ImportOutcome[]>;
 }
 
 const LibraryContext = createContext<LibraryState | null>(null);
 
 /** Opens the Library once; shows the splash until it has loaded. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<LibraryState | null>(null);
+  const [opened, setOpened] = useState<{ library: Library; books: Book[] } | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     let library: Library | undefined;
     let cancelled = false;
     openLibrary()
-      .then(async (opened) => {
-        if (cancelled) return opened.close();
-        library = opened;
-        const books = await opened.books();
-        if (!cancelled) setState({ library: opened, books });
+      .then(async (result) => {
+        if (cancelled) return result.close();
+        library = result;
+        const books = await result.books();
+        if (!cancelled) setOpened({ library: result, books });
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason);
@@ -32,6 +42,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       library?.close();
     };
   }, []);
+
+  const importFiles = useCallback(
+    async (files: readonly File[]) => {
+      if (!opened) throw new Error("The library is not open yet");
+      const outcomes = await opened.library.import(files);
+      const books = await opened.library.books();
+      setOpened((current) => (current ? { ...current, books } : current));
+      return outcomes;
+    },
+    [opened],
+  );
+
+  const state = useMemo(() => (opened ? { ...opened, importFiles } : null), [opened, importFiles]);
 
   // The library error state arrives with its own ticket; until then fail loudly.
   if (error) throw error;

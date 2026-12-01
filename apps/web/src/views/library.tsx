@@ -1,27 +1,45 @@
-import { Button } from "@margin/ui";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
+import { ChooseFiles } from "./choose-files";
+import { Shelf } from "./shelf";
 import { Underline } from "./underline";
 
 export function LibraryView() {
   const { books } = useLibrary();
-  return <AppShell>{books.length === 0 ? <EmptyLibrary /> : null}</AppShell>;
+  return (
+    <AppShell>
+      {books.length === 0 ? (
+        <EmptyLibrary />
+      ) : (
+        <>
+          <LibraryHeader />
+          <Shelf books={books} />
+        </>
+      )}
+    </AppShell>
+  );
+}
+
+function LibraryHeader({ subtitle }: { subtitle?: string }) {
+  return (
+    <header className="flex flex-col">
+      <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
+        {t("library.title")}
+      </h1>
+      {subtitle ? (
+        <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</p>
+      ) : null}
+      <Underline width={130} />
+    </header>
+  );
 }
 
 /** DesktopLibraryEmpty: the empty shelf that will become the drop zone. */
 function EmptyLibrary() {
   return (
     <>
-      <header className="flex flex-col">
-        <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
-          {t("library.title")}
-        </h1>
-        <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">
-          {t("library.empty.subtitle")}
-        </p>
-        <Underline width={130} />
-      </header>
+      <LibraryHeader subtitle={t("library.empty.subtitle")} />
 
       <section
         aria-labelledby="drop-heading"
@@ -39,9 +57,7 @@ function EmptyLibrary() {
             {t("library.empty.dropBody")}
           </p>
         </div>
-        <div className="flex flex-wrap justify-center gap-2.5">
-          <Button disabled>{t("library.empty.chooseFiles")}</Button>
-        </div>
+        <ChooseFiles />
       </section>
       <p className="m-0 font-hand text-[21px] leading-[1.3] text-orange-ink">
         {t("library.empty.footnote")}
