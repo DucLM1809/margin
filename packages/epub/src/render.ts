@@ -158,13 +158,13 @@ function isRelocation(detail: unknown): detail is Relocation {
   return "cloneRange" in detail.range && "startContainer" in detail.range;
 }
 
-const PAGE_TYPES = new Set(["application/xhtml+xml", "text/html"]);
+const DOCUMENT_TYPES = new Set(["application/xhtml+xml", "text/html"]);
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
 /** foliate-js hands each resource to this listener before turning it into a blob URL. */
 function lockDownContent(event: Event) {
   const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-  if (!isTransformable(detail) || !PAGE_TYPES.has(detail.type)) return;
+  if (!isTransformable(detail) || !DOCUMENT_TYPES.has(detail.type)) return;
   const type = detail.type === "text/html" ? "text/html" : "application/xhtml+xml";
   detail.data = Promise.resolve(detail.data).then((markup) =>
     typeof markup === "string" ? withContentPolicy({ markup, type }) : markup,
@@ -186,7 +186,11 @@ function isTransformable(detail: unknown): detail is Transformable {
   );
 }
 
-/** The page's markup with BOOK_CONTENT_POLICY as the first thing in its head. */
+/**
+ * A section's markup with BOOK_CONTENT_POLICY as the first thing in its head.
+ * A section with no head gets one: that shifts its body's CFI step, so Pages
+ * there can be off, but content must never load unchecked (fail closed).
+ */
 function withContentPolicy({
   markup,
   type,

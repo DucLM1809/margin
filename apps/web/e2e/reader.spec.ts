@@ -291,8 +291,9 @@ test("book content runs no script and makes no network request", async ({ page }
   // Give anything that slipped through time to run.
   await page.waitForTimeout(500);
 
-  expect(reachedNetwork).toEqual([]);
+  expect(attempted).toContain("https://remote.margin.test/pixel.png");
   expect(blockedByPolicy.toSorted()).toEqual(attempted.toSorted());
+  expect(reachedNetwork).toEqual([]);
   await expect(page).toHaveTitle("Margin");
   expect(await page.evaluate(() => document.documentElement.dataset["pwned"])).toBeUndefined();
 });
@@ -312,6 +313,29 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
   await expectNoSeriousAxeIssues(page);
   await backButton(page).click();
   await expect(page).toHaveURL("/library");
+});
+
+test("a Book whose file won't render shows it is damaged", async ({ page }) => {
+  await importBook(page, TIME_MACHINE);
+  // The Book's stored file was corrupted on this Device.
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    for await (const dir of root.values()) {
+      if (dir.kind !== "directory") continue;
+      for await (const file of dir.values()) {
+        if (file.kind !== "file" || !file.name.endsWith(".epub")) continue;
+        const writable = await file.createWritable();
+        await writable.write("this is not an EPUB");
+        await writable.close();
+      }
+    }
+  });
+
+  await page.getByRole("link", { name: /The Time Machine/ }).click();
+
+  await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
+  await expect(page.getByText("Its file is damaged")).toBeVisible();
+  await expect(backButton(page)).toBeVisible();
 });
 
 test("an unknown Book shows the book-error state", async ({ page }) => {

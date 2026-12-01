@@ -1,5 +1,6 @@
 import type { ReadingBook, ScreenPlace } from "@margin/core";
 import { showBook, type BookView } from "@margin/epub";
+import { cn } from "@margin/ui";
 import {
   useCallback,
   useEffect,
@@ -42,7 +43,7 @@ function OpenBook({ id }: { id: string }) {
         );
       })
       .catch(() => {
-        if (!cancelled) setState({ kind: "failed", reason: "missing-file" });
+        if (!cancelled) setState({ kind: "failed", reason: "unreadable" });
       });
     return () => {
       cancelled = true;
@@ -70,6 +71,9 @@ function OpenBook({ id }: { id: string }) {
     }
   }
 }
+
+const CHROME_BUTTON = "flex size-11 items-center justify-center rounded-lg text-ink hover:bg-hover";
+const TURN_ZONE = "cursor-default bg-transparent";
 
 /** Shortest horizontal drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
@@ -138,11 +142,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         id="reader-chrome"
         className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-2 px-[clamp(8px,2vw,24px)]"
       >
-        <Link
-          to="/library"
-          aria-label={t("reader.back")}
-          className="flex size-11 items-center justify-center rounded-lg text-ink hover:bg-hover"
-        >
+        <Link to="/library" aria-label={t("reader.back")} className={CHROME_BUTTON}>
           <svg
             aria-hidden="true"
             width="22"
@@ -165,7 +165,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           type="button"
           aria-label={t("reader.contents")}
           aria-disabled="true"
-          className="flex size-11 items-center justify-center rounded-lg text-ink hover:bg-hover"
+          className={CHROME_BUTTON}
         >
           <svg
             aria-hidden="true"
@@ -184,7 +184,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           type="button"
           aria-label={t("reader.textAndTheme")}
           aria-disabled="true"
-          className="flex size-11 items-center justify-center rounded-lg font-display text-lg font-semibold text-ink hover:bg-hover"
+          className={cn(CHROME_BUTTON, "font-display text-lg font-semibold")}
         >
           <span aria-hidden="true">Aa</span>
         </button>
@@ -202,7 +202,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           <button
             type="button"
             aria-label={t("reader.previous")}
-            className="cursor-default bg-transparent"
+            className={TURN_ZONE}
             onClick={prev}
           />
           <button
@@ -210,13 +210,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
             aria-expanded={chromeShown}
             aria-controls="reader-chrome"
-            className="cursor-default bg-transparent"
+            className={TURN_ZONE}
             onClick={() => setChromeShown((shown) => !shown)}
           />
           <button
             type="button"
             aria-label={t("reader.next")}
-            className="cursor-default bg-transparent"
+            className={TURN_ZONE}
             onClick={next}
           />
         </div>
@@ -234,7 +234,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
                 })}
               </span>
             ) : null}
-            <span>{t("reader.share", { percent: percent.format(place.fraction) })}</span>
+            <span>{t("reader.percentOfBook", { percent: percent.format(place.fraction) })}</span>
           </>
         ) : null}
       </footer>

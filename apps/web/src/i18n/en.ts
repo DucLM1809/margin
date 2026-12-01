@@ -28,12 +28,13 @@ export const en = {
   "reader.opening": "Opening your book…",
   "reader.page": "Page {page} of {pageCount}",
   "reader.chapterPage": "{page} of {pageCount} in chapter",
-  "reader.share": "{percent} of book",
+  "reader.percentOfBook": "{percent} of book",
   "bookError.title": "Margin can’t open this book",
   "bookError.notFound": "It isn’t in your library.",
   "bookError.missingFile":
     "Its file is no longer on this device. Import the EPUB again to keep reading.",
   "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
+  "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
 } as const;
 
 export type MessageKey = keyof typeof en;

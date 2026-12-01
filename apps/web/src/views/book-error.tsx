@@ -5,13 +5,17 @@ import { t } from "../i18n/t";
 import type { MessageKey } from "../i18n/en";
 import { Underline } from "./underline";
 
-/** Why the reader couldn't show a Book: the Library's reasons, or a file that won't render. */
-export type BookErrorReason = OpenFailure | "damaged";
+/**
+ * Why the reader couldn't show a Book: the Library's reasons, a file that won't
+ * render, or storage that failed while opening it.
+ */
+export type BookErrorReason = OpenFailure | "damaged" | "unreadable";
 
 const REASON: Record<BookErrorReason, MessageKey> = {
   "not-found": "bookError.notFound",
   "missing-file": "bookError.missingFile",
   damaged: "bookError.damaged",
+  unreadable: "bookError.unreadable",
 };
 
 /** DesktopStateError for a Book: what went wrong, and the way back to the library. */
