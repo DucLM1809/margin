@@ -1,2 +1,39 @@
-# Every change to main needs the owner's review (see branch protection on main).
-* @DucLM1809
+# Files whose changes need the owner's review. Branch protection on main has
+# "Require review from Code Owners" on, so a PR touching any path below can't
+# merge without @DucLM1809's approval. Paths not listed here have no code owner:
+# a passing Claude review is enough to auto-merge them.
+#
+# These are the files that can weaken the gates a PR is judged by (CI, tests,
+# lint, types, dependencies, deploy, agent instructions). Keep in sync with
+# SENSITIVE in .github/workflows/claude-review.yml, which only decides whether
+# Claude approves; this file is what GitHub enforces. GitHub reads this file
+# from the base branch, so a PR can't remove itself from it.
+
+# CI, workflows, this file
+/.github/ @DucLM1809
+
+# Agent config and instructions
+/.claude/ @DucLM1809
+CLAUDE.md @DucLM1809
+AGENTS.md @DucLM1809
+
+# Dependencies
+package.json @DucLM1809
+/pnpm-lock.yaml @DucLM1809
+/pnpm-workspace.yaml @DucLM1809
+/patches/ @DucLM1809
+/.npmrc @DucLM1809
+/.nvmrc @DucLM1809
+
+# Build, test, lint and type config
+/turbo.json @DucLM1809
+/eslint.config.* @DucLM1809
+.prettierrc* @DucLM1809
+.prettierignore @DucLM1809
+tsconfig*.json @DucLM1809
+vite.config.* @DucLM1809
+vitest.config.* @DucLM1809
+playwright.config.* @DucLM1809
+
+# Deploy
+vercel.json @DucLM1809
