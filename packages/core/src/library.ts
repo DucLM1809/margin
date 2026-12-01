@@ -1,6 +1,6 @@
 import { EpubRejection, inspectEpub, type BookFacts } from "@margin/epub";
-import { generatedCover, type Book, type Chapter } from "./book";
-import { readingBook, type OpenOutcome } from "./reading";
+import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
+import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
 import {
   bookFileKey,
   coverFileKey,
@@ -8,6 +8,7 @@ import {
   keepStorage,
   openDatabase,
   type BookRecord,
+  type ReadingPositionRecord,
 } from "./storage";
 
 /** Why a file did not become a Book. More reasons arrive with the import queue. */
@@ -21,12 +22,21 @@ export type ImportOutcome =
 export interface Library {
   /** Every Book in the library, excluding removed ones, oldest first. */
   books(): Promise<Book[]>;
+  /** The Books opened on this Device, the last opened first. */
+  recent(): Promise<Book[]>;
   /** Import EPUB files one at a time, in order; one failure doesn't stop the rest. */
   import(files: readonly File[]): Promise<ImportOutcome[]>;
   /** A Book's table of contents with each chapter's start Page. */
   chapters(bookId: string): Promise<Chapter[]>;
-  /** Everything the reader needs to show a Book, or why it can't be opened. */
+  /** Everything the reader needs to show a Book, or why it can't be opened. Records it as last opened. */
   open(bookId: string): Promise<OpenOutcome>;
+  /**
+   * Save where the reader is in a Book: the CFI of the Screen's first character,
+   * and whether a Page turn brought it there.
+   */
+  recordPosition(position: { bookId: string; cfi: string; cause: ScreenChange }): Promise<void>;
+  /** File a Book as Finished; the reader offers this on its last Screen. */
+  markFinished(bookId: string): Promise<void>;
   /** A Book's cover image, or null when it has a Generated cover. */
   cover(bookId: string): Promise<Blob | null>;
   /** Close the library's storage connections. */
@@ -49,6 +59,36 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   // Not awaited: some browsers answer with a permission prompt.
   void keepStorage().catch(() => {});
   const [, fileStore] = await Promise.all([db.open(), FileStore.open(name)]);
+
+  // Writes run one after another, and every read waits for the writes asked
+  // for before it, so callers needn't wait for a write before reading.
+  let writes: Promise<unknown> = Promise.resolve();
+  function write(change: () => Promise<void>): Promise<void> {
+    const done = writes.then(change);
+    writes = done.catch(() => {});
+    return done;
+  }
+
+  // Strictly increasing, so the order Books were opened in is never a tie.
+  let lastStamp = 0;
+  function stamp(): number {
+    lastStamp = Math.max(Date.now(), lastStamp + 1);
+    return lastStamp;
+  }
+
+  /** The Books not removed, with their progress. */
+  async function listBooks(): Promise<{ record: BookRecord; book: Book }[]> {
+    await writes;
+    const [records, positions] = await Promise.all([
+      db.books.filter((book) => book.removedAt === null).toArray(),
+      db.readingPositions.toArray(),
+    ]);
+    const positionOf = new Map(positions.map((position) => [position.bookId, position]));
+    return records.map((record) => ({
+      record,
+      book: toBook({ record, position: positionOf.get(record.id) }),
+    }));
+  }
 
   async function importFile(file: File): Promise<ImportOutcome> {
     let facts: BookFacts;
@@ -106,13 +146,20 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       await Promise.all([fileStore.delete(bookKey), fileStore.delete(coverKey)]);
       throw error;
     }
-    return toBook(record);
+    return toBook({ record, position: undefined });
   }
 
   return {
     async books() {
-      const records = await db.books.filter((book) => book.removedAt === null).toArray();
-      return records.sort((a, b) => a.addedAt - b.addedAt).map(toBook);
+      return (await listBooks())
+        .sort((a, b) => a.record.addedAt - b.record.addedAt)
+        .map(({ book }) => book);
+    },
+    async recent() {
+      const opened = (await listBooks()).flatMap(({ record, book }) =>
+        record.lastOpenedAt === null ? [] : [{ book, openedAt: record.lastOpenedAt }],
+      );
+      return opened.sort((a, b) => b.openedAt - a.openedAt).map(({ book }) => book);
     },
     async import(files) {
       const outcomes: ImportOutcome[] = [];
@@ -123,7 +170,19 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return (await db.bookTexts.get(bookId))?.chapters ?? [];
     },
     async open(bookId) {
-      const [record, text] = await Promise.all([db.books.get(bookId), db.bookTexts.get(bookId)]);
+      await write(() =>
+        db.transaction("rw", db.books, async () => {
+          const record = await db.books.get(bookId);
+          if (record && record.removedAt === null) {
+            await db.books.update(bookId, { lastOpenedAt: stamp() });
+          }
+        }),
+      );
+      const [record, text, position] = await Promise.all([
+        db.books.get(bookId),
+        db.bookTexts.get(bookId),
+        db.readingPositions.get(bookId),
+      ]);
       if (!record || record.removedAt !== null || !text) {
         return { status: "failed", reason: "not-found" };
       }
@@ -132,12 +191,45 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return {
         status: "opened",
         reading: readingBook({
-          book: toBook(record),
+          book: toBook({ record, position }),
           file,
           chapters: text.chapters,
           positions: text.positions,
+          position: position?.cfi ?? null,
         }),
       };
+    },
+    recordPosition({ bookId, cfi, cause }) {
+      return write(() =>
+        db.transaction("rw", db.books, db.bookTexts, db.readingPositions, async () => {
+          const [record, text, saved] = await Promise.all([
+            db.books.get(bookId),
+            db.bookTexts.get(bookId),
+            db.readingPositions.get(bookId),
+          ]);
+          if (!record || record.removedAt !== null || !text) return;
+          // Laying out again shows the Screen holding the saved position, which
+          // may start earlier; keeping the saved CFI stops it drifting back.
+          if (cause === "layout" && saved) return;
+          const now = Date.now();
+          const progress = progressAt(placeOf({ ...text, cfi }));
+          await db.readingPositions.put({ bookId, cfi, ...progress, updatedAt: now });
+          const status = statusAfter({ status: record.status, cause });
+          if (status !== record.status) {
+            await db.books.update(bookId, { status, finishedAt: null, updatedAt: now });
+          }
+        }),
+      );
+    },
+    markFinished(bookId) {
+      return write(() =>
+        db.transaction("rw", db.books, async () => {
+          const record = await db.books.get(bookId);
+          if (!record || record.removedAt !== null || record.status === "FINISHED") return;
+          const now = Date.now();
+          await db.books.update(bookId, { status: "FINISHED", finishedAt: now, updatedAt: now });
+        }),
+      );
     },
     async cover(bookId) {
       const record = await db.books.get(bookId);
@@ -154,7 +246,13 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   };
 }
 
-function toBook(record: BookRecord): Book {
+function toBook({
+  record,
+  position,
+}: {
+  record: BookRecord;
+  position: ReadingPositionRecord | undefined;
+}): Book {
   const {
     id,
     contentHash,
@@ -180,7 +278,24 @@ function toBook(record: BookRecord): Book {
     status,
     favorite,
     addedAt,
+    progress: position
+      ? { chapter: position.chapter, page: position.page, fraction: position.fraction }
+      : null,
   };
+}
+
+/** Book status rules (see CONTEXT.md): a Page turn means the Book is being read. */
+function statusAfter({ status, cause }: { status: BookStatus; cause: ScreenChange }): BookStatus {
+  switch (cause) {
+    case "page-turn":
+      return "READING";
+    case "layout":
+      return status;
+    default: {
+      const _exhaustive: never = cause;
+      return _exhaustive;
+    }
+  }
 }
 
 function titleFromFilename(filename: string): string {

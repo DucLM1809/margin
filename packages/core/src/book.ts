@@ -10,6 +10,16 @@ export type CoverColour = "orange" | "ink" | "forest" | "sage" | "blush" | "butt
 export type BookCover =
   { kind: "image" } | { kind: "generated"; background: CoverColour; foreground: CoverColour };
 
+/** How far through a Book its Reading position is, for showing progress without opening it. */
+export interface ReadingProgress {
+  /** Number of the chapter in the Book's contents (from 1), or null before the first chapter. */
+  chapter: number | null;
+  /** The Page of the Reading position (ADR-0002). */
+  page: number;
+  /** 0 on Page 1, 1 on the last Page. */
+  fraction: number;
+}
+
 /** A Book in the user's library (see CONTEXT.md). */
 export interface Book {
   id: string;
@@ -26,6 +36,8 @@ export interface Book {
   favorite: boolean;
   /** Milliseconds since the epoch. */
   addedAt: number;
+  /** Where the Reading position is, or null before the Book is first read. */
+  progress: ReadingProgress | null;
 }
 
 /** Background and title colours for Generated covers, all with readable contrast. */

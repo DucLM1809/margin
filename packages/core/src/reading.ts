@@ -1,13 +1,18 @@
-import { pageContaining } from "@margin/epub";
-import type { Book, Chapter } from "./book";
+import { pageContaining, type ScreenChange } from "@margin/epub";
+
+export type { ScreenChange };
+import type { Book, Chapter, ReadingProgress } from "./book";
 
 /** Where a Screen sits in its Book, from the CFI of its first character. */
 export interface ScreenPlace {
   /** The Page of the Screen's first character (ADR-0002). */
   page: number;
   pageCount: number;
-  /** The chapter the Page is in, or null before the first chapter starts. */
-  chapter: { title: string; page: number; pageCount: number } | null;
+  /**
+   * The chapter the Page is in, or null before the first chapter starts: its
+   * number in the contents (from 1), title, and the Page's place in it.
+   */
+  chapter: { number: number; title: string; page: number; pageCount: number } | null;
   /** How far through the Book the Page is: 0 on Page 1, 1 on the last Page. */
   fraction: number;
 }
@@ -18,6 +23,10 @@ export interface ReadingBook {
   /** The EPUB file. */
   file: Blob;
   chapters: Chapter[];
+  /** CFI of the Reading position to open at, or null to open at the Book's start. */
+  position: string | null;
+  /** The chapter and Page the Book opens at, to show while its pages are laid out. */
+  opening: ReadingProgress;
   /** Where the Screen starting at this CFI is in the Book. */
   locate(cfi: string): ScreenPlace;
 }
@@ -37,26 +46,47 @@ export function readingBook({
   file,
   chapters,
   positions,
+  position,
 }: {
   book: Book;
   file: Blob;
   chapters: Chapter[];
   positions: readonly string[];
+  position: string | null;
 }): ReadingBook {
-  const pageCount = Math.max(1, positions.length);
   return {
     book,
     file,
     chapters,
-    locate(cfi) {
-      const page = pageContaining({ positions, cfi });
-      return {
-        page,
-        pageCount,
-        chapter: chapterAround({ chapters, page, pageCount }),
-        fraction: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0,
-      };
-    },
+    position,
+    // With no position and no counted text, any CFI is on Page 1.
+    opening: progressAt(placeOf({ chapters, positions, cfi: position ?? positions[0] ?? "" })),
+    locate: (cfi) => placeOf({ chapters, positions, cfi }),
+  };
+}
+
+/** The part of a Screen's place kept as the Book's progress. */
+export function progressAt({ chapter, page, fraction }: ScreenPlace): ReadingProgress {
+  return { chapter: chapter?.number ?? null, page, fraction };
+}
+
+/** Where the Screen starting at a CFI is in a Book, from the Book's chapters and Page starts. */
+export function placeOf({
+  chapters,
+  positions,
+  cfi,
+}: {
+  chapters: readonly Chapter[];
+  positions: readonly string[];
+  cfi: string;
+}): ScreenPlace {
+  const pageCount = Math.max(1, positions.length);
+  const page = pageContaining({ positions, cfi });
+  return {
+    page,
+    pageCount,
+    chapter: chapterAround({ chapters, page, pageCount }),
+    fraction: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0,
   };
 }
 
@@ -74,19 +104,22 @@ function chapterAround({
   page: number;
   pageCount: number;
 }): ScreenPlace["chapter"] {
-  let current: Chapter | null = null;
+  let current: { chapter: Chapter; number: number } | null = null;
   let nextStart = pageCount + 1;
-  for (const chapter of chapters) {
+  for (const [index, chapter] of chapters.entries()) {
     if (chapter.page <= page) {
-      if (!current || chapter.page >= current.page) current = chapter;
+      if (!current || chapter.page >= current.chapter.page)
+        current = { chapter, number: index + 1 };
     } else {
       nextStart = Math.min(nextStart, chapter.page);
     }
   }
   if (!current) return null;
+  const { chapter, number } = current;
   return {
-    title: current.title,
-    page: page - current.page + 1,
-    pageCount: nextStart - current.page,
+    number,
+    title: chapter.title,
+    page: page - chapter.page + 1,
+    pageCount: nextStart - chapter.page,
   };
 }

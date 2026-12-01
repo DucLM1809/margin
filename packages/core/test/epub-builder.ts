@@ -61,3 +61,14 @@ export function buildEpub({
 function xhtml(body: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`;
 }
+
+/** Text of exactly `length` characters, with no whitespace to collapse. */
+export const text = (length: number) => "a".repeat(length);
+
+/**
+ * CFI of the character at `offset` in the one paragraph of spine item `spine`
+ * (0-based) of a Book made by buildEpub: package > spine is /6, itemref n is
+ * /(2n + 2); html > body is /4, body > p is /2, p > text is /1.
+ */
+export const cfiAt = ({ spine, offset }: { spine: number; offset: number }) =>
+  `epubcfi(/6/${2 * spine + 2}!/4/2/1:${offset})`;

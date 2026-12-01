@@ -73,6 +73,8 @@ declare module "foliate-js/epub.js" {
     resources: { cover?: ManifestItem | null };
     /** Dispatches a `data` CustomEvent for each resource as it is loaded, to transform it. */
     transformTarget: EventTarget;
+    /** Where a CFI points: its section and, once that is loaded, the Range. Throws on a malformed CFI. */
+    resolveCFI(cfi: string): { index: number; anchor: (doc: Document) => Range | null };
     resolveHref(href: string): {
       index: number;
       anchor: (doc: Document) => Element | number | null;
@@ -94,7 +96,12 @@ declare module "foliate-js/paginator.js" {
   /** The `<foliate-paginator>` element: lays out one section at a time in CSS columns. */
   export class Paginator extends HTMLElement {
     open(book: EPUB): void;
-    goTo(target: { index: number; anchor?: number }): Promise<void>;
+    goTo(target: {
+      index: number;
+      anchor?: number | ((doc: Document) => Range | Element | number | null);
+    }): Promise<void>;
+    /** Whether the last Screen of the last linear section is showing. */
+    readonly atEnd: boolean;
     next(): Promise<void>;
     prev(): Promise<void>;
     /** Stylesheets for each section: one before the book's own CSS, one after. */

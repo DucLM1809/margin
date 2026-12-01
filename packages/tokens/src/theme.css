@@ -103,4 +103,16 @@
   --radius-2xl: var(--shape-panel);
   --radius-chip: var(--shape-chip);
   --radius-sheet: var(--shape-sheet);
+
+  /* The sweep of an indeterminate bar (SRS: Indeterminate bar). */
+  --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
+
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
 }
