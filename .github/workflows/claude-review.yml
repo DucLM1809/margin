@@ -1,29 +1,41 @@
 name: Claude review
 
-# On-demand review: comment `@claude review` on a pull request.
 # Runs the mattpocock-skills `code-review` skill (Standards + Spec axes)
 # and posts its report back to the PR as one comment.
+#
+# When it runs:
+# - Automatically, once per PR: when a non-draft PR is opened, or a draft is
+#   marked ready for review. Not on later pushes (each run costs quota).
+# - On demand: comment `@claude review` on the PR to re-review after changes.
 #
 # Auth: CLAUDE_CODE_OAUTH_TOKEN secret, from `claude setup-token` (Pro/Max
 # subscription). Usage counts against that subscription's limits.
 
 on:
+  pull_request:
+    types: [opened, ready_for_review]
   issue_comment:
     types: [created]
 
 jobs:
   review:
-    # PR comments only, trigger phrase only, and only people with repo access.
-    # The action also checks the commenter has write permission and skips forks.
+    # Auto: non-draft PRs from this repo only (fork PRs get no secrets).
+    # Comment: PR comments only, trigger phrase only, and only people with repo
+    # access. The action also checks the commenter has write permission and
+    # skips forks.
     if: >-
-      github.event.issue.pull_request &&
-      startsWith(github.event.comment.body, '@claude review') &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      (github.event_name == 'pull_request' &&
+       !github.event.pull_request.draft &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '@claude review') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     # Job-level, not workflow-level: every PR comment (including Claude's own
     # report) starts a run of this workflow, and a workflow-level group would
     # let those skipped runs cancel an in-progress review.
     concurrency:
-      group: claude-review-${{ github.event.issue.number }}
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -35,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.issue.number }}/head
+          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/head
           # Full history so the skill can diff against origin/main.
           fetch-depth: 0
 
@@ -46,7 +58,7 @@ jobs:
           plugins: mattpocock-skills@claude-plugins-official
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.issue.number }}
+            PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
             The PR head is checked out (detached HEAD) with full history.
 
@@ -55,12 +67,12 @@ jobs:
             This run is non-interactive: never ask the user anything.
             - Fixed point is `origin/main`.
             - Spec source: look for issue references (`#123`, `Closes #45`) in the
-              PR title/body (`gh pr view ${{ github.event.issue.number }} --json title,body`)
+              PR title/body (`gh pr view ${{ github.event.pull_request.number || github.event.issue.number }} --json title,body`)
               and in the commit messages, then fetch them with `gh issue view <n> --comments`.
               If none is found, skip the Spec axis and say "no spec available".
 
             When the review is done, post the final aggregated report
             (`## Standards`, `## Spec`, one-line summary) as a single comment with
-            `gh pr comment ${{ github.event.issue.number }}`. Post nothing else.
+            `gh pr comment ${{ github.event.pull_request.number || github.event.issue.number }}`. Post nothing else.
           claude_args: |
             --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
