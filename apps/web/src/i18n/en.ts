@@ -18,6 +18,23 @@ export const en = {
   "library.import.failed": "Margin couldn’t open {file}.",
   "library.import.duplicate": "Already in your library.",
   "book.status.new": "New",
+  "reader.back": "Back to library",
+  "reader.contents": "Contents",
+  "reader.textAndTheme": "Text and theme",
+  "reader.previous": "Previous screen",
+  "reader.next": "Next screen",
+  "reader.showControls": "Show reader controls",
+  "reader.hideControls": "Hide reader controls",
+  "reader.opening": "Opening your book…",
+  "reader.page": "Page {page} of {pageCount}",
+  "reader.chapterPage": "{page} of {pageCount} in chapter",
+  "reader.percentOfBook": "{percent} of book",
+  "bookError.title": "Margin can’t open this book",
+  "bookError.notFound": "It isn’t in your library.",
+  "bookError.missingFile":
+    "Its file is no longer on this device. Import the EPUB again to keep reading.",
+  "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
+  "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
 } as const;
 
 export type MessageKey = keyof typeof en;

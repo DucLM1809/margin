@@ -5,8 +5,9 @@ import {
   type LanguageMap,
   type TocItem,
 } from "foliate-js/epub.js";
-import { BlobReader, BlobWriter, configure, TextWriter, ZipReader } from "foliate-js/vendor/zip.js";
+import { BlobReader, ZipReader } from "foliate-js/vendor/zip.js";
 import { countBefore, PositionCounter } from "./positions";
+import { hasZipMagic, zipLoader } from "./zip";
 
 /** One entry in a Book's table of contents, in reading order. */
 export interface Chapter {
@@ -44,15 +45,10 @@ export class EpubRejection extends Error {
   }
 }
 
-const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
-
 /** Read an EPUB file: its metadata, contents, Pages, cover and content hash. */
 export async function inspectEpub(file: Blob): Promise<BookFacts> {
   const bytes = await file.arrayBuffer();
-  const head = new Uint8Array(bytes.slice(0, ZIP_MAGIC.length));
-  if (!ZIP_MAGIC.every((byte, i) => head[i] === byte)) {
-    throw new EpubRejection("not-epub");
-  }
+  if (!hasZipMagic(bytes)) throw new EpubRejection("not-epub");
 
   const zip = new ZipReader(new BlobReader(file));
   let book: EPUB | undefined;
@@ -78,16 +74,6 @@ export async function inspectEpub(file: Blob): Promise<BookFacts> {
     book?.destroy();
     await zip.close().catch(() => {});
   }
-}
-
-async function zipLoader(zip: ZipReader): Promise<EpubLoader> {
-  configure({ useWebWorkers: false });
-  const entries = new Map((await zip.getEntries()).map((entry) => [entry.filename, entry]));
-  return {
-    loadText: (name) => entries.get(name)?.getData(new TextWriter()) ?? null,
-    loadBlob: (name, type) => entries.get(name)?.getData(new BlobWriter(type)) ?? null,
-    getSize: (name) => entries.get(name)?.uncompressedSize ?? 0,
-  };
 }
 
 interface ChapterTarget {

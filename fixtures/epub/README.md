@@ -51,6 +51,8 @@ included. Downloaded unchanged from the official Project Gutenberg mirrors
 
 Made for Margin's tests and dedicated to the public domain under CC0.
 
-| File                      | What it is                                                 |
-| ------------------------- | ---------------------------------------------------------- |
-| `synthetic/no-cover.epub` | A two-chapter EPUB 3 with no cover image (Generated cover) |
+| File                            | What it is                                                                                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `synthetic/no-cover.epub`       | A two-chapter EPUB 3 with no cover image (Generated cover)                                                                                                                                                               |
+| `synthetic/numbered-lines.epub` | Three chapters of 150 paragraphs each, `<p id="line-N">Line N. The quick brown fox jumps over the lazy dog.</p>`, so a test can tell which text is on a Screen. 24,219 counted characters: 24 Pages, chapter 2 on Page 8 |
+| `synthetic/hostile.epub`        | One chapter that tries to run script (inline, an `onerror` handler and a manifest `.js` file) and to load a stylesheet, images and a link from `remote.margin.test`; the reader must block all of it                     |
