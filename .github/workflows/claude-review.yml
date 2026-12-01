@@ -11,10 +11,6 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: claude-review-${{ github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     # PR comments only, trigger phrase only, and only people with repo access.
@@ -23,6 +19,12 @@ jobs:
       github.event.issue.pull_request &&
       startsWith(github.event.comment.body, '@claude review') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    # Job-level, not workflow-level: every PR comment (including Claude's own
+    # report) starts a run of this workflow, and a workflow-level group would
+    # let those skipped runs cancel an in-progress review.
+    concurrency:
+      group: claude-review-${{ github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
