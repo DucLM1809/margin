@@ -1,2 +1,5 @@
-# Every change to main needs the owner's review (see branch protection on main).
+# The owner is requested as reviewer on every PR. Owner review is not required
+# by branch protection: on the owner's own PRs, an approving Claude review plus
+# passing checks auto-merges (see .github/workflows/claude-review.yml). PRs from
+# anyone else are never auto-approved, so they still need the owner.
 * @DucLM1809

@@ -8,6 +8,19 @@ name: Claude review
 #   marked ready for review. Not on later pushes (each run costs quota).
 # - On demand: comment `@claude review` on the PR to re-review after changes.
 #
+# After reviewing, Claude returns a verdict and the "Apply verdict" step acts
+# on it (the model itself never approves or merges):
+# - approve: on PRs authored by the repo owner, approve the reviewed commit and
+#   enable auto-merge (squash), which merges once required checks pass. On
+#   anyone else's PR it only comments: their PRs still need the owner.
+# - request_changes: request changes and disable auto-merge.
+#
+# Needs: repo setting "Allow GitHub Actions to create and approve pull
+# requests", auto-merge enabled on the repo, and AUTO_MERGE_TOKEN (fine-grained
+# PAT, this repo, Contents + Pull requests read/write). The merge is done with
+# that PAT, not GITHUB_TOKEN, because GITHUB_TOKEN merges don't trigger
+# deploy.yml on main.
+#
 # Auth: CLAUDE_CODE_OAUTH_TOKEN secret, from `claude setup-token` (Pro/Max
 # subscription). Usage counts against that subscription's limits.
 
@@ -51,7 +64,13 @@ jobs:
           # Full history so the skill can diff against origin/main.
           fetch-depth: 0
 
-      - uses: anthropics/claude-code-action@v1
+      # The exact commit Claude reviews. Approval and auto-merge are pinned to
+      # it, so a push during the review can't be approved unreviewed.
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
@@ -74,5 +93,63 @@ jobs:
             When the review is done, post the final aggregated report
             (`## Standards`, `## Spec`, one-line summary) as a single comment with
             `gh pr comment ${{ github.event.pull_request.number || github.event.issue.number }}`. Post nothing else.
+
+            Finally return a verdict:
+            - `approve` only if the review found nothing that should block
+              merging: no correctness bug, security problem, broken repo rule
+              or spec mismatch. Nits and optional suggestions don't block.
+            - `request_changes` otherwise, or if you could not finish the
+              review or are unsure.
+            `summary`: one or two sentences giving the reason, listing the
+            blocking findings for `request_changes`.
           claude_args: |
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"}},"required":["verdict","summary"],"additionalProperties":false}'
             --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+
+      - name: Apply verdict
+        if: always() && steps.claude.outcome == 'success'
+        env:
+          # All untrusted values go through env, never into the script text.
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          SHA: ${{ steps.head.outputs.sha }}
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association || github.event.issue.author_association }}
+          GH_TOKEN: ${{ github.token }}
+          AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
+        run: |
+          # Empty when the action skipped itself, e.g. on a PR that edits this
+          # workflow (the action only runs the copy on the default branch).
+          if [ -z "$RESULT" ]; then
+            echo "::notice::No verdict returned; leaving the PR as is."
+            exit 0
+          fi
+          verdict=$(jq -r '.verdict' <<<"$RESULT")
+          summary=$(jq -r '.summary' <<<"$RESULT")
+
+          case "$verdict" in
+            approve)
+              if [ "$AUTHOR_ASSOCIATION" != "OWNER" ]; then
+                gh pr comment "$PR" --body "Claude review: no blocking issues found. Not auto-approved: PRs not opened by the owner need the owner's review. $summary"
+                exit 0
+              fi
+              if [ -z "$AUTO_MERGE_TOKEN" ]; then
+                echo "::error::AUTO_MERGE_TOKEN secret is not set; cannot enable auto-merge."
+                exit 1
+              fi
+              gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+                -f commit_id="$SHA" -f event=APPROVE \
+                -f body="Claude review: safe to merge. $summary" > /dev/null
+              GH_TOKEN="$AUTO_MERGE_TOKEN" gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"
+              ;;
+            request_changes)
+              gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+                -f commit_id="$SHA" -f event=REQUEST_CHANGES \
+                -f body="Claude review: changes requested. $summary" > /dev/null
+              # Only fails when auto-merge wasn't on, which is fine.
+              GH_TOKEN="$AUTO_MERGE_TOKEN" gh pr merge "$PR" --disable-auto 2>/dev/null || true
+              ;;
+            *)
+              echo "::error::Unexpected verdict: $verdict"
+              exit 1
+              ;;
+          esac
