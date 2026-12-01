@@ -16,14 +16,15 @@ export function ChooseFiles() {
     const chosen = [...(files ?? [])];
     // Let the same file be chosen again after a failure.
     if (input.current) input.current.value = "";
-    if (chosen.length === 0) return;
+    const [first] = chosen;
+    if (!first) return;
     setAdding(true);
     setProblem(null);
     try {
       const failed = (await importFiles(chosen)).find((outcome) => outcome.status === "failed");
       setProblem(failed ? failureMessage(failed) : null);
     } catch {
-      setProblem(t("library.import.failed", { file: chosen[0]!.name }));
+      setProblem(t("library.import.failed", { file: first.name }));
     } finally {
       setAdding(false);
     }

@@ -62,7 +62,7 @@ export class PositionCounter {
       starts.set(node, this.#count + (pendingSpace ? 1 : 0));
       if (!/\S/.test(text)) continue;
       for (let offset = 0; offset < text.length; offset++) {
-        const char = text[offset]!;
+        const char = text.charAt(offset);
         if (INVISIBLE.test(char)) continue;
         if (WHITESPACE.test(char)) {
           if (afterText) pendingSpace ??= { node, offset };
@@ -77,6 +77,7 @@ export class PositionCounter {
     return starts;
   }
 
+  // eslint-disable-next-line @typescript-eslint/max-params -- hot path: runs once per character.
   #countAt(doc: Document, node: Node, offset: number, sectionCfi: string) {
     if (this.#count % PAGE_LENGTH === 0) this.positions.push(cfiAt(doc, node, offset, sectionCfi));
     this.#count++;
@@ -84,11 +85,15 @@ export class PositionCounter {
 }
 
 /** The count at which an element's text starts, given countSection's result. */
-export function countBefore(
-  element: Element,
-  starts: Map<Node, number>,
-  sectionEnd: number,
-): number {
+export function countBefore({
+  element,
+  starts,
+  sectionEnd,
+}: {
+  element: Element;
+  starts: Map<Node, number>;
+  sectionEnd: number;
+}): number {
   const doc = element.ownerDocument;
   const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
   walker.currentNode = element;
@@ -106,6 +111,7 @@ function isCounted(node: Node): boolean {
   return true;
 }
 
+// eslint-disable-next-line @typescript-eslint/max-params -- hot path: runs once per Page start while counting.
 function cfiAt(doc: Document, node: Node, offset: number, sectionCfi: string): string {
   const range = doc.createRange();
   range.setStart(node, offset);

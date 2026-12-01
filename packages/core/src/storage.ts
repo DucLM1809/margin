@@ -25,6 +25,7 @@ export type MarginDatabase = Dexie & {
 };
 
 export function openDatabase(name: string): MarginDatabase {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Dexie's documented typing: the tables exist once db.version().stores() below declares them.
   const db = new Dexie(name) as MarginDatabase;
   db.version(1).stores({
     books: "id, updatedAt",

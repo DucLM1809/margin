@@ -11,3 +11,7 @@ Default canonical labels: `needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
+
+## TypeScript rules
+
+Follow `.claude/rules/type-system-discipline.md` and `.claude/rules/typescript-best-practices.md` (Claude Code loads both from `.claude/rules/` automatically). `pnpm lint` enforces the lintable ones, and a PostToolUse hook (`.claude/hooks/lint-ts.mjs`) lints every `.ts`/`.tsx` file Claude edits. Fix violations instead of disabling rules; any `eslint-disable` needs a `-- reason`.
