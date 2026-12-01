@@ -10,10 +10,17 @@ name: Claude review
 #
 # After reviewing, Claude returns a verdict and the "Apply verdict" step acts
 # on it (the model itself never approves or merges):
-# - approve: on PRs authored by the repo owner, approve the reviewed commit and
-#   enable auto-merge (squash), which merges once required checks pass. On
-#   anyone else's PR it only comments: their PRs still need the owner.
+# - approve: approve the reviewed commit and enable auto-merge (squash), which
+#   merges once required checks pass. Only when the PR author is a repo
+#   owner/member/collaborator AND the PR touches no sensitive path (CI,
+#   workflows, dependencies, build/test/lint config, agent config; see
+#   SENSITIVE below). Otherwise it only comments and a human must approve.
 # - request_changes: request changes and disable auto-merge.
+#
+# Untrusted text: in a public repo anyone can comment on issues. Claude does
+# not fetch issues or PR comments itself; the "Collect context" step gives it
+# the PR and linked issues with only text written by owner/members/
+# collaborators.
 #
 # Needs: repo setting "Allow GitHub Actions to create and approve pull
 # requests", auto-merge enabled on the repo, and AUTO_MERGE_TOKEN (fine-grained
@@ -69,6 +76,45 @@ jobs:
       - id: head
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Collect context
+        env:
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          CONTEXT: ${{ runner.temp }}/review-context.md
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          trusted='["OWNER","MEMBER","COLLABORATOR"]'
+          is_trusted() { jq -e --argjson t "$trusted" '.author_association as $a | $t | index($a)' >/dev/null <<<"$1"; }
+
+          pr_json=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          {
+            echo "# Review context for PR #$PR"
+            echo "Only text written by repo owner/members/collaborators is included."
+            echo
+            if is_trusted "$pr_json"; then
+              jq -r '"## PR #\(.number): \(.title)\n\n\(.body // "")"' <<<"$pr_json"
+            else
+              echo "## PR #$PR (title and body omitted: author is not a repo member)"
+            fi
+          } > "$CONTEXT"
+
+          # Issue references in the PR title/body and commit messages.
+          refs=$({ jq -r '.title, (.body // "")' <<<"$pr_json"; git log --format=%B origin/main..HEAD; } \
+            | grep -oE '#[0-9]+' | tr -d '#' | sort -un | grep -vx "$PR" | head -10 || true)
+          for n in $refs; do
+            issue=$(gh api "repos/$GITHUB_REPOSITORY/issues/$n" 2>/dev/null) || continue
+            {
+              echo
+              if is_trusted "$issue"; then
+                jq -r '"## Issue #\(.number): \(.title)\n\n\(.body // "")"' <<<"$issue"
+              else
+                echo "## Issue #$n (title and body omitted: author is not a repo member)"
+              fi
+              gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$n/comments" \
+                | jq -r --argjson t "$trusted" \
+                  '.[] | select(.author_association as $a | $t | index($a)) | "\n### Comment by \(.user.login)\n\n\(.body)"'
+            } >> "$CONTEXT"
+          done
+
       - id: claude
         uses: anthropics/claude-code-action@v1
         with:
@@ -85,10 +131,10 @@ jobs:
 
             This run is non-interactive: never ask the user anything.
             - Fixed point is `origin/main`.
-            - Spec source: look for issue references (`#123`, `Closes #45`) in the
-              PR title/body (`gh pr view ${{ github.event.pull_request.number || github.event.issue.number }} --json title,body`)
-              and in the commit messages, then fetch them with `gh issue view <n> --comments`.
-              If none is found, skip the Spec axis and say "no spec available".
+            - Spec source: `${{ runner.temp }}/review-context.md` holds the PR
+              title/body and the issues it references, filtered to text by repo
+              members. Use only that file; do not fetch issues or comments.
+              If it references no issue, skip the Spec axis and say "no spec available".
 
             When the review is done, post the final aggregated report
             (`## Standards`, `## Spec`, one-line summary) as a single comment with
@@ -104,7 +150,8 @@ jobs:
             blocking findings for `request_changes`.
           claude_args: |
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"}},"required":["verdict","summary"],"additionalProperties":false}'
-            --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
+            --add-dir ${{ runner.temp }}
+            --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
 
       - name: Apply verdict
         if: always() && steps.claude.outcome == 'success'
@@ -116,6 +163,11 @@ jobs:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association || github.event.issue.author_association }}
           GH_TOKEN: ${{ github.token }}
           AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
+          # Changes here can weaken the gates themselves (skip tests, loosen
+          # lint/types, change deploy, add dependencies, steer agents), so they
+          # always need a human approval.
+          SENSITIVE: >-
+            ^(\.github|\.claude|patches)/|(^|/)package\.json$|^pnpm-(lock|workspace)\.yaml$|^\.npmrc$|^\.nvmrc$|^turbo\.json$|^eslint\.config\.[cm]?js$|(^|/)\.prettier(rc[^/]*|ignore)$|(^|/)tsconfig[^/]*\.json$|(^|/)(vite|vitest|playwright)\.config\.[cm]?[jt]s$|(^|/)vercel\.json$|(^|/)(CLAUDE|AGENTS)\.md$
         run: |
           # Empty when the action skipped itself, e.g. on a PR that edits this
           # workflow (the action only runs the copy on the default branch).
@@ -128,8 +180,24 @@ jobs:
 
           case "$verdict" in
             approve)
-              if [ "$AUTHOR_ASSOCIATION" != "OWNER" ]; then
-                gh pr comment "$PR" --body "Claude review: no blocking issues found. Not auto-approved: PRs not opened by the owner need the owner's review. $summary"
+              case "$AUTHOR_ASSOCIATION" in
+                OWNER | MEMBER | COLLABORATOR) ;;
+                *)
+                  gh pr comment "$PR" --body "Claude review: no blocking issues found. Not auto-approved: the author is not a repo member, so a maintainer must review. $summary"
+                  exit 0
+                  ;;
+              esac
+              # --no-renames lists both sides of a rename, so moving a file
+              # out of a sensitive path is caught too.
+              touched=$(git diff --name-only --no-renames "origin/main...$SHA" | grep -E "$SENSITIVE" || true)
+              if [ -n "$touched" ]; then
+                {
+                  echo "Claude review: no blocking issues found. Not auto-approved: this PR changes sensitive files, which need a human review:"
+                  echo
+                  sed 's/^/- `/; s/$/`/' <<<"$touched"
+                  echo
+                  echo "$summary"
+                } | gh pr comment "$PR" --body-file -
                 exit 0
               fi
               if [ -z "$AUTO_MERGE_TOKEN" ]; then
