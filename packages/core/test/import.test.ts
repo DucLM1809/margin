@@ -14,8 +14,8 @@ async function importOne(library: Library, file: File): Promise<Book> {
 const text = (length: number) => "a".repeat(length);
 
 // Title, author, language and chapter count read independently from each OPF
-// and its nav/NCX; content hash from `shasum -a 256`; Page count from a separate
-// count of each spine document's text under the ADR-0002 rules.
+// and its nav/NCX; content hash from `shasum -a 256`; Page count and chapter
+// Pages from a separate count under the ADR-0002 rules (see fixtures README).
 const FIXTURES: {
   name: FixtureName;
   title: string;
@@ -24,6 +24,8 @@ const FIXTURES: {
   chapterCount: number;
   pageCount: number;
   contentHash: string;
+  /** Start Page of every chapter, where counted apart from the code (see fixtures README). */
+  chapterPages?: number[];
 }[] = [
   {
     name: "arthur-conan-doyle_a-study-in-scarlet.epub",
@@ -51,6 +53,7 @@ const FIXTURES: {
     chapterCount: 19,
     pageCount: 565,
     contentHash: "126bb27061e4ba182df9e2325990823c67e378e2b2c4ec4ec24279fe8d2236ab",
+    chapterPages: [1, 1, 1, 2, 2, 20, 41, 47, 95, 132, 181, 220, 268, 308, 360, 403, 446, 496, 549],
   },
   {
     name: "h-g-wells_the-time-machine.epub",
@@ -60,6 +63,7 @@ const FIXTURES: {
     chapterCount: 18,
     pageCount: 178,
     contentHash: "e27f560ac86ace1562b5bed6af83d80add46ce6afb97f951de2c3d04b9e2168c",
+    chapterPages: [1, 1, 2, 18, 29, 40, 62, 97, 108, 121, 135, 148, 154, 164, 174, 175, 175, 176],
   },
   {
     name: "jane-austen_pride-and-prejudice.epub",
@@ -148,32 +152,12 @@ describe("Library import", () => {
       const pages = chapters.map((chapter) => chapter.page);
       expect(pages).toEqual([...pages].sort((a, b) => a - b));
       expect(pages.every((page) => page >= 1 && page <= book.pageCount)).toBe(true);
+      if (expected.chapterPages) expect(pages).toEqual(expected.chapterPages);
       // One line per chapter: indented by depth, then start Page and title.
       expect(
         chapters.map(({ title, depth, page }) => `${"  ".repeat(depth)}${page} ${title}`),
       ).toMatchSnapshot();
     });
-  });
-
-  it("starts chapters on the Pages a separate count of each section gives", async () => {
-    // Worked out apart from this code: cumulative ADR-0002 character counts at
-    // the start of each spine document, where each of these chapters begins.
-    const library = await freshLibrary();
-    const timeMachine = await importOne(library, await fixture("h-g-wells_the-time-machine.epub"));
-    const sherlock = await importOne(
-      library,
-      await fixture("gutenberg-1661_the-adventures-of-sherlock-holmes.epub"),
-    );
-
-    expect((await library.chapters(timeMachine.id)).map((chapter) => chapter.page)).toEqual([
-      1, 1, 2, 18, 29, 40, 62, 97, 108, 121, 135, 148, 154, 164, 174, 175, 175, 176,
-    ]);
-    const stories = (await library.chapters(sherlock.id)).filter(
-      (chapter) => chapter.depth === 0 && /^[IVX]+\. /.test(chapter.title),
-    );
-    expect(stories.map((chapter) => chapter.page)).toEqual([
-      2, 47, 95, 132, 181, 220, 268, 308, 360, 403, 446, 496,
-    ]);
   });
 
   it("gives the same Page count and chapter Pages on every import", async () => {

@@ -5,6 +5,16 @@ Playwright tests (`apps/web/e2e`) import. Files are committed unchanged, as down
 30 November 2026; their SHA-256 hashes are asserted in `packages/core/test/import.test.ts`,
 so replacing a file means updating its expected values there.
 
+Those expected values are worked out apart from Margin's code, so a bug can't confirm itself:
+
+- title, author and language from the file's OPF, and chapter count from its nav document or NCX;
+- the content hash with `shasum -a 256`;
+- Page count and chapter start Pages with a throwaway script (Python's `zipfile` and
+  `ElementTree`) that applies the "What counts as a character" rules in
+  `docs/adr/0002-pages-are-fixed-character-positions.md`. It totals each spine document's
+  counted characters, plus the characters before a chapter's anchor element when the chapter
+  starts mid-document, then turns each total into a Page number.
+
 ## Standard Ebooks
 
 Downloaded from [standardebooks.org](https://standardebooks.org). Each file's `dc:rights`
@@ -29,8 +39,8 @@ Messier, machine-made EPUB 2 files: NCX navigation, a cover found only through t
 `<meta name="cover">`, and front matter split into odd sections. Each is public domain in the
 United States (`dc:rights`: "Public domain in the USA."), and each file carries the Project
 Gutenberg License, which allows redistribution of the unchanged file with that licence
-included. Downloaded from the official Project Gutenberg mirrors gutenberg.pglaf.org and
-gutenberg.nabasny.com while gutenberg.org was down for maintenance.
+included. Downloaded unchanged from the official Project Gutenberg mirrors
+(gutenberg.pglaf.org, gutenberg.nabasny.com).
 
 | File                                                    | Book                                                                                 | Source                                |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------- |
