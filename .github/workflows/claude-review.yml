@@ -164,8 +164,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
           # Changes here can weaken the gates themselves (skip tests, loosen
-          # lint/types, change deploy, add dependencies, steer agents), so they
-          # always need a human approval.
+          # lint/types, change deploy, add dependencies, steer agents), so
+          # Claude never approves them. The owner's review on these paths is
+          # enforced by .github/CODEOWNERS; keep the two lists in sync.
           SENSITIVE: >-
             ^(\.github|\.claude|patches)/|(^|/)package\.json$|^pnpm-(lock|workspace)\.yaml$|^\.npmrc$|^\.nvmrc$|^turbo\.json$|^eslint\.config\.[cm]?js$|(^|/)\.prettier(rc[^/]*|ignore)$|(^|/)tsconfig[^/]*\.json$|(^|/)(vite|vitest|playwright)\.config\.[cm]?[jt]s$|(^|/)vercel\.json$|(^|/)(CLAUDE|AGENTS)\.md$
         run: |
@@ -192,7 +193,7 @@ jobs:
               touched=$(git diff --name-only --no-renames "origin/main...$SHA" | grep -E "$SENSITIVE" || true)
               if [ -n "$touched" ]; then
                 {
-                  echo "Claude review: no blocking issues found. Not auto-approved: this PR changes sensitive files, which need a human review:"
+                  echo "Claude review: no blocking issues found. Not auto-approved: this PR changes sensitive files, which need the code owner's review:"
                   echo
                   sed 's/^/- `/; s/$/`/' <<<"$touched"
                   echo
