@@ -19,6 +19,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/test-results/**",
       "**/playwright-report/**",
+      // Vendored upstream skill; see .claude/skills/security-audit/UPSTREAM.md
+      ".claude/skills/security-audit/**",
     ],
   },
   {

@@ -1,26 +1,41 @@
 name: Claude review
 
-# Runs the mattpocock-skills `code-review` skill (Standards + Spec axes)
-# and posts its report back to the PR as one comment.
+# Two Claude passes run in parallel on the same PR commit, and auto-merge needs
+# both to pass:
+# - review: the mattpocock-skills `code-review` skill (Standards + Spec axes),
+#   which checks the diff against every repo rule. Posts its report as one
+#   comment and returns a verdict.
+# - security-audit: Cloudflare's `security-audit` skill, vendored in
+#   .claude/skills/security-audit, as a quick, diff-scoped full audit. The
+#   "Evaluate audit" step reads its findings.json itself (Claude's own summary
+#   never decides) and posts REPORT.md as one comment.
 #
 # When it runs:
 # - Automatically, once per PR: when a non-draft PR is opened, or a draft is
 #   marked ready for review. Not on later pushes (each run costs quota).
 # - On demand: comment `@claude review` on the PR to re-review after changes.
 #
-# After reviewing, Claude returns a verdict and the "Apply verdict" step acts
-# on it (the model itself never approves or merges):
-# - approve: approve the reviewed commit and enable auto-merge (squash), which
-#   merges once required checks pass. Only when the PR author is a repo
-#   owner/member/collaborator AND the PR touches no sensitive path (CI,
-#   workflows, dependencies, build/test/lint config, agent config; see
-#   SENSITIVE below). Otherwise it only comments and a human must approve.
-# - request_changes: request changes and disable auto-merge.
+# The "verdict" job then acts (the model itself never approves or merges):
+# - approve + enable auto-merge (squash), which merges once required checks
+#   pass. Only when ALL of these hold:
+#   - the code review verdict is `approve`;
+#   - the security audit completed (`run_status: complete`, both upstream
+#     validators pass) with no `needs_validation` record and no `confirmed`
+#     record above `informational` severity;
+#   - the PR author is a repo owner/member/collaborator;
+#   - the PR touches no sensitive path (CI, workflows, dependencies,
+#     build/test/lint config, agent config; see SENSITIVE below).
+#   If the review and audit pass but one of the last two fails, it only
+#   comments and a human must approve.
+# - request changes + disable auto-merge: when the review returns
+#   `request_changes` or the audit reports a blocking finding.
+# - comment + disable auto-merge: when the review approves but the audit did
+#   not finish, so a human decides.
 #
 # Untrusted text: in a public repo anyone can comment on issues. Claude does
-# not fetch issues or PR comments itself; the "Collect context" step gives it
-# the PR and linked issues with only text written by owner/members/
-# collaborators.
+# not fetch issues or PR comments itself; the "Collect context" step gives the
+# review the PR and linked issues with only text written by owner/members/
+# collaborators. The audit gets no PR text at all, only the code.
 #
 # Needs: repo setting "Allow GitHub Actions to create and approve pull
 # requests", auto-merge enabled on the repo, and AUTO_MERGE_TOKEN (fine-grained
@@ -29,7 +44,8 @@ name: Claude review
 # deploy.yml on main.
 #
 # Auth: CLAUDE_CODE_OAUTH_TOKEN secret, from `claude setup-token` (Pro/Max
-# subscription). Usage counts against that subscription's limits.
+# subscription). Usage counts against that subscription's limits; the audit
+# launches several subagents, so it costs more than the review.
 
 on:
   pull_request:
@@ -38,7 +54,9 @@ on:
     types: [created]
 
 jobs:
-  review:
+  # Pins the exact commit both passes review. Approval and auto-merge are
+  # pinned to it too, so a push during the run can't be approved unreviewed.
+  prepare:
     # Auto: non-draft PRs from this repo only (fork PRs get no secrets).
     # Comment: PR comments only, trigger phrase only, and only people with repo
     # access. The action also checks the commenter has write permission and
@@ -51,11 +69,30 @@ jobs:
        github.event.issue.pull_request &&
        startsWith(github.event.comment.body, '@claude review') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.head.outputs.pr }}
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - id: head
+        env:
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: prepare
     # Job-level, not workflow-level: every PR comment (including Claude's own
     # report) starts a run of this workflow, and a workflow-level group would
     # let those skipped runs cancel an in-progress review.
     concurrency:
-      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: claude-review-${{ needs.prepare.outputs.pr }}-review
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -64,21 +101,25 @@ jobs:
       pull-requests: write
       issues: read
       id-token: write
+    outputs:
+      result: ${{ steps.claude.outputs.structured_output }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ github.event.pull_request.number || github.event.issue.number }}/head
+          ref: refs/pull/${{ needs.prepare.outputs.pr }}/head
           # Full history so the skill can diff against origin/main.
           fetch-depth: 0
 
-      # The exact commit Claude reviews. Approval and auto-merge are pinned to
-      # it, so a push during the review can't be approved unreviewed.
-      - id: head
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Fails if the PR was force-pushed since `prepare`; re-run to review the
+      # new head.
+      - name: Check out the pinned commit
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: git checkout --detach "$SHA"
 
       - name: Collect context
         env:
-          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PR: ${{ needs.prepare.outputs.pr }}
           CONTEXT: ${{ runner.temp }}/review-context.md
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -123,7 +164,7 @@ jobs:
           plugins: mattpocock-skills@claude-plugins-official
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+            PR NUMBER: ${{ needs.prepare.outputs.pr }}
 
             The PR head is checked out (detached HEAD) with full history.
 
@@ -138,7 +179,7 @@ jobs:
 
             When the review is done, post the final aggregated report
             (`## Standards`, `## Spec`, one-line summary) as a single comment with
-            `gh pr comment ${{ github.event.pull_request.number || github.event.issue.number }}`. Post nothing else.
+            `gh pr comment ${{ needs.prepare.outputs.pr }}`. Post nothing else.
 
             Finally return a verdict:
             - `approve` only if the review found nothing that should block
@@ -153,13 +194,201 @@ jobs:
             --add-dir ${{ runner.temp }}
             --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
 
+  security-audit:
+    needs: prepare
+    concurrency:
+      group: claude-review-${{ needs.prepare.outputs.pr }}-security-audit
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    outputs:
+      status: ${{ steps.gate.outputs.status }}
+      reason: ${{ steps.gate.outputs.reason }}
+    env:
+      AUDIT_DIR: ${{ runner.temp }}/security-audit
+      SKILL_DIR: .claude/skills/security-audit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ needs.prepare.outputs.pr }}/head
+          fetch-depth: 0
+
+      - name: Check out the pinned commit
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: git checkout --detach "$SHA"
+
+      # Claude may write only inside AUDIT_DIR (see --allowedTools), which is
+      # outside the checkout as the skill requires. --add-dir needs it to exist.
+      - run: mkdir -p "$AUDIT_DIR"
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ needs.prepare.outputs.pr }}
+
+            The PR head is checked out (detached HEAD) with full history at
+            `${{ github.workspace }}`.
+
+            Security audit this pull request's changes: read
+            `${{ github.workspace }}/.claude/skills/security-audit/SKILL.md` and run
+            its full audit mode, all six phases, with these choices already made:
+            - Target: `${{ github.workspace }}`. Skill directory:
+              `${{ github.workspace }}/.claude/skills/security-audit`.
+            - Output directory: `${{ runner.temp }}/security-audit` exactly (create
+              it; it is outside the target). Do not add a `run-<N>` suffix.
+            - Profile: `quick`.
+            - Scoped run: the diff `origin/main...HEAD`
+              (`git diff --name-only origin/main...HEAD`). Seed units for the
+              surfaces that diff adds or changes, including existing code the
+              changed code now reaches or exposes. Record every other surface
+              you notice as `out_of_scope`.
+            - Budget: 30 agent invocations.
+            - No sandbox is available: do not build, test or run any target
+              code. Use source inspection only; a lead whose decisive fact needs
+              execution stays `needs_validation` per the skill.
+            - No prior runs exist.
+
+            This run is non-interactive: never ask the user anything. Where the
+            skill says to ask, take its default instead. End in one of the
+            skill's two terminal states, with both validators run.
+
+            Do not comment on the PR. The workflow reads `findings.json` and
+            `run-metadata.json` from the output directory and posts
+            `REPORT.md`.
+
+            Finally return `status` (`complete` or `incomplete`, matching
+            `run_status`) and a one-sentence `summary` of the result.
+          claude_args: |
+            --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["complete","incomplete"]},"summary":{"type":"string"}},"required":["status","summary"],"additionalProperties":false}'
+            --add-dir ${{ runner.temp }}/security-audit
+            --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Write(/${{ runner.temp }}/security-audit/**),Edit(/${{ runner.temp }}/security-audit/**),Bash(mkdir -p ${{ runner.temp }}/security-audit:*),Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(git ls-files:*),Bash(git status:*),Bash(node ${{ github.workspace }}/.claude/skills/security-audit/validate-findings.cjs:*),Bash(node ${{ github.workspace }}/.claude/skills/security-audit/validate-coverage-ledger.cjs:*),Bash(node .claude/skills/security-audit/validate-findings.cjs:*),Bash(node .claude/skills/security-audit/validate-coverage-ledger.cjs:*)"
+
+      # Decides from the audit's own files, never from Claude's summary.
+      # Outputs status: safe | findings | incomplete | skipped.
+      - id: gate
+        name: Evaluate audit
+        if: always()
+        env:
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          set -uo pipefail
+          # reason can quote model-written titles: flatten it to one line so it
+          # can't inject another output, and write status last so it wins.
+          out() {
+            reason=$(printf '%s' "$2" | tr '\r\n' '  ' | head -c 3000)
+            echo "reason=$reason" >> "$GITHUB_OUTPUT"
+            echo "status=$1" >> "$GITHUB_OUTPUT"
+            echo "Audit: $1. $reason" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          # Empty when the action skipped itself, e.g. on a PR that edits this
+          # workflow (the action only runs the copy on the default branch).
+          if [ "$CLAUDE_OUTCOME" = success ] && [ -z "$RESULT" ]; then
+            out skipped "Security audit did not run."
+            exit 0
+          fi
+          if [ "$CLAUDE_OUTCOME" != success ]; then
+            out incomplete "Security audit did not finish (step $CLAUDE_OUTCOME)."
+            exit 0
+          fi
+          findings="$AUDIT_DIR/findings.json"
+          metadata="$AUDIT_DIR/run-metadata.json"
+          ledger="$AUDIT_DIR/coverage-ledger.json"
+          for f in "$findings" "$metadata" "$ledger"; do
+            if [ ! -f "$f" ]; then
+              out incomplete "Security audit wrote no $(basename "$f")."
+              exit 0
+            fi
+          done
+          if ! node "$SKILL_DIR/validate-findings.cjs" "$findings"; then
+            out incomplete "Security audit findings.json failed validation."
+            exit 0
+          fi
+          if ! node "$SKILL_DIR/validate-coverage-ledger.cjs" "$ledger"; then
+            out incomplete "Security audit coverage-ledger.json failed validation."
+            exit 0
+          fi
+          run_status=$(jq -r '.run_status // "missing"' "$metadata")
+          if [ "$run_status" != complete ]; then
+            out incomplete "Security audit run_status is $run_status ($(jq -r '.incomplete_reason // "no reason given"' "$metadata"))."
+            exit 0
+          fi
+          # Blocking: any needs_validation, or confirmed above informational.
+          blocking=$(jq -r '[.[] | select(.verdict == "needs_validation" or (.verdict == "confirmed" and .severity.overall_severity != "informational"))
+            | "\(.verdict)\(if .severity then " (\(.severity.overall_severity))" else "" end): \(.title)"] | join("; ")' "$findings")
+          if [ -n "$blocking" ]; then
+            out findings "Security audit: $blocking"
+          else
+            out safe "Security audit found no blocking issue."
+          fi
+
+      - name: Post audit report
+        if: always() && steps.gate.outputs.status != 'skipped' && steps.gate.outputs.status != ''
+        env:
+          PR: ${{ needs.prepare.outputs.pr }}
+          STATUS: ${{ steps.gate.outputs.status }}
+          REASON: ${{ steps.gate.outputs.reason }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Security audit"
+            echo
+            echo "**Result: \`$STATUS\`.** $REASON"
+            echo
+            if [ -f "$AUDIT_DIR/REPORT.md" ]; then
+              head -c 60000 "$AUDIT_DIR/REPORT.md"
+            fi
+            echo
+            echo "_Full run output (findings.json, coverage ledger, detail reports) is in this run's \`security-audit\` artifact._"
+          } | gh pr comment "$PR" --body-file -
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-audit
+          path: ${{ runner.temp }}/security-audit
+          if-no-files-found: ignore
+          retention-days: 14
+
+  verdict:
+    needs: [prepare, review, security-audit]
+    # Not when a newer run cancelled one of the passes.
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.review.result == 'success' &&
+      needs.security-audit.result != 'cancelled'
+    concurrency:
+      group: claude-review-${{ needs.prepare.outputs.pr }}-verdict
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ needs.prepare.outputs.pr }}/head
+          fetch-depth: 0
+
       - name: Apply verdict
-        if: always() && steps.claude.outcome == 'success'
         env:
           # All untrusted values go through env, never into the script text.
-          RESULT: ${{ steps.claude.outputs.structured_output }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
-          SHA: ${{ steps.head.outputs.sha }}
+          RESULT: ${{ needs.review.outputs.result }}
+          AUDIT_STATUS: ${{ needs.security-audit.outputs.status }}
+          AUDIT_REASON: ${{ needs.security-audit.outputs.reason }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          SHA: ${{ needs.prepare.outputs.sha }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association || github.event.issue.author_association }}
           GH_TOKEN: ${{ github.token }}
           AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
@@ -173,14 +402,44 @@ jobs:
           # Empty when the action skipped itself, e.g. on a PR that edits this
           # workflow (the action only runs the copy on the default branch).
           if [ -z "$RESULT" ]; then
-            echo "::notice::No verdict returned; leaving the PR as is."
+            echo "::notice::No review verdict returned; leaving the PR as is."
             exit 0
           fi
           verdict=$(jq -r '.verdict' <<<"$RESULT")
           summary=$(jq -r '.summary' <<<"$RESULT")
 
+          request_changes() {
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+              -f commit_id="$SHA" -f event=REQUEST_CHANGES \
+              -f body="Claude review: changes requested. $1" > /dev/null
+            disable_auto_merge
+          }
+          # Only fails when auto-merge wasn't on, which is fine.
+          disable_auto_merge() {
+            GH_TOKEN="$AUTO_MERGE_TOKEN" gh pr merge "$PR" --disable-auto 2>/dev/null || true
+          }
+
+          # A blocking security finding requests changes whatever the review said.
+          if [ "$AUDIT_STATUS" = findings ]; then
+            if [ "$verdict" = request_changes ]; then
+              request_changes "$summary $AUDIT_REASON"
+            else
+              request_changes "$AUDIT_REASON"
+            fi
+            exit 0
+          fi
+
           case "$verdict" in
             approve)
+              case "$AUDIT_STATUS" in
+                safe) ;;
+                *)
+                  # incomplete, skipped, or empty (the audit job failed).
+                  gh pr comment "$PR" --body "Claude review: no blocking issues found in code review, but not auto-approved: the security audit did not pass cleanly (${AUDIT_STATUS:-failed}). ${AUDIT_REASON:-See the security-audit job log.} A maintainer must review, or comment \`@claude review\` to retry. $summary"
+                  disable_auto_merge
+                  exit 0
+                  ;;
+              esac
               case "$AUTHOR_ASSOCIATION" in
                 OWNER | MEMBER | COLLABORATOR) ;;
                 *)
@@ -207,15 +466,11 @@ jobs:
               fi
               gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
                 -f commit_id="$SHA" -f event=APPROVE \
-                -f body="Claude review: safe to merge. $summary" > /dev/null
+                -f body="Claude review: safe to merge. $summary $AUDIT_REASON" > /dev/null
               GH_TOKEN="$AUTO_MERGE_TOKEN" gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"
               ;;
             request_changes)
-              gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
-                -f commit_id="$SHA" -f event=REQUEST_CHANGES \
-                -f body="Claude review: changes requested. $summary" > /dev/null
-              # Only fails when auto-merge wasn't on, which is fine.
-              GH_TOKEN="$AUTO_MERGE_TOKEN" gh pr merge "$PR" --disable-auto 2>/dev/null || true
+              request_changes "$summary"
               ;;
             *)
               echo "::error::Unexpected verdict: $verdict"
