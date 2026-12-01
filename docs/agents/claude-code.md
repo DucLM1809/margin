@@ -1,0 +1,119 @@
+# Claude Code in this repo
+
+Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, so every contributor gets the same setup.
+
+## What is shared
+
+| File                                         | Purpose                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `.claude/settings.json`                      | Enables the `mattpocock-skills` plugin and registers the lint hook                               |
+| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …) |
+| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                           |
+| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it     |
+| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                  |
+| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                       |
+| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                       |
+| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)     |
+
+Personal overrides go in `.claude/settings.local.json`, which is not committed.
+
+## Installing the skills
+
+The [`mattpocock-skills`](https://github.com/mattpocock/skills) plugin comes from Anthropic's official marketplace and is declared in `.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": { "source": "github", "repo": "anthropics/claude-plugins-official" }
+    }
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true
+  }
+}
+```
+
+1. Open the repo in Claude Code and trust the folder.
+2. Accept the prompt to install the marketplace and the plugin.
+3. Check with `/plugin`: `mattpocock-skills` should be listed as enabled.
+
+If the prompt never appeared, install it by hand:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+```
+
+The plugin updates itself. Do not also install the skills with `npx skills add`, or every skill shows up twice.
+
+The repo has already been configured for these skills (the job of `/setup-matt-pocock-skills`), so skip that step:
+
+- Issue tracker: GitHub Issues via `gh` ([`issue-tracker.md`](./issue-tracker.md)). Install the [GitHub CLI](https://cli.github.com/) and run `gh auth login`.
+- Triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` ([`triage-labels.md`](./triage-labels.md)).
+- Domain docs: single context, `CONTEXT.md` plus `docs/adr/` ([`domain.md`](./domain.md)). Upstream now calls the glossary `GLOSSARY.md`; this repo keeps `CONTEXT.md`, and `domain.md` tells the skills so.
+
+## Recommended workflow
+
+1. **Align.** `/grill-with-docs` before any non-trivial change. It interviews you about the change and sharpens `CONTEXT.md` and the ADRs as terms and decisions get settled.
+2. **Specify.** `/to-spec` turns the conversation into a spec issue. `/to-tickets` breaks it into small tickets with blocking links. `/triage` moves issues through the labels.
+3. **Build.** `/implement` (one ticket) or `/implement-spec` (a whole spec) drive `/tdd` red-green-refactor at agreed seams.
+4. **Review.** `/code-review` checks the diff against this repo's standards and against the originating issue.
+5. **Ship.** Open a PR against `main` from a feature branch. CI and a Vercel preview run on it; the code owner merges.
+
+When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, use `/ask-matt`.
+
+## Skill cheat sheet
+
+Type user-invoked skills as slash commands. Model-invoked skills can also be typed, and Claude reaches for them on its own when the task fits.
+
+**User-invoked**
+
+| Skill                            | Use it to                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| `/ask-matt`                      | Ask which skill or flow fits your situation                               |
+| `/grill-with-docs`               | Get interviewed about a change while updating `CONTEXT.md` and ADRs       |
+| `/grill-me`                      | Get interviewed about any plan, code or not                               |
+| `/to-spec`                       | Turn the current conversation into a spec issue                           |
+| `/to-tickets`                    | Break a plan or spec into tracer-bullet tickets with blocking edges       |
+| `/triage`                        | Move issues through the triage labels                                     |
+| `/wayfinder`                     | Plan work too big for one session as a map of decision tickets            |
+| `/implement`                     | Build a spec or tickets with TDD, then code review                        |
+| `/implement-spec`                | Implement a whole spec on one branch with parallel subagents              |
+| `/improve-codebase-architecture` | Survey the codebase for deepening opportunities                           |
+| `/retro`                         | Suggest improvements to the agent's environment after a session           |
+| `/handoff`                       | Compact the conversation into a handoff doc for another agent             |
+| `/wait-what`                     | Have the last message re-explained with missing context                   |
+| `/teach`                         | Learn a skill or concept over several sessions                            |
+| `/to-questionnaire`              | Turn a decision you can't make alone into a questionnaire for whoever can |
+
+**Model-invoked**
+
+| Skill                 | Use it to                                                                     |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `/tdd`                | Build features or fix bugs test-first, one vertical slice at a time           |
+| `/diagnosing-bugs`    | Debug hard bugs and performance regressions with a gated loop                 |
+| `/code-review`        | Review a diff on two axes: repo standards and the originating spec            |
+| `/domain-modeling`    | Challenge terms against `CONTEXT.md` and record ADRs                          |
+| `/codebase-design`    | Design deep modules and place seams                                           |
+| `/prototype`          | Build a throwaway prototype to answer a design question                       |
+| `/research`           | Investigate a question against primary sources and save a cited Markdown file |
+| `/pr`                 | Shape a pull request body                                                     |
+| `/wizard`             | Generate a bash wizard for steps only a human can do (secrets, dashboards, …) |
+| `/grilling`           | The interview primitive behind the grilling skills                            |
+| `/writing-for-agents` | Write skills, `CLAUDE.md` and other docs agents read                          |
+
+The skill list follows the upstream plugin and can change as it updates. The source of truth is the [upstream README](https://github.com/mattpocock/skills#reference).
+
+## Troubleshooting
+
+- **Skills missing:** run `/plugin`, confirm `mattpocock-skills` is installed and enabled, then restart Claude Code.
+- **Skill appears twice:** you have both the plugin and a copy from `npx skills add`. Remove the copy (usually under `~/.claude/skills/` or `.claude/skills/`).
+- **Lint hook errors:** the hook runs `pnpm exec eslint`, so run `pnpm install` first.
+- **`gh` errors from `/triage` or `/to-spec`:** run `gh auth login`.
+
+## Links
+
+- Upstream skills: <https://github.com/mattpocock/skills>
+- Claude Code plugins: <https://docs.claude.com/en/docs/claude-code/plugins>
+- Claude Code settings (`enabledPlugins`, `extraKnownMarketplaces`): <https://docs.claude.com/en/docs/claude-code/settings>
+- Claude Code hooks: <https://docs.claude.com/en/docs/claude-code/hooks>

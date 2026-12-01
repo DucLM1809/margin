@@ -1,5 +1,7 @@
 ## Agent skills
 
+Skills come from the `mattpocock-skills` plugin, enabled in `.claude/settings.json`. Setup, workflow and skill cheat sheet: `docs/agents/claude-code.md`.
+
 ### Issue tracker
 
 Issues tracked in GitHub Issues via `gh` CLI. See `docs/agents/issue-tracker.md`.
