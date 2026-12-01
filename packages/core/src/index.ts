@@ -6,3 +6,4 @@ export {
   type Library,
   type OpenLibraryOptions,
 } from "./library";
+export type { OpenFailure, OpenOutcome, ReadingBook, ScreenPlace } from "./reading";

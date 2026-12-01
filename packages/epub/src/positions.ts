@@ -1,4 +1,4 @@
-import { fromRange, joinIndir } from "foliate-js/epubcfi.js";
+import { compare, fromRange, joinIndir } from "foliate-js/epubcfi.js";
 
 /** Characters of text per Page (ADR-0002). */
 export const PAGE_LENGTH = 1024;
@@ -82,6 +82,28 @@ export class PositionCounter {
     if (this.#count % PAGE_LENGTH === 0) this.positions.push(cfiAt(doc, node, offset, sectionCfi));
     this.#count++;
   }
+}
+
+/**
+ * The Page holding the location a CFI points to, given the CFI of each Page's
+ * first character. A location before the first counted character is on Page 1.
+ */
+export function pageContaining({ positions, cfi }: { positions: readonly string[]; cfi: string }) {
+  // Binary search for the last Page that starts at or before the CFI.
+  let low = 0;
+  let high = positions.length - 1;
+  let page = 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const start = positions[mid];
+    if (start !== undefined && compare(start, cfi) <= 0) {
+      page = mid + 1;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return page;
 }
 
 /** The count at which an element's text starts, given countSection's result. */

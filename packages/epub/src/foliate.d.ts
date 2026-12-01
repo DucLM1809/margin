@@ -49,6 +49,9 @@ declare module "foliate-js/epub.js" {
     cfi: string;
     linear?: string;
     createDocument(): Promise<Document>;
+    /** A blob URL of the section with its resources replaced by blob URLs. */
+    load(): Promise<string>;
+    unload(): void;
   }
 
   export interface ManifestItem {
@@ -68,6 +71,8 @@ declare module "foliate-js/epub.js" {
     sections: Section[];
     toc?: TocItem[];
     resources: { cover?: ManifestItem | null };
+    /** Dispatches a `data` CustomEvent for each resource as it is loaded, to transform it. */
+    transformTarget: EventTarget;
     resolveHref(href: string): {
       index: number;
       anchor: (doc: Document) => Element | number | null;
@@ -79,4 +84,27 @@ declare module "foliate-js/epub.js" {
 declare module "foliate-js/epubcfi.js" {
   export function fromRange(range: Range): string;
   export function joinIndir(...parts: string[]): string;
+  /** Negative when a comes before b in the Book, positive after, 0 when equal. */
+  export function compare(a: string, b: string): number;
+}
+
+declare module "foliate-js/paginator.js" {
+  import type { EPUB } from "foliate-js/epub.js";
+
+  /** The `<foliate-paginator>` element: lays out one section at a time in CSS columns. */
+  export class Paginator extends HTMLElement {
+    open(book: EPUB): void;
+    goTo(target: { index: number; anchor?: number }): Promise<void>;
+    next(): Promise<void>;
+    prev(): Promise<void>;
+    /** Stylesheets for each section: one before the book's own CSS, one after. */
+    setStyles(styles: [before: string, after: string]): void;
+    destroy(): void;
+  }
+
+  global {
+    interface HTMLElementTagNameMap {
+      "foliate-paginator": Paginator;
+    }
+  }
 }

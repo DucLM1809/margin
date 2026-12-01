@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  foliate-js@1.0.1: 996a86947e992929a3b72b418440dd1140d9318f65312bf5b502cbabbf254247
+
 importers:
 
   .:
@@ -299,7 +302,7 @@ importers:
     dependencies:
       foliate-js:
         specifier: 1.0.1
-        version: 1.0.1
+        version: 1.0.1(patch_hash=996a86947e992929a3b72b418440dd1140d9318f65312bf5b502cbabbf254247)
     devDependencies:
       typescript:
         specifier: 6.0.3
@@ -4681,7 +4684,7 @@ snapshots:
 
   flatted@3.4.4: {}
 
-  foliate-js@1.0.1:
+  foliate-js@1.0.1(patch_hash=996a86947e992929a3b72b418440dd1140d9318f65312bf5b502cbabbf254247):
     dependencies:
       construct-style-sheets-polyfill: 3.1.0
 

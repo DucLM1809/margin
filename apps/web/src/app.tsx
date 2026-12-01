@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { LibraryProvider } from "./library-context";
 import { LibraryView } from "./views/library";
+import { ReaderView } from "./views/reader";
 
 export function App() {
   return (
@@ -8,6 +9,7 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/library" element={<LibraryView />} />
+          <Route path="/read/:id" element={<ReaderView />} />
           <Route path="*" element={<Navigate to="/library" replace />} />
         </Routes>
       </BrowserRouter>

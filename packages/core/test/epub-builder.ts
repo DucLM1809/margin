@@ -4,6 +4,8 @@ export interface SyntheticChapter {
   title: string;
   /** Body markup of the chapter's XHTML document. */
   body: string;
+  /** Whether the contents (nav) list the chapter; defaults to true. */
+  inContents?: boolean;
 }
 
 export interface SyntheticBook {
@@ -30,7 +32,9 @@ export function buildEpub({
     .join("");
   const spine = chapters.map((_, i) => `<itemref idref="c${i}"/>`).join("");
   const nav = chapters
-    .map((chapter, i) => `<li><a href="c${i}.xhtml">${chapter.title}</a></li>`)
+    .map((chapter, i) =>
+      chapter.inContents === false ? "" : `<li><a href="c${i}.xhtml">${chapter.title}</a></li>`,
+    )
     .join("");
 
   const files: Record<string, Uint8Array> = {

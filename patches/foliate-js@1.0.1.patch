@@ -1,0 +1,34 @@
+diff --git a/paginator.js b/paginator.js
+index 95c4d0dae16bd96c3ace91bbd87fd1bea1c9f571..d2d212ccd64b9c45d08b8ea4cf2892d612a7588b 100644
+--- a/paginator.js
++++ b/paginator.js
+@@ -229,9 +229,10 @@ class View {
+             display: 'none',
+             width: '100%', height: '100%',
+         })
+-        // `allow-scripts` is needed for events because of WebKit bug
+-        // https://bugs.webkit.org/show_bug.cgi?id=218086
+-        this.#iframe.setAttribute('sandbox', 'allow-same-origin allow-scripts')
++        // Margin: no `allow-scripts`, so book content can never run script.
++        // Margin handles input outside the iframe, so WebKit bug 218086
++        // (no events inside sandboxed iframes) doesn't matter.
++        this.#iframe.setAttribute('sandbox', 'allow-same-origin')
+         this.#iframe.setAttribute('scrolling', 'no')
+     }
+     get element() {
+@@ -482,14 +483,7 @@ export class Paginator extends HTMLElement {
+                 --_max-width: var(--_max-block-size);
+                 --_max-height: calc(var(--_max-inline-size) * var(--_max-column-count-spread));
+             }
+-            @container (orientation: portrait) {
+-                & {
+-                    --_max-column-count-spread: var(--_max-column-count-portrait);
+-                }
+-                &.vertical {
+-                    --_max-column-count-spread: var(--_max-column-count);
+-                }
+-            }
++            /* Margin: the column count follows the reader's width alone. */
+         }
+         #background {
+             grid-column: 1 / -1;

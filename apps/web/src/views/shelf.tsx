@@ -1,5 +1,6 @@
 import type { Book } from "@margin/core";
 import { BookCover } from "@margin/ui";
+import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { useCoverUrl } from "./use-cover-url";
 
@@ -22,7 +23,10 @@ export function Shelf({ books }: { books: Book[] }) {
 function BookCard({ book }: { book: Book }) {
   const coverUrl = useCoverUrl(book);
   return (
-    <article className="flex flex-col gap-3">
+    <Link
+      to={`/read/${book.id}`}
+      className="group flex flex-col gap-3 rounded-sm text-ink no-underline"
+    >
       {book.cover.kind === "image" ? (
         <BookCover kind="image" src={coverUrl} title={book.title} />
       ) : (
@@ -34,7 +38,7 @@ function BookCard({ book }: { book: Book }) {
         />
       )}
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 line-clamp-2 font-display text-[17px] leading-tight font-semibold tracking-[-0.01em]">
+        <h2 className="m-0 line-clamp-2 font-display group-hover:underline text-[17px] leading-tight font-semibold tracking-[-0.01em]">
           {book.title}
         </h2>
         {book.author ? (
@@ -47,6 +51,6 @@ function BookCard({ book }: { book: Book }) {
           </span>
         ) : null}
       </div>
-    </article>
+    </Link>
   );
 }

@@ -1,5 +1,6 @@
 import { EpubRejection, inspectEpub, type BookFacts } from "@margin/epub";
 import { generatedCover, type Book, type Chapter } from "./book";
+import { readingBook, type OpenOutcome } from "./reading";
 import {
   bookFileKey,
   coverFileKey,
@@ -24,6 +25,8 @@ export interface Library {
   import(files: readonly File[]): Promise<ImportOutcome[]>;
   /** A Book's table of contents with each chapter's start Page. */
   chapters(bookId: string): Promise<Chapter[]>;
+  /** Everything the reader needs to show a Book, or why it can't be opened. */
+  open(bookId: string): Promise<OpenOutcome>;
   /** A Book's cover image, or null when it has a Generated cover. */
   cover(bookId: string): Promise<Blob | null>;
   /** Close the library's storage connections. */
@@ -38,6 +41,7 @@ export interface OpenLibraryOptions {
 }
 
 const DEFAULT_NAME = "margin";
+const EPUB_TYPE = "application/epub+zip";
 
 export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Library> {
   const name = options.name ?? DEFAULT_NAME;
@@ -117,6 +121,23 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     async chapters(bookId) {
       return (await db.bookTexts.get(bookId))?.chapters ?? [];
+    },
+    async open(bookId) {
+      const [record, text] = await Promise.all([db.books.get(bookId), db.bookTexts.get(bookId)]);
+      if (!record || record.removedAt !== null || !text) {
+        return { status: "failed", reason: "not-found" };
+      }
+      const file = await fileStore.read(bookFileKey(record.contentHash), EPUB_TYPE);
+      if (!file) return { status: "failed", reason: "missing-file" };
+      return {
+        status: "opened",
+        reading: readingBook({
+          book: toBook(record),
+          file,
+          chapters: text.chapters,
+          positions: text.positions,
+        }),
+      };
     },
     async cover(bookId) {
       const record = await db.books.get(bookId);

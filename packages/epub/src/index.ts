@@ -12,6 +12,14 @@ export {
   type Chapter,
   type EpubRejectionCode,
 } from "./inspect";
+export { PAGE_LENGTH, pageContaining } from "./positions";
+export {
+  BOOK_CONTENT_POLICY,
+  showBook,
+  SPREAD_MIN_WIDTH,
+  type BookView,
+  type ShowBookOptions,
+} from "./render";
 
 /** What a file picker should accept: DRM-free EPUB 2 and EPUB 3 files. */
 export const EPUB_FILE_ACCEPT = ".epub,application/epub+zip";
