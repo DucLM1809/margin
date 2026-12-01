@@ -208,8 +208,10 @@ jobs:
     outputs:
       status: ${{ steps.gate.outputs.status }}
       reason: ${{ steps.gate.outputs.reason }}
+    # AUDIT_DIR is set by a step below: the `runner` context (runner.temp)
+    # isn't available in job-level env, and using it there makes GitHub reject
+    # the whole workflow file.
     env:
-      AUDIT_DIR: ${{ runner.temp }}/security-audit
       SKILL_DIR: .claude/skills/security-audit
     steps:
       - uses: actions/checkout@v4
@@ -224,7 +226,10 @@ jobs:
 
       # Claude may write only inside AUDIT_DIR (see --allowedTools), which is
       # outside the checkout as the skill requires. --add-dir needs it to exist.
-      - run: mkdir -p "$AUDIT_DIR"
+      - name: Create the audit directory
+        run: |
+          echo "AUDIT_DIR=$RUNNER_TEMP/security-audit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/security-audit"
 
       - id: claude
         uses: anthropics/claude-code-action@v1
