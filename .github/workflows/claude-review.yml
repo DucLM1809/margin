@@ -1,0 +1,64 @@
+name: Claude review
+
+# On-demand review: comment `@claude review` on a pull request.
+# Runs the mattpocock-skills `code-review` skill (Standards + Spec axes)
+# and posts its report back to the PR as one comment.
+#
+# Auth: CLAUDE_CODE_OAUTH_TOKEN secret, from `claude setup-token` (Pro/Max
+# subscription). Usage counts against that subscription's limits.
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-review-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # PR comments only, trigger phrase only, and only people with repo access.
+    # The action also checks the commenter has write permission and skips forks.
+    if: >-
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '@claude review') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          # Full history so the skill can diff against origin/main.
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
+          plugins: mattpocock-skills@claude-plugins-official
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.issue.number }}
+
+            The PR head is checked out (detached HEAD) with full history.
+
+            Run `/mattpocock-skills:code-review origin/main`.
+
+            This run is non-interactive: never ask the user anything.
+            - Fixed point is `origin/main`.
+            - Spec source: look for issue references (`#123`, `Closes #45`) in the
+              PR title/body (`gh pr view ${{ github.event.issue.number }} --json title,body`)
+              and in the commit messages, then fetch them with `gh issue view <n> --comments`.
+              If none is found, skip the Spec axis and say "no spec available".
+
+            When the review is done, post the final aggregated report
+            (`## Standards`, `## Spec`, one-line summary) as a single comment with
+            `gh pr comment ${{ github.event.issue.number }}`. Post nothing else.
+          claude_args: |
+            --allowedTools "Skill,Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git rev-parse:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh issue view:*)"
