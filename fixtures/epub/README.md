@@ -29,11 +29,13 @@ Messier, machine-made EPUB 2 files: NCX navigation, a cover found only through t
 `<meta name="cover">`, and front matter split into odd sections. Each is public domain in the
 United States (`dc:rights`: "Public domain in the USA."), and each file carries the Project
 Gutenberg License, which allows redistribution of the unchanged file with that licence
-included. Downloaded from the Project Gutenberg mirror at gutenberg.pglaf.org.
+included. Downloaded from the official Project Gutenberg mirrors gutenberg.pglaf.org and
+gutenberg.nabasny.com while gutenberg.org was down for maintenance.
 
-| File                             | Book                                                                                 | Source                              |
-| -------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
-| `gutenberg-84_frankenstein.epub` | Frankenstein; or, The modern Prometheus (another edition of the Standard Ebooks one) | https://www.gutenberg.org/ebooks/84 |
+| File                                                    | Book                                                                                 | Source                                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------- |
+| `gutenberg-84_frankenstein.epub`                        | Frankenstein; or, The modern Prometheus (another edition of the Standard Ebooks one) | https://www.gutenberg.org/ebooks/84   |
+| `gutenberg-1661_the-adventures-of-sherlock-holmes.epub` | The Adventures of Sherlock Holmes, Arthur Conan Doyle (nested NCX)                   | https://www.gutenberg.org/ebooks/1661 |
 
 ## Synthetic
 

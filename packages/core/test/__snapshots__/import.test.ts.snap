@@ -63,6 +63,30 @@ exports[`Library import > gutenberg-84_frankenstein.epub > lists its chapters wi
 ]
 `;
 
+exports[`Library import > gutenberg-1661_the-adventures-of-sherlo… > lists its chapters with their start Pages 1`] = `
+[
+  "1 The Project Gutenberg eBook of The Adventures of Sherlock Holmes, by Arthur Conan Doyle",
+  "1 The Adventures of Sherlock Holmes",
+  "1 Contents",
+  "2 I. A SCANDAL IN BOHEMIA",
+  "  2 I.",
+  "  20 II.",
+  "  41 III.",
+  "47 II. THE RED-HEADED LEAGUE",
+  "95 III. A CASE OF IDENTITY",
+  "132 IV. THE BOSCOMBE VALLEY MYSTERY",
+  "181 V. THE FIVE ORANGE PIPS",
+  "220 VI. THE MAN WITH THE TWISTED LIP",
+  "268 VII. THE ADVENTURE OF THE BLUE CARBUNCLE",
+  "308 VIII. THE ADVENTURE OF THE SPECKLED BAND",
+  "360 IX. THE ADVENTURE OF THE ENGINEER’S THUMB",
+  "403 X. THE ADVENTURE OF THE NOBLE BACHELOR",
+  "446 XI. THE ADVENTURE OF THE BERYL CORONET",
+  "496 XII. THE ADVENTURE OF THE COPPER BEECHES",
+  "549 THE FULL PROJECT GUTENBERG LICENSE",
+]
+`;
+
 exports[`Library import > h-g-wells_the-time-machine.epub > lists its chapters with their start Pages 1`] = `
 [
   "1 Titlepage",

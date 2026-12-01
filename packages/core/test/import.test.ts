@@ -44,6 +44,15 @@ const FIXTURES: {
     contentHash: "4af39abf2fce568360b493c01d3d1a1be8cdf01ab2d819cac58c32b9320af4d6",
   },
   {
+    name: "gutenberg-1661_the-adventures-of-sherlock-holmes.epub",
+    title: "The Adventures of Sherlock Holmes",
+    author: "Arthur Conan Doyle",
+    language: "en",
+    chapterCount: 19,
+    pageCount: 565,
+    contentHash: "126bb27061e4ba182df9e2325990823c67e378e2b2c4ec4ec24279fe8d2236ab",
+  },
+  {
     name: "h-g-wells_the-time-machine.epub",
     title: "The Time Machine",
     author: "H. G. Wells",
@@ -144,6 +153,27 @@ describe("Library import", () => {
         chapters.map(({ title, depth, page }) => `${"  ".repeat(depth)}${page} ${title}`),
       ).toMatchSnapshot();
     });
+  });
+
+  it("starts chapters on the Pages a separate count of each section gives", async () => {
+    // Worked out apart from this code: cumulative ADR-0002 character counts at
+    // the start of each spine document, where each of these chapters begins.
+    const library = await freshLibrary();
+    const timeMachine = await importOne(library, await fixture("h-g-wells_the-time-machine.epub"));
+    const sherlock = await importOne(
+      library,
+      await fixture("gutenberg-1661_the-adventures-of-sherlock-holmes.epub"),
+    );
+
+    expect((await library.chapters(timeMachine.id)).map((chapter) => chapter.page)).toEqual([
+      1, 1, 2, 18, 29, 40, 62, 97, 108, 121, 135, 148, 154, 164, 174, 175, 175, 176,
+    ]);
+    const stories = (await library.chapters(sherlock.id)).filter(
+      (chapter) => chapter.depth === 0 && /^[IVX]+\. /.test(chapter.title),
+    );
+    expect(stories.map((chapter) => chapter.page)).toEqual([
+      2, 47, 95, 132, 181, 220, 268, 308, 360, 403, 446, 496,
+    ]);
   });
 
   it("gives the same Page count and chapter Pages on every import", async () => {
