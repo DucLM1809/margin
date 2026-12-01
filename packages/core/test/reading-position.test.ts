@@ -35,6 +35,33 @@ describe("Reading position", () => {
 
     expect((await openOne(library, book.id)).position).toBe(cfi);
   });
+
+  it("is not moved by laying the Book out again, so reopening never drifts back", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, buildEpub(THREE_CHAPTERS));
+    const cfi = cfiAt({ spine: 1, offset: 1500 });
+    await library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+
+    // Reopened in a smaller window: the Screen holding the position starts earlier.
+    await openOne(library, book.id);
+    await library.recordPosition({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 1200 }),
+      cause: "layout",
+    });
+
+    expect((await openOne(library, book.id)).position).toBe(cfi);
+  });
+
+  it("is the opening Screen once a Book is first laid out", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, buildEpub(THREE_CHAPTERS));
+    await openOne(library, book.id);
+
+    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
+
+    expect((await openOne(library, book.id)).position).toBe(cfiAt(START));
+  });
 });
 
 describe("where a Book opens", () => {

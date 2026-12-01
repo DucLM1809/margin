@@ -202,16 +202,22 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     recordPosition({ bookId, cfi, cause }) {
       return write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.readingPositions, async () => {
-          const [record, text] = await Promise.all([
+          const [record, text, saved] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
+            db.readingPositions.get(bookId),
           ]);
           if (!record || record.removedAt !== null || !text) return;
+          // Laying out again shows the Screen holding the saved position, which
+          // may start earlier; keeping the saved CFI stops it drifting back.
+          if (cause === "layout" && saved) return;
           const now = Date.now();
           const progress = progressAt(placeOf({ ...text, cfi }));
           await db.readingPositions.put({ bookId, cfi, ...progress, updatedAt: now });
           const status = statusAfter({ status: record.status, cause });
-          if (status !== record.status) await db.books.update(bookId, { status, updatedAt: now });
+          if (status !== record.status) {
+            await db.books.update(bookId, { status, finishedAt: null, updatedAt: now });
+          }
         }),
       );
     },
