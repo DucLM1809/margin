@@ -1,0 +1,85 @@
+# Margin
+
+A local-first reader for DRM-free, reflowable EPUBs that people already own. Books live on the device; only metadata, reading positions and annotations move between devices.
+
+The domain language (Book, Page, Screen, Import, Remove, …) is defined in [`CONTEXT.md`](./CONTEXT.md). Read it before naming things in code or in issues.
+
+## Repository layout
+
+pnpm workspace driven by Turborepo.
+
+| Path              | Package          | What it is                                      |
+| ----------------- | ---------------- | ----------------------------------------------- |
+| `apps/web`        | `@margin/web`    | Vite web app; Playwright end-to-end tests       |
+| `packages/core`   | `@margin/core`   | Domain logic: Book, library, storage; Vitest    |
+| `packages/epub`   | `@margin/epub`   | EPUB inspection and Page positions (foliate-js) |
+| `packages/ui`     | `@margin/ui`     | Shared UI components                            |
+| `packages/tokens` | `@margin/tokens` | CSS design tokens and theme                     |
+| `fixtures/epub`   | —                | Sample EPUB files used by tests                 |
+| `docs/adr`        | —                | Architecture decision records                   |
+| `docs/agents`     | —                | How coding agents should work in this repo      |
+| `.claude`         | —                | Shared Claude Code settings, rules and hooks    |
+
+## Getting started
+
+Requirements: Node 22 (see [`.nvmrc`](./.nvmrc)) and pnpm (version pinned by `packageManager` in `package.json`; `corepack enable` picks it up).
+
+```bash
+pnpm install
+pnpm --filter @margin/web dev      # start the web app
+```
+
+No environment variables are needed to run the app locally.
+
+## Scripts
+
+Run from the repo root.
+
+| Command             | Does                                    |
+| ------------------- | --------------------------------------- |
+| `pnpm build`        | Build every package                     |
+| `pnpm lint`         | ESLint across the repo                  |
+| `pnpm format`       | Format with Prettier                    |
+| `pnpm format:check` | Check formatting                        |
+| `pnpm typecheck`    | `tsc` in every package                  |
+| `pnpm test`         | Unit tests (Vitest)                     |
+| `pnpm e2e`          | End-to-end tests (Playwright, Chromium) |
+
+Playwright needs its browser once: `pnpm --filter @margin/web exec playwright install chromium`.
+
+## Contributing
+
+- `main` is protected. Work on a branch (`feat/<issue>-<slug>`, `fix/…`, `chore/…`) and open a pull request; the code owner reviews and merges.
+- CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs lint, format check, typecheck, unit and e2e tests. The `check` job gates merging, so red CI cannot be merged.
+- Every pull request from this repo gets a Vercel preview deployment, commented on the PR ([`deploy.yml`](./.github/workflows/deploy.yml)). Pushes to `main` deploy to production.
+- Issues live in GitHub Issues and use the triage labels in [`docs/agents/triage-labels.md`](./docs/agents/triage-labels.md).
+- TypeScript follows [`.claude/rules/type-system-discipline.md`](./.claude/rules/type-system-discipline.md) and [`.claude/rules/typescript-best-practices.md`](./.claude/rules/typescript-best-practices.md). `pnpm lint` enforces the lintable rules; fix violations rather than disabling them, and give any `eslint-disable` a `-- reason`.
+
+## AI-assisted development (Claude Code)
+
+The repo ships shared Claude Code configuration, so everyone who opens it in Claude Code gets the same skills, rules and checks.
+
+**First run:** open the repo in Claude Code and accept the folder trust prompt. Claude Code then offers to install the [`mattpocock-skills`](https://github.com/mattpocock/skills) plugin declared in [`.claude/settings.json`](./.claude/settings.json). Accept it. If you missed the prompt, run:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+```
+
+What you get:
+
+- **Skills** such as `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/tdd`, `/diagnosing-bugs`, `/code-review` and `/triage`. The repo is already configured for them (issue tracker, labels, domain docs), so you do not need to run `/setup-matt-pocock-skills`.
+- **Rules** in `.claude/rules/`, loaded automatically.
+- **A lint hook** that runs ESLint on every `.ts`/`.tsx` file Claude edits and hands violations back to it.
+
+The full guide, with the recommended workflow and a skill cheat sheet, is in [`docs/agents/claude-code.md`](./docs/agents/claude-code.md).
+
+## Documentation
+
+- [`CONTEXT.md`](./CONTEXT.md): domain glossary
+- [`docs/adr/`](./docs/adr): architecture decision records
+  - [0001 EPUB files stay on the device](./docs/adr/0001-epub-files-stay-on-device.md)
+  - [0002 Pages are fixed character positions](./docs/adr/0002-pages-are-fixed-character-positions.md)
+- [`docs/agents/claude-code.md`](./docs/agents/claude-code.md): Claude Code setup, skills and workflow
+- [`docs/agents/issue-tracker.md`](./docs/agents/issue-tracker.md): how agents use GitHub Issues
+- [`docs/agents/triage-labels.md`](./docs/agents/triage-labels.md): triage label vocabulary
+- [`docs/agents/domain.md`](./docs/agents/domain.md): how agents read the domain docs
