@@ -83,7 +83,7 @@ test("page title and manifest come from the message catalog", async ({ page }) =
   await page.goto("/library");
 
   await expect(page).toHaveTitle("Margin");
-  const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+  const manifest: unknown = await (await page.request.get("/manifest.webmanifest")).json();
   expect(manifest).toMatchObject({
     name: "Margin",
     description: "Your books, read your way, with room in the margin.",

@@ -14,7 +14,7 @@ interface LibraryState {
   library: Library;
   books: Book[];
   /** Import files, then refresh the shelf with whatever was added. */
-  importFiles(files: readonly File[]): Promise<ImportOutcome[]>;
+  importFiles: (files: readonly File[]) => Promise<ImportOutcome[]>;
 }
 
 const LibraryContext = createContext<LibraryState | null>(null);
@@ -22,7 +22,7 @@ const LibraryContext = createContext<LibraryState | null>(null);
 /** Opens the Library once; shows the splash until it has loaded. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<{ library: Library; books: Book[] } | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     let library: Library | undefined;
@@ -35,7 +35,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setOpened({ library: result, books });
       })
       .catch((reason: unknown) => {
-        if (!cancelled) setError(reason);
+        if (!cancelled) setError(reason instanceof Error ? reason : new Error(String(reason)));
       });
     return () => {
       cancelled = true;

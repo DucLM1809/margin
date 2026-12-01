@@ -117,7 +117,9 @@ async function readText(book: EPUB) {
       const anchor = doc ? target.anchor(doc) : null;
       startCounts.set(
         target,
-        anchor instanceof Element ? countBefore(anchor, starts, counter.count) : sectionStart,
+        anchor instanceof Element
+          ? countBefore({ element: anchor, starts, sectionEnd: counter.count })
+          : sectionStart,
       );
     }
   }
@@ -184,9 +186,14 @@ function formatContributors(
 function contributorName(contributor: Contributor): LanguageMap | undefined {
   if (typeof contributor === "string") return contributor;
   // A language map has language tags for keys; a full contributor has a name.
-  return "name" in contributor
-    ? (contributor as { name?: LanguageMap }).name
-    : (contributor as Record<string, string>);
+  if ("name" in contributor) return contributor.name;
+  return isLanguageMap(contributor) ? contributor : undefined;
+}
+
+function isLanguageMap(value: unknown): value is LanguageMap {
+  if (typeof value === "string") return true;
+  if (typeof value !== "object" || value === null) return false;
+  return Object.values(value).every((text) => typeof text === "string");
 }
 
 async function sha256(bytes: ArrayBuffer): Promise<string> {

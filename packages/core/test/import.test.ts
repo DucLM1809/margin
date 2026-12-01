@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import type { Book, Library } from "../src/index";
 import { buildEpub } from "./epub-builder";
 import { fixture, type FixtureName } from "./fixtures";
@@ -181,7 +181,8 @@ describe("Library import", () => {
     expect(cover?.type).toBe("image/jpeg");
     expect(cover?.size).toBeGreaterThan(0);
     // It is a real, decodable image.
-    const bitmap = await createImageBitmap(cover!);
+    assert(cover, "expected a cover image");
+    const bitmap = await createImageBitmap(cover);
     expect(bitmap.width).toBeGreaterThan(0);
   });
 
@@ -328,11 +329,13 @@ describe("Generated cover", () => {
 
     const book = await importOne(library, noCover());
 
+    /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Vitest types asymmetric matchers as any. */
     expect(book.cover).toEqual({
       kind: "generated",
       background: expect.any(String),
       foreground: expect.any(String),
     });
+    /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     expect(await library.cover(book.id)).toBeNull();
   });
 

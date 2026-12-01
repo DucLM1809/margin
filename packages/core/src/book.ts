@@ -29,7 +29,7 @@ export interface Book {
 }
 
 /** Background and title colours for Generated covers, all with readable contrast. */
-const GENERATED_COVERS: readonly [CoverColour, CoverColour][] = [
+const GENERATED_COVERS: readonly [[CoverColour, CoverColour], ...[CoverColour, CoverColour][]] = [
   ["forest", "cream"],
   ["orange", "ink"],
   ["ink", "butter"],
@@ -41,6 +41,6 @@ const GENERATED_COVERS: readonly [CoverColour, CoverColour][] = [
 /** A Generated cover's colours, picked from the content hash so they never change. */
 export function generatedCover(contentHash: string): BookCover {
   const pick = Number.parseInt(contentHash.slice(0, 8), 16) % GENERATED_COVERS.length;
-  const [background, foreground] = GENERATED_COVERS[pick]!;
+  const [background, foreground] = GENERATED_COVERS[pick] ?? GENERATED_COVERS[0];
   return { kind: "generated", background, foreground };
 }
