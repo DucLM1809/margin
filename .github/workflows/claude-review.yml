@@ -158,6 +158,11 @@ jobs:
 
       - id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          # Run subagents in the foreground. Otherwise a headless run can
+          # return its result while its subagents still work, and the pass
+          # ends half done but "successful".
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
@@ -233,6 +238,11 @@ jobs:
 
       - id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          # Run subagents in the foreground. Otherwise a headless run can
+          # return its result while its subagents still work, and the pass
+          # ends half done but "successful".
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
