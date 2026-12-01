@@ -1,0 +1,43 @@
+name: PR title
+
+# Enforces Conventional Commits on pull request titles, matching the commit
+# history (`feat: …`, `fix(ci): …`). A squash merge uses the PR title as the
+# commit subject, so a bad title would land on main as a bad commit.
+#
+# Format: <type>(<optional scope>)<optional !>: <subject>
+
+on:
+  pull_request:
+    # `edited` re-runs the check when the title is fixed.
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check Conventional Commits format
+        # Title passed through env, never interpolated into the script, so a
+        # crafted title cannot inject shell.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+          pattern="^($types)(\([a-z0-9-]+\))?!?: [^ ].*$"
+          if printf '%s' "$TITLE" | grep -Eq "$pattern"; then
+            echo "PR title OK: $TITLE"
+            exit 0
+          fi
+          {
+            echo "::error title=Invalid PR title::'$TITLE' does not follow Conventional Commits."
+            echo "Expected: <type>(<scope>)?!?: <subject>"
+            echo "Types: ${types//|/, }"
+            echo "Examples: 'feat: read a Book in pages', 'fix(ci): stop review cancelling'"
+          } >&2
+          exit 1
