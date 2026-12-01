@@ -1,5 +1,5 @@
 import { afterEach, vi } from "vitest";
-import { openLibrary, type Library } from "../src/index";
+import { openLibrary, type Book, type Library, type ReadingBook } from "../src/index";
 
 const opened = new Map<string, Library[]>();
 
@@ -24,3 +24,17 @@ afterEach(async () => {
   );
   vi.restoreAllMocks();
 });
+
+/** Import one file that must succeed, and return its Book. */
+export async function importOne(library: Library, file: File): Promise<Book> {
+  const [outcome] = await library.import([file]);
+  if (outcome?.status !== "added") throw new Error(`Import failed: ${JSON.stringify(outcome)}`);
+  return outcome.book;
+}
+
+/** Open a Book that must open, and return what the reader gets. */
+export async function openOne(library: Library, bookId: string): Promise<ReadingBook> {
+  const outcome = await library.open(bookId);
+  if (outcome.status !== "opened") throw new Error(`Open failed: ${JSON.stringify(outcome)}`);
+  return outcome.reading;
+}

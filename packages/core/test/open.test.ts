@@ -1,31 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Book, Library } from "../src/index";
-import { buildEpub } from "./epub-builder";
+import { buildEpub, cfiAt, text } from "./epub-builder";
 import { fixture } from "./fixtures";
-import { freshLibrary } from "./library-helper";
-
-async function importOne(library: Library, file: File): Promise<Book> {
-  const [outcome] = await library.import([file]);
-  if (outcome?.status !== "added") throw new Error(`Import failed: ${JSON.stringify(outcome)}`);
-  return outcome.book;
-}
-
-async function openOne(library: Library, bookId: string) {
-  const outcome = await library.open(bookId);
-  if (outcome.status !== "opened") throw new Error(`Open failed: ${JSON.stringify(outcome)}`);
-  return outcome.reading;
-}
-
-/** Text of exactly `length` characters, with no whitespace to collapse. */
-const text = (length: number) => "a".repeat(length);
-
-/**
- * CFI of the character at `offset` in the one paragraph of spine item `spine`
- * (0-based) of a Book made by buildEpub: package > spine is /6, itemref n is
- * /(2n + 2); html > body is /4, body > p is /2, p > text is /1.
- */
-const cfiAt = ({ spine, offset }: { spine: number; offset: number }) =>
-  `epubcfi(/6/${2 * spine + 2}!/4/2/1:${offset})`;
+import { freshLibrary, importOne, openOne } from "./library-helper";
 
 // Three chapters: "One" fills Pages 1–3 exactly, "Two" starts Page 4 and fills
 // Pages 4–5, "Three" starts Page 6 and ends partway through Page 7.
@@ -91,19 +67,19 @@ describe("where a Screen is in its Book", () => {
     expect(reading.locate(cfiAt({ spine: 0, offset: 0 }))).toEqual({
       page: 1,
       pageCount: 7,
-      chapter: { title: "One", page: 1, pageCount: 3 },
+      chapter: { number: 1, title: "One", page: 1, pageCount: 3 },
       fraction: 0,
     });
     expect(reading.locate(cfiAt({ spine: 1, offset: 1500 }))).toEqual({
       page: 5,
       pageCount: 7,
-      chapter: { title: "Two", page: 2, pageCount: 2 },
+      chapter: { number: 2, title: "Two", page: 2, pageCount: 2 },
       fraction: 4 / 6,
     });
     expect(reading.locate(cfiAt({ spine: 2, offset: 1100 }))).toEqual({
       page: 7,
       pageCount: 7,
-      chapter: { title: "Three", page: 2, pageCount: 2 },
+      chapter: { number: 3, title: "Three", page: 2, pageCount: 2 },
       fraction: 1,
     });
   });
@@ -138,7 +114,7 @@ describe("where a Screen is in its Book", () => {
     });
     expect(reading.locate(cfiAt({ spine: 1, offset: 10 }))).toMatchObject({
       page: 3,
-      chapter: { title: "Story", page: 1, pageCount: 1 },
+      chapter: { number: 1, title: "Story", page: 1, pageCount: 1 },
     });
   });
 });

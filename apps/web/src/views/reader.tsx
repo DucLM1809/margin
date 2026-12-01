@@ -1,6 +1,6 @@
-import type { ReadingBook, ScreenPlace } from "@margin/core";
+import type { BookStatus, ReadingBook, ScreenPlace } from "@margin/core";
 import { showBook, type BookView } from "@margin/epub";
-import { cn } from "@margin/ui";
+import { Button, cn, IndeterminateBar } from "@margin/ui";
 import {
   useCallback,
   useEffect,
@@ -13,6 +13,7 @@ import { Link, useParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { BookError, type BookErrorReason } from "./book-error";
+import { Cover } from "./cover";
 
 type ReaderState =
   | { kind: "opening" }
@@ -82,9 +83,13 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 
 /** DesktopReader: the Book in Screens, with its chrome and footer. */
 function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () => void }) {
+  const { library } = useLibrary();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<BookView | null>(null);
+  // Null until the first Screen is laid out.
   const [place, setPlace] = useState<ScreenPlace | null>(null);
+  const [atEnd, setAtEnd] = useState(false);
+  const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
   const [screens, setScreens] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
@@ -94,13 +99,20 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     if (!container) return;
     let cancelled = false;
     let shown: BookView | null = null;
+    const bookId = reading.book.id;
     showBook({
       file: reading.file,
       container,
-      onRelocate: (cfi) => {
+      position: reading.position,
+      onRelocate: ({ cfi, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
         setPlace(reading.locate(cfi));
+        setAtEnd(lastScreen);
         setScreens((count) => count + 1);
+        // A Page turn means the Book is being read (Book status rules in CONTEXT.md).
+        if (cause === "page-turn") setStatus("READING");
+        // Not waited for: the library applies its writes in order before any later read.
+        void library.recordPosition({ bookId, cfi, cause }).catch(() => {});
       },
     })
       .then((bookView) => {
@@ -116,7 +128,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       shown?.destroy();
       view.current = null;
     };
-  }, [reading, onDamaged]);
+  }, [library, reading, onDamaged]);
 
   const next = useCallback(() => void view.current?.next(), []);
   const prev = useCallback(() => void view.current?.prev(), []);
@@ -134,6 +146,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   }, [next, prev]);
 
   const swipe = useSwipe({ onForward: next, onBack: prev });
+
+  const markFinished = () => {
+    void library
+      .markFinished(reading.book.id)
+      .then(() => setStatus("FINISHED"))
+      .catch(() => {});
+  };
 
   return (
     <div className="relative grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-reader-paper text-ink">
@@ -220,6 +239,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             onClick={next}
           />
         </div>
+        {atEnd ? (
+          <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
+        ) : null}
+        {place ? null : <LayingOut reading={reading} />}
       </main>
 
       <footer className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-[clamp(16px,3vw,40px)] pb-3 text-[13px] text-ink-2 tabular-nums">
@@ -243,6 +266,53 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         {/* A changed text node makes screen readers announce the same words again. */}
         {screens % 2 === 0 ? "" : "\u00a0"}
       </p>
+    </div>
+  );
+}
+
+/** The opening state: the cover and where the Book opens, while its pages are laid out. */
+function LayingOut({ reading }: { reading: ReadingBook }) {
+  const { chapter, page } = reading.opening;
+  return (
+    <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-5 bg-reader-paper px-6 text-center">
+      <div className="w-[clamp(96px,22vw,150px)]">
+        <Cover book={reading.book} />
+      </div>
+      <p className="m-0 font-display text-lg font-semibold tabular-nums">
+        {chapter === null
+          ? t("reader.openingPage", { page })
+          : t("reader.openingChapterPage", { chapter, page })}
+      </p>
+      <IndeterminateBar labelledBy="laying-out" className="w-[min(220px,60vw)]" />
+      <p id="laying-out" className="m-0 text-sm text-ink-2">
+        {t("reader.layingOut")}
+      </p>
+    </div>
+  );
+}
+
+/** On the Book's last Screen: Mark as finished, or Finished once it is. */
+function LastScreen({
+  finished,
+  onMarkFinished,
+}: {
+  finished: boolean;
+  onMarkFinished: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className="pointer-events-none absolute inset-x-0 bottom-3 z-[5] flex justify-center"
+    >
+      {finished ? (
+        <p className="m-0 rounded-chip bg-forest px-4 py-2 text-sm font-bold text-on-forest">
+          {t("reader.finished")}
+        </p>
+      ) : (
+        <Button className="pointer-events-auto" onClick={onMarkFinished}>
+          {t("reader.markFinished")}
+        </Button>
+      )}
     </div>
   );
 }

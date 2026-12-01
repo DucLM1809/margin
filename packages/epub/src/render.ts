@@ -24,6 +24,21 @@ export const BOOK_CONTENT_POLICY = [
   "base-uri 'none'",
 ].join("; ");
 
+/**
+ * Why the Screen changed: the user turned a Page, or the Book was laid out
+ * again (opened, resized, restyled) with no Page turn.
+ */
+export type ScreenChange = "page-turn" | "layout";
+
+/** A Screen the reader moved to. */
+export interface Relocation {
+  /** CFI of the Screen's first visible character. */
+  cfi: string;
+  cause: ScreenChange;
+  /** Whether this is the Book's last Screen. */
+  atEnd: boolean;
+}
+
 /** A Book laid out in Screens inside a container element. */
 export interface BookView {
   /** Turn to the next Screen. */
@@ -39,8 +54,10 @@ export interface ShowBookOptions {
   file: Blob;
   /** Element the Book fills; its width decides between one Screen and a Spread. */
   container: HTMLElement;
-  /** Called with the CFI of the first visible character each time the Screen changes. */
-  onRelocate: (cfi: string) => void;
+  /** CFI to open at (the Screen containing it), or null for the Book's first Screen. */
+  position: string | null;
+  /** Called each time the Screen changes. */
+  onRelocate: (relocation: Relocation) => void;
 }
 
 // Reading settings defaults until they become the user's choice. Colours match
@@ -65,12 +82,13 @@ const BLOCK_MARGIN = 64;
 
 /**
  * Show a Book in a sandboxed iframe (no scripts, a strict content policy) laid
- * out in Screens, starting at its first Screen. Throws an EpubRejection when the
- * file can't be shown.
+ * out in Screens, starting at the Screen containing `position`, or the first
+ * Screen. Throws an EpubRejection when the file can't be shown.
  */
 export async function showBook({
   file,
   container,
+  position,
   onRelocate,
 }: ShowBookOptions): Promise<BookView> {
   const zip = new ZipReader(new BlobReader(file));
@@ -95,8 +113,14 @@ export async function showBook({
     if (!section || !isRelocation(detail)) return;
     const start = detail.range.cloneRange();
     start.collapse(true);
-    onRelocate(joinIndir(section.cfi, fromRange(start)));
+    onRelocate({
+      cfi: joinIndir(section.cfi, fromRange(start)),
+      cause: turning ? "page-turn" : "layout",
+      atEnd: paginator.atEnd,
+    });
   }
+  // Set while a Page turn is under way: the Screen changes it causes are Page turns.
+  let turning = false;
 
   try {
     book = await new EPUB(await zipLoader(zip)).init();
@@ -110,8 +134,7 @@ export async function showBook({
     paginator.setStyles([READING_CSS, ""]);
     resize.observe(container);
 
-    const first = book.sections.findIndex((section) => section.linear !== "no");
-    await paginator.goTo({ index: Math.max(0, first) });
+    await paginator.goTo(startOf({ book, position }));
   } catch (error) {
     destroy();
     if (error instanceof EpubRejection) throw error;
@@ -125,7 +148,16 @@ export async function showBook({
   const turn = (go: () => Promise<void>) => {
     if (waiting >= 2) return turns;
     waiting++;
-    turns = turns.then(go).finally(() => waiting--);
+    turns = turns
+      .then(async () => {
+        turning = true;
+        try {
+          await go();
+        } finally {
+          turning = false;
+        }
+      })
+      .finally(() => waiting--);
     return turns;
   };
 
@@ -136,6 +168,33 @@ export async function showBook({
   };
 }
 
+/**
+ * Where to open: the section and Range a Reading position points to, or the
+ * first linear section when there is none or it no longer resolves.
+ */
+function startOf({ book, position }: { book: EPUB; position: string | null }) {
+  if (position) {
+    try {
+      const { index, anchor } = book.resolveCFI(position);
+      if (book.sections[index]) {
+        // A CFI that no longer finds its place opens at the section's start.
+        const safeAnchor = (doc: Document) => {
+          try {
+            return anchor(doc) ?? 0;
+          } catch {
+            return 0;
+          }
+        };
+        return { index, anchor: safeAnchor };
+      }
+    } catch {
+      // A malformed CFI: open at the start rather than not at all.
+    }
+  }
+  const first = book.sections.findIndex((section) => section.linear !== "no");
+  return { index: Math.max(0, first) };
+}
+
 /** One Screen below SPREAD_MIN_WIDTH, a Spread of two at or above it. */
 function fitColumns(paginator: Paginator, container: HTMLElement) {
   const columns = container.clientWidth >= SPREAD_MIN_WIDTH ? "2" : "1";
@@ -144,12 +203,13 @@ function fitColumns(paginator: Paginator, container: HTMLElement) {
   }
 }
 
-interface Relocation {
+/** What foliate-js's `relocate` event carries. */
+interface FoliateRelocation {
   index: number;
   range: Range;
 }
 
-function isRelocation(detail: unknown): detail is Relocation {
+function isRelocation(detail: unknown): detail is FoliateRelocation {
   if (typeof detail !== "object" || detail === null) return false;
   if (!("index" in detail) || typeof detail.index !== "number") return false;
   if (!("range" in detail) || typeof detail.range !== "object" || detail.range === null)

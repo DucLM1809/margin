@@ -1,8 +1,8 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
-import type { Book } from "./book";
+import type { Book, ReadingProgress } from "./book";
 
-export interface BookRecord extends Book {
+export interface BookRecord extends Omit<Book, "progress"> {
   /** Media type of the cover image in the file store, when the Book has one. */
   coverType: string | null;
   lastOpenedAt: number | null;
@@ -19,9 +19,17 @@ export interface BookTextRecord {
   positions: string[];
 }
 
+/** A Book's Reading position: one per Book, the latest recorded. */
+export interface ReadingPositionRecord extends ReadingProgress {
+  bookId: string;
+  cfi: string;
+  updatedAt: number;
+}
+
 export type MarginDatabase = Dexie & {
   books: EntityTable<BookRecord, "id">;
   bookTexts: EntityTable<BookTextRecord, "bookId">;
+  readingPositions: EntityTable<ReadingPositionRecord, "bookId">;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -33,6 +41,9 @@ export function openDatabase(name: string): MarginDatabase {
   db.version(2).stores({
     books: "id, &contentHash, updatedAt",
     bookTexts: "bookId",
+  });
+  db.version(3).stores({
+    readingPositions: "bookId",
   });
   return db;
 }
