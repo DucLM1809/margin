@@ -75,6 +75,8 @@ The full guide, with the recommended workflow and a skill cheat sheet, is in [`d
 
 ## Documentation
 
+- [Spec](https://claude.ai/artifact/SN4MXvPHopT5FuhRzuhFfm): product spec
+- [Design](https://claude.ai/artifact/QSHjCrRQxafi5t7gGCk1ap): visual design
 - [`CONTEXT.md`](./CONTEXT.md): domain glossary
 - [`docs/adr/`](./docs/adr): architecture decision records
   - [0001 EPUB files stay on the device](./docs/adr/0001-epub-files-stay-on-device.md)
