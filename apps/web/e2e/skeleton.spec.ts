@@ -14,7 +14,7 @@ async function expectEmptyLibrary(page: Page) {
 }
 
 test("opens to an empty library", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/library");
 
   await expect(page).toHaveURL("/library");
   await expectEmptyLibrary(page);
@@ -68,8 +68,9 @@ test("opens from the start page with the network off after one visit", async ({
   page,
   context,
 }) => {
+  // The first launch shows the welcome; the next goes straight to the library.
   await page.goto("/");
-  await expectEmptyLibrary(page);
+  await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
   await context.setOffline(true);

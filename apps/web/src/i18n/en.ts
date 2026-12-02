@@ -4,6 +4,11 @@ export const en = {
   "app.description": "Your books, read your way, with room in the margin.",
   "splash.tagline": "with room in the margin",
   "splash.status": "Opening your library",
+  "welcome.title": "Your books, read your way",
+  "welcome.body":
+    "Bring your own DRM-free EPUBs. They stay on this device, and Margin opens them with no network.",
+  "welcome.addFirstBook": "Add your first book",
+  "welcome.footnote": "Works with DRM-free EPUB 2 and EPUB 3.",
   "nav.main": "Main",
   "nav.library": "Library",
   "nav.settings": "Settings",

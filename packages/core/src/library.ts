@@ -79,6 +79,13 @@ export interface Library {
   readingSettings(): Promise<ReadingSettings>;
   /** Replace the Reading settings; later reads return them. */
   saveReadingSettings(settings: ReadingSettings): Promise<void>;
+  /**
+   * Whether this install still owes the reader the welcome: true on its first
+   * launch, until the welcome is shown, unless the library already has Books.
+   */
+  needsWelcome(): Promise<boolean>;
+  /** Record that the welcome has been shown, so later launches skip it. */
+  markWelcomed(): Promise<void>;
   /** A Book's cover image, or null when it has a Generated cover. */
   cover(bookId: string): Promise<Blob | null>;
   /** Close the library's storage connections. */
@@ -381,6 +388,16 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     saveReadingSettings(settings) {
       return write(async () => {
         await db.settings.put({ key: "reading", value: { ...settings } });
+      });
+    },
+    async needsWelcome() {
+      await writes;
+      const [welcomed, books] = await Promise.all([db.settings.get("welcomed"), db.books.count()]);
+      return welcomed === undefined && books === 0;
+    },
+    markWelcomed() {
+      return write(async () => {
+        await db.settings.put({ key: "welcomed", value: true });
       });
     },
     async cover(bookId) {

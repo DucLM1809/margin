@@ -30,9 +30,12 @@ export interface ReadingPositionRecord extends ReadingProgress {
 /** A Bookmark, stored as it is handed out. */
 export type BookmarkRecord = Bookmark;
 
-/** A setting stored by key; its value is parsed on the way out. */
+/**
+ * A setting stored by key; its value is parsed on the way out. "reading" holds
+ * the Reading settings; "welcomed" is present once the welcome has been shown.
+ */
 export interface SettingRecord {
-  key: "reading";
+  key: "reading" | "welcomed";
   value: unknown;
 }
 

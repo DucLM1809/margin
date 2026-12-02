@@ -46,6 +46,10 @@ interface LibraryState extends Shelf {
   readingSettings: ReadingSettings;
   /** Apply new Reading settings at once, and save them. */
   changeReadingSettings: (settings: ReadingSettings) => void;
+  /** Whether this launch owes the reader the welcome: the install's first, until it is shown. */
+  needsWelcome: boolean;
+  /** Record that the welcome has been shown, so later launches go straight to the library. */
+  markWelcomed: () => void;
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
@@ -58,7 +62,7 @@ const LibraryContext = createContext<LibraryState | null>(null);
 /** Opens the Library once; shows the splash until it has loaded. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<
-    ({ library: Library; readingSettings: ReadingSettings } & Shelf) | null
+    ({ library: Library; readingSettings: ReadingSettings; needsWelcome: boolean } & Shelf) | null
   >(null);
   const [error, setError] = useState<Error | null>(null);
 
@@ -69,11 +73,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .then(async (result) => {
         if (cancelled) return result.close();
         library = result;
-        const [shelf, readingSettings] = await Promise.all([
+        const [shelf, readingSettings, needsWelcome] = await Promise.all([
           readShelf(result),
           result.readingSettings(),
+          result.needsWelcome(),
         ]);
-        if (!cancelled) setOpened({ library: result, readingSettings, ...shelf });
+        if (!cancelled) setOpened({ library: result, readingSettings, needsWelcome, ...shelf });
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason : new Error(String(reason)));
@@ -146,6 +151,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [openedLibrary],
   );
 
+  const markWelcomed = useCallback(() => {
+    if (!openedLibrary) throw new Error("The library is not open yet");
+    setOpened((current) => (current ? { ...current, needsWelcome: false } : current));
+    // Not waited for: at worst a failed save shows the welcome once more.
+    void openedLibrary.markWelcomed().catch(() => {});
+  }, [openedLibrary]);
+
   const state = useMemo(
     () =>
       opened
@@ -157,9 +169,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             refresh,
             setFavorite,
             changeReadingSettings,
+            markWelcomed,
           }
         : null,
-    [opened, imports, importFiles, dismissImport, refresh, setFavorite, changeReadingSettings],
+    [
+      opened,
+      imports,
+      importFiles,
+      dismissImport,
+      refresh,
+      setFavorite,
+      changeReadingSettings,
+      markWelcomed,
+    ],
   );
 
   // The library error state arrives with its own ticket; until then fail loudly.
