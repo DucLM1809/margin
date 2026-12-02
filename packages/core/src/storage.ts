@@ -1,6 +1,7 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { Book, ReadingProgress } from "./book";
+import type { Bookmark } from "./bookmarks";
 
 export interface BookRecord extends Omit<Book, "progress"> {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -26,6 +27,9 @@ export interface ReadingPositionRecord extends ReadingProgress {
   updatedAt: number;
 }
 
+/** A Bookmark, stored as it is handed out. */
+export type BookmarkRecord = Bookmark;
+
 /** A setting stored by key; its value is parsed on the way out. */
 export interface SettingRecord {
   key: "reading";
@@ -37,6 +41,7 @@ export type MarginDatabase = Dexie & {
   bookTexts: EntityTable<BookTextRecord, "bookId">;
   readingPositions: EntityTable<ReadingPositionRecord, "bookId">;
   settings: EntityTable<SettingRecord, "key">;
+  bookmarks: EntityTable<BookmarkRecord, "id">;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -55,7 +60,34 @@ export function openDatabase(name: string): MarginDatabase {
   db.version(4).stores({
     settings: "key",
   });
+  db.version(5)
+    .stores({
+      bookmarks: "id, bookId",
+    })
+    // Chapters imported before they kept their start CFI open at their start Page.
+    .upgrade((tx) =>
+      tx
+        .table("bookTexts")
+        .toCollection()
+        .modify((text: unknown) => addChapterStarts(text)),
+    );
   return db;
+}
+
+/** Give each chapter of a stored BookTextRecord without a start the CFI of its start Page. */
+function addChapterStarts(text: unknown): void {
+  if (!isObject(text) || !Array.isArray(text.chapters) || !Array.isArray(text.positions)) return;
+  const positions: unknown[] = text.positions;
+  for (const chapter of text.chapters) {
+    if (!isObject(chapter) || typeof chapter.start === "string") continue;
+    const page = typeof chapter.page === "number" ? chapter.page : 1;
+    const start = positions[page - 1] ?? positions[0];
+    chapter.start = typeof start === "string" ? start : "";
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 /** Book files and covers live in OPFS, one directory per library, named by content hash. */

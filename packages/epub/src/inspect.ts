@@ -6,7 +6,8 @@ import {
   type TocItem,
 } from "foliate-js/epub.js";
 import { BlobReader, ZipReader } from "foliate-js/vendor/zip.js";
-import { countBefore, PositionCounter } from "./positions";
+import { joinIndir } from "foliate-js/epubcfi.js";
+import { countBefore, firstCharacterCfi, PositionCounter } from "./positions";
 import { hasZipMagic, zipLoader } from "./zip";
 
 /** One entry in a Book's table of contents, in reading order. */
@@ -16,6 +17,8 @@ export interface Chapter {
   depth: number;
   /** The Page the chapter starts on (1-based). */
   page: number;
+  /** CFI of the chapter's first character: where the reader opens it. */
+  start: string;
 }
 
 /** What Margin learns about a Book by reading its EPUB file. */
@@ -95,17 +98,25 @@ async function readText(book: EPUB) {
 
   const counter = new PositionCounter();
   const startCounts = new Map<ChapterTarget, number>();
+  const startCfis = new Map<ChapterTarget, string>();
   for (const [index, section] of book.sections.entries()) {
     const sectionStart = counter.count;
     const doc = await loadDocument(() => section.createDocument());
     const starts = doc ? counter.countSection(doc, section.cfi) : new Map<Node, number>();
     for (const target of targets.get(index) ?? []) {
       const anchor = doc ? target.anchor(doc) : null;
+      const element = anchor instanceof Element ? anchor : (doc?.body ?? doc?.documentElement);
       startCounts.set(
         target,
         anchor instanceof Element
           ? countBefore({ element: anchor, starts, sectionEnd: counter.count })
           : sectionStart,
+      );
+      // A section with no text opens at its own start.
+      startCfis.set(
+        target,
+        (element && firstCharacterCfi({ element, starts, sectionCfi: section.cfi })) ??
+          joinIndir(section.cfi),
       );
     }
   }
@@ -118,6 +129,7 @@ async function readText(book: EPUB) {
     title: target.title,
     depth: target.depth,
     page: counter.pageAt(startCounts.get(target) ?? 0),
+    start: startCfis.get(target) ?? positions[0] ?? "",
   }));
   return { chapters, positions, pageCount: counter.pageCount };
 }

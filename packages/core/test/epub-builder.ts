@@ -6,6 +6,8 @@ export interface SyntheticChapter {
   body: string;
   /** Whether the contents (nav) list the chapter; defaults to true. */
   inContents?: boolean;
+  /** More contents entries after the chapter's, each pointing at an element id in its body. */
+  sections?: { title: string; id: string }[];
 }
 
 export interface SyntheticBook {
@@ -32,9 +34,14 @@ export function buildEpub({
     .join("");
   const spine = chapters.map((_, i) => `<itemref idref="c${i}"/>`).join("");
   const nav = chapters
-    .map((chapter, i) =>
-      chapter.inContents === false ? "" : `<li><a href="c${i}.xhtml">${chapter.title}</a></li>`,
-    )
+    .map((chapter, i) => {
+      const own =
+        chapter.inContents === false ? "" : `<li><a href="c${i}.xhtml">${chapter.title}</a></li>`;
+      const sections = (chapter.sections ?? [])
+        .map(({ title, id }) => `<li><a href="c${i}.xhtml#${id}">${title}</a></li>`)
+        .join("");
+      return own + sections;
+    })
     .join("");
 
   const files: Record<string, Uint8Array> = {

@@ -12,7 +12,7 @@ export {
   type Chapter,
   type EpubRejectionCode,
 } from "./inspect";
-export { pageContaining } from "./positions";
+export { compareCfi, pageContaining } from "./positions";
 export {
   PAGE_TURN_STYLES,
   showBook,

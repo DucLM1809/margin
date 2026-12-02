@@ -126,6 +126,41 @@ export function countBefore({
   return sectionEnd;
 }
 
+/**
+ * CFI of the first counted character at or after the start of an element,
+ * given countSection's result: where a chapter starting there begins. Null
+ * when no counted character follows in the section.
+ */
+export function firstCharacterCfi({
+  element,
+  starts,
+  sectionCfi,
+}: {
+  element: Element;
+  starts: Map<Node, number>;
+  sectionCfi: string;
+}): string | null {
+  const doc = element.ownerDocument;
+  const walker = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT);
+  walker.currentNode = element;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!starts.has(node)) continue;
+    const text = node.nodeValue ?? "";
+    for (let offset = 0; offset < text.length; offset++) {
+      const char = text.charAt(offset);
+      if (!WHITESPACE.test(char) && !INVISIBLE.test(char)) {
+        return cfiAt(doc, node, offset, sectionCfi);
+      }
+    }
+  }
+  return null;
+}
+
+/** Negative when CFI a comes before b in the Book, positive after, 0 when they are the same place. */
+export function compareCfi({ a, b }: { a: string; b: string }): number {
+  return compare(a, b);
+}
+
 function isCounted(node: Node): boolean {
   for (let parent = node.parentElement; parent; parent = parent.parentElement) {
     if (UNCOUNTED.has(parent.localName)) return false;
