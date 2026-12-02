@@ -1,8 +1,16 @@
-import type { Book } from "@margin/core";
-import { Button, buttonVariants, cn, ProgressBar } from "@margin/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  browseShelf,
+  SHELF_FILTERS,
+  shelfCounts,
+  type Book,
+  type ShelfCounts,
+  type ShelfFilter,
+} from "@margin/core";
+import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField } from "@margin/ui";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { t } from "../i18n/t";
+import type { MessageKey } from "../i18n/en";
+import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
@@ -17,6 +25,7 @@ const RECENT_LIMIT = 6;
 export function LibraryView() {
   const { books, recent, refresh } = useLibrary();
   const [last] = recent;
+  const counts = useMemo(() => shelfCounts(books), [books]);
 
   // Reading changes Book status and progress; show what it left behind.
   useEffect(() => {
@@ -29,13 +38,82 @@ export function LibraryView() {
         <EmptyLibrary />
       ) : (
         <>
-          <LibraryHeader action={<AddBooks />} />
+          <LibraryHeader
+            subtitle={tPlural(
+              { key: "library.summary", count: counts.all },
+              { books: counts.all, reading: counts.reading },
+            )}
+            action={<AddBooks />}
+          />
           {last ? <ContinueReading book={last} /> : null}
           {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
-          <Shelf books={books} />
+          <BrowseShelf books={books} counts={counts} />
         </>
       )}
     </AppShell>
+  );
+}
+
+const FILTER_LABELS: Record<ShelfFilter, MessageKey> = {
+  all: "library.filter.all",
+  reading: "library.filter.reading",
+  new: "library.filter.new",
+  finished: "library.filter.finished",
+  favorites: "library.filter.favorites",
+};
+
+/** What an empty grid says under each filter when no search explains it. */
+const FILTER_EMPTY: Record<ShelfFilter, MessageKey> = {
+  all: "library.noMatch",
+  reading: "library.noneReading",
+  new: "library.noneNew",
+  finished: "library.noneFinished",
+  favorites: "library.noFavorites",
+};
+
+/** The grid, narrowed by one filter chip and a search by title or author. */
+function BrowseShelf({ books, counts }: { books: Book[]; counts: ShelfCounts }) {
+  const [filter, setFilter] = useState<ShelfFilter>("all");
+  const [search, setSearch] = useState("");
+  const shown = useMemo(() => browseShelf({ books, filter, search }), [books, filter, search]);
+  // No favorites at all says how to add one, even mid-search.
+  const noFavorites = filter === "favorites" && counts.favorites === 0;
+  const empty: MessageKey =
+    search.trim() === "" || noFavorites ? FILTER_EMPTY[filter] : "library.noMatch";
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
+          {SHELF_FILTERS.map((option) => (
+            <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
+              {t(FILTER_LABELS[option])}{" "}
+              <span
+                className={cn("tabular-nums", option === filter ? "text-on-ink-2" : "text-ink-2")}
+              >
+                {formatNumber(counts[option])}
+              </span>
+            </Chip>
+          ))}
+        </div>
+        <SearchField
+          aria-label={t("library.search")}
+          placeholder={t("library.search.placeholder")}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="w-full sm:w-[min(100%,300px)]"
+        />
+      </div>
+      {shown.length > 0 ? <Shelf books={shown} /> : null}
+      {/* Always in the page, so screen readers hear the message when it appears. */}
+      <div role="status">
+        {shown.length === 0 ? (
+          <p className="m-0 py-10 text-center font-hand text-[21px] leading-[1.3] text-orange-ink">
+            {t(empty)}
+          </p>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

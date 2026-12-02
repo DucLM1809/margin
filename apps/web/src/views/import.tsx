@@ -2,14 +2,13 @@ import type { ImportFailure, QueuedImport } from "@margin/core";
 import { Button, buttonVariants, cn, ProgressBar } from "@margin/ui";
 import { Link, useLocation } from "react-router";
 import type { MessageKey } from "../i18n/en";
-import { t } from "../i18n/t";
+import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
 import { DropZone, parseImportRouteState } from "./drop-zone";
 import { Underline } from "./underline";
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
-const plural = new Intl.PluralRules("en");
 
 /** The import queue: each file's state, a summary, and a drop zone for more. */
 export function ImportView() {
@@ -50,14 +49,9 @@ export function ImportView() {
               {t("import.queue")}
             </h2>
             <p role="status" className="m-0 font-hand text-[22px] leading-none text-orange-ink">
-              {t(
-                plural.select(imports.length) === "one"
-                  ? "import.summary.one"
-                  : "import.summary.other",
-                {
-                  added,
-                  total: imports.length,
-                },
+              {tPlural(
+                { key: "import.summary", count: imports.length },
+                { added, total: imports.length },
               )}
             </p>
           </div>

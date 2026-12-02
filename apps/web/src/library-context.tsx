@@ -24,6 +24,9 @@ interface Shelf {
   recent: Book[];
 }
 
+/** Which Book to make a favorite or stop being one, as the Library takes it. */
+type FavoriteChange = Parameters<Library["setFavorite"]>[0];
+
 interface LibraryState extends Shelf {
   library: Library;
   /**
@@ -37,6 +40,8 @@ interface LibraryState extends Shelf {
   dismissImport: (importId: string) => void;
   /** Read the shelf again, after reading has changed Book status or progress. */
   refresh: () => Promise<void>;
+  /** Make a Book a favorite or stop it being one; the shelf shows it once saved. */
+  setFavorite: (change: FavoriteChange) => void;
   /** The user's one set of Reading settings, for every Book. */
   readingSettings: ReadingSettings;
   /** Apply new Reading settings at once, and save them. */
@@ -117,6 +122,20 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [openedLibrary],
   );
 
+  const setFavorite = useCallback(
+    (change: FavoriteChange) => {
+      if (!openedLibrary) throw new Error("The library is not open yet");
+      // Shown once saved (a few milliseconds), so a heart never claims a
+      // favorite that a failed save or a reload would lose. A failed save
+      // leaves the heart as it was and is reported as an uncaught error.
+      void openedLibrary
+        .setFavorite(change)
+        .then(refresh)
+        .catch((error: unknown) => reportError(error));
+    },
+    [openedLibrary, refresh],
+  );
+
   const changeReadingSettings = useCallback(
     (readingSettings: ReadingSettings) => {
       if (!openedLibrary) throw new Error("The library is not open yet");
@@ -130,9 +149,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const state = useMemo(
     () =>
       opened
-        ? { ...opened, imports, importFiles, dismissImport, refresh, changeReadingSettings }
+        ? {
+            ...opened,
+            imports,
+            importFiles,
+            dismissImport,
+            refresh,
+            setFavorite,
+            changeReadingSettings,
+          }
         : null,
-    [opened, imports, importFiles, dismissImport, refresh, changeReadingSettings],
+    [opened, imports, importFiles, dismissImport, refresh, setFavorite, changeReadingSettings],
   );
 
   // The library error state arrives with its own ticket; until then fail loudly.

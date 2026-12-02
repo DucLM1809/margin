@@ -12,6 +12,10 @@ _Avoid_: Title, ebook, file
 Where the reader is with a Book: New until the first Page turn past the opening Screen, then Reading, and Finished only when the user marks it so.
 _Avoid_: Done, complete, read
 
+**Favorite**:
+A Book the user has marked with the heart on its cover, so the Favorites filter can find it; marking it again or clearing it changes nothing else about the Book.
+_Avoid_: Star, like, pin
+
 **Import**:
 Bringing an EPUB file into the library on this device, ending with a Book or a failure.
 _Avoid_: Upload, add (as a noun)

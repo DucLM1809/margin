@@ -73,6 +73,8 @@ export interface Library {
   removeBookmark(bookmarkId: string): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
+  /** Make a Book a favorite, or stop it being one. */
+  setFavorite(change: { bookId: string; favorite: boolean }): Promise<void>;
   /** The user's Reading settings, the same for every Book. */
   readingSettings(): Promise<ReadingSettings>;
   /** Replace the Reading settings; later reads return them. */
@@ -360,6 +362,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           if (!record || record.removedAt !== null || record.status === "FINISHED") return;
           const now = Date.now();
           await db.books.update(bookId, { status: "FINISHED", finishedAt: now, updatedAt: now });
+        }),
+      );
+    },
+    setFavorite({ bookId, favorite }) {
+      return write(() =>
+        db.transaction("rw", db.books, async () => {
+          const record = await db.books.get(bookId);
+          if (!record || record.removedAt !== null || record.favorite === favorite) return;
+          await db.books.update(bookId, { favorite, updatedAt: Date.now() });
         }),
       );
     },

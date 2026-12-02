@@ -63,3 +63,16 @@
     opacity: 1;
   }
 }
+
+/* A heart filled by a tap swells and settles; off under reduced motion. */
+@keyframes favorite-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.32);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
