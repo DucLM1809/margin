@@ -8,6 +8,13 @@ export {
   type OpenLibraryOptions,
   type QueuedImport,
 } from "./library";
+export {
+  SHELF_FILTERS,
+  browseShelf,
+  shelfCounts,
+  type ShelfCounts,
+  type ShelfFilter,
+} from "./shelf";
 export type { OpenFailure, OpenOutcome, ReadingBook, ScreenChange, ScreenPlace } from "./reading";
 export {
   DEFAULT_READING_SETTINGS,
