@@ -55,8 +55,9 @@ export interface Library {
   dismissImport(importId: string): void;
   /**
    * Take a Book off this Device: its file and cover are deleted and it leaves
-   * the library, but its Reading position and Bookmarks are kept. Importing a
-   * file with the same content brings it back with them.
+   * the library, but its record (Book status, Favorite), Reading position and
+   * Bookmarks are kept. Importing a file with the same content brings it back
+   * with all of them.
    */
   remove(bookId: string): Promise<void>;
   /** A Book's table of contents with each chapter's start Page; none once it is removed. */
@@ -92,7 +93,7 @@ export interface Library {
   needsWelcome(): Promise<boolean>;
   /** Record that the welcome has been shown, so later launches skip it. */
   markWelcomed(): Promise<void>;
-  /** A Book's cover image, or null when it has a Generated cover. */
+  /** A Book's cover image, or null when it has a Generated cover or is removed. */
   cover(bookId: string): Promise<Blob | null>;
   /** Close the library's storage connections. */
   close(): void;
@@ -465,7 +466,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     async needsWelcome() {
       await writes;
-      const [welcomed, books] = await Promise.all([db.settings.get("welcomed"), db.books.count()]);
+      const [welcomed, books] = await Promise.all([
+        db.settings.get("welcomed"),
+        db.books.filter((book) => book.removedAt === null).count(),
+      ]);
       return welcomed === undefined && books === 0;
     },
     markWelcomed() {
@@ -474,8 +478,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       });
     },
     async cover(bookId) {
+      await writes;
       const record = await db.books.get(bookId);
-      if (!record?.coverType) return null;
+      if (!record || record.removedAt !== null || !record.coverType) return null;
       return fileStore.read(coverFileKey(record.contentHash), record.coverType);
     },
     close() {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { shelfCounts, type Book, type Library } from "../src/index";
-import { bookFileKey, coverFileKey } from "../src/storage";
+import { bookFileKey, coverFileKey, FileStore } from "../src/storage";
 import { buildEpub, cfiAt, text } from "./epub-builder";
 import { fixture } from "./fixtures";
 import { freshLibrary, importOne, openOne } from "./library-helper";
@@ -17,16 +17,10 @@ const START = { spine: 0, offset: 0 };
 const NEXT = { spine: 0, offset: 1200 };
 const LATER = { spine: 1, offset: 500 };
 
-/** Whether the library's OPFS directory holds a file under the key. */
+/** Whether the library's file store holds a file under the key. */
 async function isStored({ name, key }: { name: string; key: string }): Promise<boolean> {
-  const root = await navigator.storage.getDirectory();
-  const dir = await root.getDirectoryHandle(name);
-  try {
-    await dir.getFileHandle(key);
-    return true;
-  } catch {
-    return false;
-  }
+  const store = await FileStore.open(name);
+  return (await store.read(key, "application/octet-stream")) !== null;
 }
 
 /** Import a Book, read it past its opening Screen, Bookmark a later place and favorite it. */

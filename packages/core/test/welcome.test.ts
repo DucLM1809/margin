@@ -35,6 +35,14 @@ describe("Welcome", () => {
     expect(await library.needsWelcome()).toBe(false);
   });
 
+  it("is still owed when every Book in the library was removed before it was shown", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, await fixture("synthetic/no-cover.epub"));
+    await library.remove(book.id);
+
+    expect(await library.needsWelcome()).toBe(true);
+  });
+
   it("can be marked shown more than once", async () => {
     const library = await freshLibrary();
 
