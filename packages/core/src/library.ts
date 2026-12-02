@@ -28,7 +28,7 @@ export type ImportOutcome =
 /** One file in the import queue, and how far its Import has got. */
 export type QueuedImport = { id: string } & (
   | { file: string; status: "waiting" }
-  /** `fraction` is the share of its chapters read so far, in whole percents. */
+  /** `fraction` is the share of its chapters read so far, from 0 to 1, in steps of 0.01. */
   | { file: string; status: "reading"; fraction: number }
   | ImportOutcome
 );
