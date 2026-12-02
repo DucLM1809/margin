@@ -6,7 +6,7 @@ Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, s
 
 | File                                         | Purpose                                                                                          |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `.claude/settings.json`                      | Enables the `mattpocock-skills` plugin and registers the lint hook                               |
+| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins and registers the lint hook        |
 | `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …) |
 | `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                           |
 | `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it     |
@@ -46,6 +46,24 @@ claude plugin install mattpocock-skills@claude-plugins-official
 ```
 
 The plugin updates itself. Do not also install the skills with `npx skills add`, or every skill shows up twice.
+
+## The ponytail plugin (pinned)
+
+[`ponytail`](https://github.com/DietrichGebert/ponytail) is a third-party plugin, also declared in `.claude/settings.json`. Unlike `mattpocock-skills` it ships hooks that run `node` on every session start, prompt and subagent start, so its marketplace is pinned to a reviewed commit with `ref` and does not follow upstream:
+
+```json
+"ponytail": {
+  "source": {
+    "source": "github",
+    "repo": "DietrichGebert/ponytail",
+    "ref": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10"
+  }
+}
+```
+
+`env.PONYTAIL_DEFAULT_MODE` is set to `full`, so every session starts at that level; `/ponytail off|lite` changes it for the current session only. Its task board writes a CSV per project to `~/.config/ponytail/band/`; no webhook is configured, so nothing leaves the machine.
+
+To update it: read the upstream diff from the pinned commit to the new one (`hooks/` and `.claude-plugin/` above all), then change `ref` to the new full commit SHA in a PR. `/.claude/` is owned in CODEOWNERS, so the bump gets owner review.
 
 The repo has already been configured for these skills (the job of `/setup-matt-pocock-skills`), so skip that step:
 
