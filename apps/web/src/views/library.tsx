@@ -6,51 +6,158 @@ import {
   type ShelfCounts,
   type ShelfFilter,
 } from "@margin/core";
-import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField } from "@margin/ui";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField, Skeleton } from "@margin/ui";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
-import { useLibrary } from "../library-context";
+import { useLibrary, type ShelfLoad } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
+import { LibraryLoadError } from "./library-load-error";
 import { Sheet } from "./sheet";
-import { Shelf } from "./shelf";
+import { Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
 
 /** How many recent Books the row shows. */
 const RECENT_LIMIT = 6;
 
 export function LibraryView() {
-  const { books, recent, refresh } = useLibrary();
-  const [last] = recent;
-  const counts = useMemo(() => shelfCounts(books), [books]);
+  const { shelf, refresh } = useLibrary();
 
-  // Reading changes Book status and progress; show what it left behind.
+  // Read the shelf: the first time, and again after reading has changed Book
+  // status and progress. A failure shows in `shelf`.
   useEffect(() => {
     void refresh().catch(() => {});
   }, [refresh]);
 
   return (
     <AppShell>
-      {books.length === 0 ? (
+      <ShelfContent shelf={shelf} />
+    </AppShell>
+  );
+}
+
+function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
+  switch (shelf.status) {
+    case "loading":
+      return <LibrarySkeleton />;
+    case "failed":
+      return <LibraryLoadError failure={shelf.failure} level={1} />;
+    case "loaded":
+      return shelf.books.length === 0 ? (
         <EmptyLibrary />
       ) : (
-        <>
-          <LibraryHeader
-            subtitle={tPlural(
-              { key: "library.summary", count: counts.all },
-              { books: counts.all, reading: counts.reading },
-            )}
-            action={<AddBooks />}
-          />
-          {last ? <ContinueReading book={last} /> : null}
-          {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
-          <BrowseShelf books={books} counts={counts} />
-        </>
-      )}
-    </AppShell>
+        <LoadedLibrary books={shelf.books} recent={shelf.recent} />
+      );
+    default: {
+      const _exhaustive: never = shelf;
+      return _exhaustive;
+    }
+  }
+}
+
+function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
+  const [last] = recent;
+  const counts = useMemo(() => shelfCounts(books), [books]);
+  return (
+    <>
+      <LibraryHeader
+        subtitle={tPlural(
+          { key: "library.summary", count: counts.all },
+          { books: counts.all, reading: counts.reading },
+        )}
+        action={<AddBooks />}
+      />
+      {last ? <ContinueReading book={last} /> : null}
+      {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
+      <BrowseShelf books={books} counts={counts} />
+    </>
+  );
+}
+
+/**
+ * DesktopStateLoading: the library's shape while its Books are read, so
+ * nothing jumps when they appear. Shimmers, except under reduced motion.
+ */
+function LibrarySkeleton() {
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {t("library.loading")}
+      </p>
+      <LibraryHeader
+        subtitle={<Skeleton className="h-[1.1em] w-[8em]" />}
+        action={<Skeleton className="h-11 w-[132px]" />}
+      />
+      <ContinueBand data-testid="continue-skeleton" cover={<CoverSkeleton />}>
+        <Skeleton className="h-5 w-[9em]" />
+        <div className="text-[clamp(20px,2.6vw,28px)] leading-tight">
+          <Skeleton className="h-[1.25em] w-[min(100%,12em)]" />
+        </div>
+        <Skeleton className="h-5 w-[min(100%,15em)]" />
+        <Skeleton className="h-1 max-w-[360px]" />
+        <Skeleton className="mt-2 h-11 w-[108px]" />
+      </ContinueBand>
+      <section aria-hidden="true" className="hidden flex-col gap-4 md:flex">
+        <Skeleton className="h-7 w-[8em]" />
+        <div className="grid grid-cols-6 gap-[clamp(12px,1.8vw,24px)]">
+          {SKELETON_RECENT.map((slot) => (
+            <div key={slot} className="flex flex-col gap-2">
+              <CoverSkeleton />
+              <Skeleton className="h-[19.5px] w-3/4" />
+            </div>
+          ))}
+        </div>
+      </section>
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <div className="flex flex-wrap gap-2">
+            {SKELETON_CHIPS.map((slot) => (
+              <Skeleton key={slot} className="h-9 w-[76px] rounded-chip" />
+            ))}
+          </div>
+          <Skeleton className="h-11 w-full sm:w-[min(100%,300px)]" />
+        </div>
+        <div data-testid="grid-skeleton" className={SHELF_GRID}>
+          {SKELETON_GRID.map((slot) => (
+            <div key={slot} className="flex flex-col gap-3">
+              <CoverSkeleton />
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-[21px] w-4/5" />
+                <Skeleton className="h-5 w-3/5" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+const SKELETON_RECENT = [0, 1, 2, 3, 4, 5];
+const SKELETON_CHIPS = [0, 1, 2, 3, 4];
+const SKELETON_GRID = [0, 1, 2, 3, 4, 5, 6, 7];
+
+function CoverSkeleton() {
+  return <Skeleton className="aspect-[2/3] w-full rounded-sm" />;
+}
+
+/** The continue-reading band's frame: a cover beside a column, as a Book or its skeleton. */
+function ContinueBand({
+  cover,
+  children,
+  ...props
+}: ComponentProps<"section"> & { cover: ReactNode }) {
+  return (
+    <section
+      {...props}
+      className="flex items-center gap-[clamp(16px,3vw,32px)] rounded-xl border border-line bg-card p-[clamp(16px,2.5vw,28px)]"
+    >
+      <div className="w-[clamp(84px,14vw,120px)] shrink-0">{cover}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+    </section>
   );
 }
 
@@ -122,41 +229,33 @@ function ContinueReading({ book }: { book: Book }) {
   const page = book.progress?.page ?? 1;
   const chapter = book.progress?.chapter ?? null;
   return (
-    <section
-      aria-labelledby="continue-heading"
-      className="flex items-center gap-[clamp(16px,3vw,32px)] rounded-xl border border-line bg-card p-[clamp(16px,2.5vw,28px)]"
-    >
-      <div className="w-[clamp(84px,14vw,120px)] shrink-0">
-        <Cover book={book} />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <h2
-          id="continue-heading"
-          className="m-0 font-hand text-xl leading-none font-normal text-orange-ink"
-        >
-          {t("library.continue")}
-        </h2>
-        <p className="m-0 line-clamp-2 font-display text-[clamp(20px,2.6vw,28px)] leading-tight font-extrabold tracking-[-0.02em]">
-          {book.title}
-        </p>
-        <p className="m-0 text-sm text-ink-2 tabular-nums">
-          {chapter === null
-            ? t("library.continue.page", { page, pageCount: book.pageCount })
-            : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
-        </p>
-        <ProgressBar
-          value={book.progress?.fraction ?? 0}
-          label={t("book.progress", { title: book.title })}
-          className="max-w-[360px]"
-        />
-        <Link
-          to={`/read/${book.id}`}
-          className={cn(buttonVariants(), "mt-2 h-11 self-start no-underline")}
-        >
-          {t("library.continue.resume")}
-        </Link>
-      </div>
-    </section>
+    <ContinueBand aria-labelledby="continue-heading" cover={<Cover book={book} />}>
+      <h2
+        id="continue-heading"
+        className="m-0 font-hand text-xl leading-none font-normal text-orange-ink"
+      >
+        {t("library.continue")}
+      </h2>
+      <p className="m-0 line-clamp-2 font-display text-[clamp(20px,2.6vw,28px)] leading-tight font-extrabold tracking-[-0.02em]">
+        {book.title}
+      </p>
+      <p className="m-0 text-sm text-ink-2 tabular-nums">
+        {chapter === null
+          ? t("library.continue.page", { page, pageCount: book.pageCount })
+          : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
+      </p>
+      <ProgressBar
+        value={book.progress?.fraction ?? 0}
+        label={t("book.progress", { title: book.title })}
+        className="max-w-[360px]"
+      />
+      <Link
+        to={`/read/${book.id}`}
+        className={cn(buttonVariants(), "mt-2 h-11 self-start no-underline")}
+      >
+        {t("library.continue.resume")}
+      </Link>
+    </ContinueBand>
   );
 }
 
@@ -189,7 +288,7 @@ function RecentBooks({ books }: { books: Book[] }) {
   );
 }
 
-function LibraryHeader({ subtitle, action }: { subtitle?: string; action?: ReactNode }) {
+function LibraryHeader({ subtitle, action }: { subtitle?: ReactNode; action?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex flex-col">
@@ -197,7 +296,7 @@ function LibraryHeader({ subtitle, action }: { subtitle?: string; action?: React
           {t("library.title")}
         </h1>
         {subtitle ? (
-          <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</p>
+          <div className="mt-2.5 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</div>
         ) : null}
         <Underline width={130} />
       </div>

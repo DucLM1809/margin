@@ -1,0 +1,74 @@
+import { Button, buttonVariants, IndeterminateBar } from "@margin/ui";
+import { useId } from "react";
+import { Link } from "react-router";
+import { t } from "../i18n/t";
+import type { LoadFailure } from "../library-context";
+import { Underline } from "./underline";
+
+/**
+ * DesktopStateError for the library: it didn't load. Try again shows its
+ * progress while it runs; Open Settings is left out where Settings already is.
+ */
+export function LibraryLoadError({
+  failure,
+  level,
+  openSettings = true,
+}: {
+  failure: LoadFailure;
+  /** The heading's level: 1 on a screen of its own, 2 under the screen's title. */
+  level: 1 | 2;
+  openSettings?: boolean;
+}) {
+  const Heading = level === 1 ? "h1" : "h2";
+  const progressId = useId();
+  return (
+    <section
+      aria-labelledby={`${progressId}-heading`}
+      className="flex flex-col items-center gap-4 py-[clamp(32px,8vh,96px)] text-center"
+    >
+      <div className="flex flex-col items-center">
+        <Heading
+          id={`${progressId}-heading`}
+          className="m-0 font-display text-[clamp(30px,5vw,40px)] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance"
+        >
+          {t("libraryError.title")}
+        </Heading>
+        <Underline width={160} />
+      </div>
+      <p className="m-0 max-w-[480px] text-base leading-normal text-ink-2">
+        {t("libraryError.body")}
+      </p>
+      <div className="mt-3 flex flex-wrap justify-center gap-3">
+        {/* aria-disabled, not disabled, so focus stays on the button while it runs. */}
+        <Button
+          aria-disabled={failure.retrying}
+          onClick={() => {
+            if (!failure.retrying) failure.retry();
+          }}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-40"
+        >
+          {t("libraryError.tryAgain")}
+        </Button>
+        {openSettings ? (
+          <Link
+            to="/settings"
+            className={buttonVariants({ variant: "outline", className: "no-underline" })}
+          >
+            {t("libraryError.openSettings")}
+          </Link>
+        ) : null}
+      </div>
+      {/* Always in the page, so screen readers hear the retry start. */}
+      <div role="status" className="flex w-[min(100%,280px)] flex-col items-center gap-2">
+        {failure.retrying ? (
+          <>
+            <span id={progressId} className="text-sm text-ink-2">
+              {t("libraryError.retrying")}
+            </span>
+            <IndeterminateBar labelledBy={progressId} />
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}

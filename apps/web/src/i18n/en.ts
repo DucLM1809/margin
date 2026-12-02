@@ -124,6 +124,17 @@ export const en = {
   "settings.pageTurn.none": "None",
   "settings.pageTurn.reducedMotion":
     "Your device asks for reduced motion, so Page turns have no animation.",
+  "library.loading": "Loading your library",
+  "libraryError.title": "Your library didn’t load",
+  "libraryError.body":
+    "Margin couldn’t read your books from this device’s storage. Try again, or check Settings.",
+  "libraryError.tryAgain": "Try again",
+  "libraryError.retrying": "Trying again",
+  "libraryError.openSettings": "Open Settings",
+  "offline.title": "You’re offline.",
+  "offline.body": "Everything still works: your books and reading stay on this device.",
+  "offline.stillOffline": "Still offline.",
+  "offline.checkAgain": "Check again",
   "bookError.title": "Margin can’t open this book",
   "bookError.notFound": "It isn’t in your library.",
   "bookError.missingFile":

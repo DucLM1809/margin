@@ -9,3 +9,4 @@ export {
   type ProgressBarProps,
 } from "./progress-bar";
 export { SearchField, type SearchFieldProps } from "./search-field";
+export { Skeleton, type SkeletonProps } from "./skeleton";

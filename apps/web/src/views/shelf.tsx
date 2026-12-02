@@ -8,13 +8,14 @@ import { Cover } from "./cover";
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
+/** The grid's columns and gaps, shared with its loading skeleton. */
+export const SHELF_GRID =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(148px,42%),1fr))] gap-x-[clamp(16px,2.4vw,32px)] gap-y-9";
+
 /** DesktopLibrary's grid: one card per Book. */
 export function Shelf({ books }: { books: Book[] }) {
   return (
-    <ul
-      aria-label={t("library.books")}
-      className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(148px,42%),1fr))] gap-x-[clamp(16px,2.4vw,32px)] gap-y-9 p-0"
-    >
+    <ul aria-label={t("library.books")} className={cn("m-0 list-none p-0", SHELF_GRID)}>
       {books.map((book) => (
         <li key={book.id}>
           <BookCard book={book} />

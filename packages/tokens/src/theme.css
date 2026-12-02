@@ -107,6 +107,18 @@
   /* The sweep of an indeterminate bar (SRS: Indeterminate bar). */
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
 
+  /* The light sweeping across a Skeleton (SRS: Skeleton). */
+  --animate-shimmer: shimmer var(--motion-shimmer) linear infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: -100% 0;
+    }
+  }
+
   @keyframes indeterminate {
     from {
       transform: translateX(-100%);
