@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
+import { expectNoSeriousAxeIssues } from "./axe";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -115,12 +115,6 @@ async function openingStateTexts(page: Page, open: () => Promise<void>): Promise
       ? window.openingTexts.map(String)
       : [],
   );
-}
-
-async function expectNoSeriousAxeIssues(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 }
 
 test("reopening a Book lands on the Screen it was left at", async ({ page }) => {

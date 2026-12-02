@@ -1,11 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-
-async function expectNoSeriousAxeIssues(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-}
+import { expectNoSeriousAxeIssues } from "./axe";
 
 async function expectEmptyLibrary(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
@@ -13,10 +7,9 @@ async function expectEmptyLibrary(page: Page) {
   await expect(page.getByRole("heading", { name: "Drop .epub files here" })).toBeVisible();
 }
 
-test("opens to an empty library", async ({ page }) => {
-  await page.goto("/");
+test("the library starts empty, with Library current in the navigation", async ({ page }) => {
+  await page.goto("/library");
 
-  await expect(page).toHaveURL("/library");
   await expectEmptyLibrary(page);
   await expect(
     page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library" }),
@@ -68,8 +61,9 @@ test("opens from the start page with the network off after one visit", async ({
   page,
   context,
 }) => {
+  // The first launch shows the welcome; the next goes straight to the library.
   await page.goto("/");
-  await expectEmptyLibrary(page);
+  await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
   await context.setOffline(true);

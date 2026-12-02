@@ -30,11 +30,12 @@ export interface ReadingPositionRecord extends ReadingProgress {
 /** A Bookmark, stored as it is handed out. */
 export type BookmarkRecord = Bookmark;
 
-/** A setting stored by key; its value is parsed on the way out. */
-export interface SettingRecord {
-  key: "reading";
-  value: unknown;
-}
+/** A setting stored by key. */
+export type SettingRecord =
+  /** The Reading settings; the value is parsed on the way out, as an older version may have saved it. */
+  | { key: "reading"; value: unknown }
+  /** Present once the welcome has been shown on this Device. */
+  | { key: "welcomed"; value: true };
 
 export type MarginDatabase = Dexie & {
   books: EntityTable<BookRecord, "id">;
