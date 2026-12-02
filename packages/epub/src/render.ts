@@ -39,6 +39,10 @@ export interface Relocation {
   atEnd: boolean;
 }
 
+/** How a Page turn looks: a short fade (FADE_DURATION), or none. */
+export const PAGE_TURN_STYLES = ["fade", "none"] as const;
+export type PageTurnStyle = (typeof PAGE_TURN_STYLES)[number];
+
 /** How a Book's text looks: the Reading settings, as CSS values. */
 export interface BookStyle {
   /** CSS font-family list for the text. */
@@ -56,8 +60,7 @@ export interface BookStyle {
   margin: number;
   /** CSS colour of the text; the background is the container's. */
   color: string;
-  /** How a Page turn looks: a short fade, or none. */
-  pageTurn: "fade" | "none";
+  pageTurn: PageTurnStyle;
 }
 
 /** A Book laid out in Screens inside a container element. */
@@ -90,7 +93,7 @@ export interface ShowBookOptions {
 }
 
 /** How long a Fade Page turn takes, out and back in (ms). */
-export const FADE_DURATION = 320;
+const FADE_DURATION = 320;
 
 /**
  * The Reading settings as the two stylesheets foliate-js puts around a
@@ -246,14 +249,14 @@ export async function showBook({
   // quick second tap or key press isn't lost, but holding a key can't pile up turns.
   let turns = Promise.resolve();
   let waiting = 0;
-  const turn = ({ go, possible }: { go: () => Promise<void>; possible: () => boolean }) => {
+  const turn = ({ go, canTurn }: { go: () => Promise<void>; canTurn: () => boolean }) => {
     if (waiting >= 2) return turns;
     waiting++;
     turns = turns
       .then(async () => {
         turning = true;
         try {
-          if (style.pageTurn === "fade" && possible()) await fadeAround({ paginator, go });
+          if (style.pageTurn === "fade" && canTurn()) await fadeAround({ paginator, go });
           else await go();
         } finally {
           turning = false;
@@ -277,8 +280,8 @@ export async function showBook({
   };
 
   return {
-    next: () => turn({ go: () => paginator.next(), possible: () => !paginator.atEnd }),
-    prev: () => turn({ go: () => paginator.prev(), possible: () => !paginator.atStart }),
+    next: () => turn({ go: () => paginator.next(), canTurn: () => !paginator.atEnd }),
+    prev: () => turn({ go: () => paginator.prev(), canTurn: () => !paginator.atStart }),
     setStyle,
     destroy,
   };
@@ -340,9 +343,11 @@ function startOf({ book, position }: { book: EPUB; position: string | null }) {
 
 /**
  * One Screen below SPREAD_MIN_WIDTH, a Spread of two at or above it; and the
- * side margins. foliate-js takes its gap as a share of the width, and with it
- * the text sits that share of the width in from each side, so the share is
- * the margin over the width.
+ * side margins, which alone set the line length. foliate-js caps each column
+ * (720px by default), handing any width past the cap to the sides, so the cap
+ * is the width shared between the columns. Its gap is a share of the width,
+ * and the text then sits that share in from each side, so the share is the
+ * margin over the width.
  */
 function fitLayout({
   paginator,
@@ -359,6 +364,10 @@ function fitLayout({
     paginator.setAttribute("max-column-count", columns);
   }
   if (width <= 0) return;
+  const columnWidth = `${Math.ceil(width / Number(columns))}px`;
+  if (paginator.getAttribute("max-inline-size") !== columnWidth) {
+    paginator.setAttribute("max-inline-size", columnWidth);
+  }
   const gap = `${((100 * style.margin) / width).toFixed(4)}%`;
   if (paginator.getAttribute("gap") !== gap) paginator.setAttribute("gap", gap);
 }

@@ -1,3 +1,5 @@
+import { PAGE_TURN_STYLES, type PageTurnStyle } from "@margin/epub";
+
 /** Text sizes the reader offers, in CSS px. */
 export const TEXT_SIZES = [15, 16, 17, 18, 20, 22, 24] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
@@ -16,9 +18,8 @@ export type LineSpacing = (typeof LINE_SPACINGS)[number];
 export const MARGINS = ["narrow", "normal", "wide"] as const;
 export type Margins = (typeof MARGINS)[number];
 
-/** How a Page turn looks: a short fade, or none. */
-export const PAGE_TURNS = ["fade", "none"] as const;
-export type PageTurnStyle = (typeof PAGE_TURNS)[number];
+// How a Page turn looks: the reader's engine owns the styles it can show.
+export { PAGE_TURN_STYLES, type PageTurnStyle } from "@margin/epub";
 
 /** The user's one set of Reading settings, applied to every Book (see CONTEXT.md). */
 export interface ReadingSettings {
@@ -89,13 +90,17 @@ export function parseReadingSettings(stored: unknown): ReadingSettings {
     key: keyof ReadingSettings;
     fallback: T;
   }): T => choices.find((choice) => choice === field(key)) ?? fallback;
-  const d = DEFAULT_READING_SETTINGS;
+  const defaults = DEFAULT_READING_SETTINGS;
   return {
-    textSize: pick({ choices: TEXT_SIZES, key: "textSize", fallback: d.textSize }),
-    typeface: pick({ choices: TYPEFACES, key: "typeface", fallback: d.typeface }),
-    theme: pick({ choices: READER_THEMES, key: "theme", fallback: d.theme }),
-    lineSpacing: pick({ choices: LINE_SPACINGS, key: "lineSpacing", fallback: d.lineSpacing }),
-    margins: pick({ choices: MARGINS, key: "margins", fallback: d.margins }),
-    pageTurn: pick({ choices: PAGE_TURNS, key: "pageTurn", fallback: d.pageTurn }),
+    textSize: pick({ choices: TEXT_SIZES, key: "textSize", fallback: defaults.textSize }),
+    typeface: pick({ choices: TYPEFACES, key: "typeface", fallback: defaults.typeface }),
+    theme: pick({ choices: READER_THEMES, key: "theme", fallback: defaults.theme }),
+    lineSpacing: pick({
+      choices: LINE_SPACINGS,
+      key: "lineSpacing",
+      fallback: defaults.lineSpacing,
+    }),
+    margins: pick({ choices: MARGINS, key: "margins", fallback: defaults.margins }),
+    pageTurn: pick({ choices: PAGE_TURN_STYLES, key: "pageTurn", fallback: defaults.pageTurn }),
   };
 }

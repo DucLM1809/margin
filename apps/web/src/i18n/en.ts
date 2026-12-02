@@ -72,7 +72,7 @@ export const en = {
   "settings.pageTurn.fade": "Fade",
   "settings.pageTurn.none": "None",
   "settings.pageTurn.reducedMotion":
-    "Your device asks for reduced motion, so pages turn with no animation.",
+    "Your device asks for reduced motion, so Page turns have no animation.",
   "bookError.title": "Margin can’t open this book",
   "bookError.notFound": "It isn’t in your library.",
   "bookError.missingFile":

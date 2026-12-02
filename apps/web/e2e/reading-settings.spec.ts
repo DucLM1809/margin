@@ -262,51 +262,90 @@ test("the Screen keeps the Reading position as the text reflows, and Page labels
   await expect(footer(page)).toHaveText(labels ?? "");
 });
 
-test("re-paginating the current chapter after a change takes at most 300 ms (NFR-04)", async ({
-  page,
-}) => {
-  await importBook(page, NUMBERED);
-  await openBook(page, "Numbered Lines");
-  await turnForward(page);
-  const line = await firstVisibleLine(page);
-  await openSheet(page);
-  // Warm up: the first use of a typeface fetches its files once.
-  await choose(page, { setting: "Typeface", option: "Atkinson Hyperlegible" });
-  await choose(page, { setting: "Typeface", option: "Literata" });
-  await expect.poll(async () => (await visibleLines(page)).map(({ n }) => n)).toContain(line);
+for (const change of [
+  { setting: "Text size", option: "24 px" },
+  { setting: "Margins", option: "Wide" },
+] as const) {
+  test(`re-paginating the chapter after a ${change.setting} change takes at most 300 ms (NFR-04)`, async ({
+    page,
+  }) => {
+    await importBook(page, NUMBERED);
+    await openBook(page, "Numbered Lines");
+    await turnForward(page);
+    const line = await firstVisibleLine(page);
+    await openSheet(page);
+    // Warm up: the first use of a typeface fetches its files once.
+    await choose(page, { setting: "Typeface", option: "Atkinson Hyperlegible" });
+    await choose(page, { setting: "Typeface", option: "Literata" });
+    await expect.poll(async () => (await visibleLines(page)).map(({ n }) => n)).toContain(line);
 
-  const frameElement = await (await bookFrame(page)).frameElement();
-  // Timed inside the page (the Book's frame runs no script of its own): from
-  // the click until the text is laid out at the new size with the Reading
-  // position's line back on screen.
-  const elapsed = await page.evaluate(
-    async ({ frame, target }) => {
-      const radio = document.querySelector<HTMLInputElement>('input[aria-label="24 px"]');
-      const main = document.querySelector("main");
-      const iframe = frame instanceof HTMLIFrameElement ? frame : null;
-      const doc = iframe?.contentDocument;
-      const line = doc?.getElementById(`line-${target}`);
-      if (!radio || !main || !iframe || !doc || !line) throw new Error("Reader not found");
-      const onScreen = () => {
-        const area = main.getBoundingClientRect();
-        const rect = line.getBoundingClientRect();
-        const x = iframe.getBoundingClientRect().left + (rect.left + rect.right) / 2;
-        return x > area.left && x < area.right;
-      };
-      const start = performance.now();
-      radio.click();
-      for (;;) {
-        await new Promise(requestAnimationFrame);
-        const restyled = getComputedStyle(doc.documentElement).fontSize === "24px";
-        if (restyled && onScreen()) return performance.now() - start;
-        if (performance.now() - start > 5000) return Number.POSITIVE_INFINITY;
-      }
-    },
-    { frame: frameElement, target: line },
-  );
+    const frameElement = await (await bookFrame(page)).frameElement();
+    // Timed inside the page (the Book's frame runs no script of its own): from
+    // the click until the text is laid out anew (24px type, or the leftmost
+    // text 40px in) with the Reading position's line back on screen.
+    const elapsed = await page.evaluate(
+      async ({ frame, target, option }) => {
+        // A text size's radio is named by aria-label, the others by their label's text.
+        const input =
+          document.querySelector<HTMLInputElement>(`input[aria-label="${option}"]`) ??
+          [...document.querySelectorAll("fieldset label")]
+            .find((label) => label.textContent?.trim() === option)
+            ?.querySelector("input");
+        const main = document.querySelector("main");
+        const iframe = frame instanceof HTMLIFrameElement ? frame : null;
+        const doc = iframe?.contentDocument;
+        const line = doc?.getElementById(`line-${target}`);
+        if (!input || !main || !iframe || !doc || !line) throw new Error("Reader not found");
+        const area = () => main.getBoundingClientRect();
+        const xOf = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          return iframe.getBoundingClientRect().left + rect.left;
+        };
+        const onScreen = () => {
+          const x = xOf(line) + line.getBoundingClientRect().width / 2;
+          return x > area().left && x < area().right;
+        };
+        const laidOut = () => {
+          if (option === "24 px") {
+            return getComputedStyle(doc.documentElement).fontSize === "24px";
+          }
+          const lefts = [...doc.querySelectorAll("p[id^='line-']")]
+            .map(xOf)
+            .filter((x) => x >= area().left && x < area().right);
+          return Math.round(Math.min(...lefts) - area().left) === 40;
+        };
+        const start = performance.now();
+        input.click();
+        for (;;) {
+          await new Promise(requestAnimationFrame);
+          if (laidOut() && onScreen()) return performance.now() - start;
+          if (performance.now() - start > 5000) return Number.POSITIVE_INFINITY;
+        }
+      },
+      { frame: frameElement, target: line, option: change.option },
+    );
 
-  expect(elapsed).toBeLessThanOrEqual(300);
-});
+    expect(elapsed).toBeLessThanOrEqual(300);
+  });
+}
+
+for (const width of [900, 1700]) {
+  test(`margins are exact at ${width}px wide, however long the lines get`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await importBook(page, NUMBERED);
+    await openBook(page, "Numbered Lines");
+    await openSheet(page);
+
+    for (const [option, inset] of [
+      ["Narrow", 16],
+      ["Wide", 40],
+      ["Normal", 26],
+    ] as const) {
+      await choose(page, { setting: "Margins", option });
+      await expect.poll(() => textInset(page)).toBe(inset);
+    }
+  });
+}
 
 // One set of Reading settings, not one per Book: the library stores them
 // apart from any Book (core tests). Until a second Book can be added from a

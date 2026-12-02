@@ -1,10 +1,11 @@
 import {
   LINE_SPACINGS,
   MARGINS,
-  PAGE_TURNS,
+  PAGE_TURN_STYLES,
   READER_THEMES,
   TEXT_SIZES,
   TYPEFACES,
+  lineHeightOf,
   type ReadingSettings,
 } from "@margin/core";
 import { cn } from "@margin/ui";
@@ -136,7 +137,7 @@ function Field({
       return (
         <Choices
           legend={t("settings.pageTurn")}
-          options={PAGE_TURNS.map((pageTurn) => ({
+          options={PAGE_TURN_STYLES.map((pageTurn) => ({
             value: pageTurn,
             label: t(`settings.pageTurn.${pageTurn}`),
           }))}
@@ -223,13 +224,14 @@ export function ReadingSample({
   const style: CSSProperties = {
     fontFamily: `var(${typefaceToken(settings.typeface)})`,
     fontSize: `${settings.textSize}px`,
+    lineHeight: lineHeightOf(settings.lineSpacing),
   };
   return (
     <div
       {...readerThemeProps(settings.theme)}
       className="rounded-xl border border-line bg-(--reader-bg) px-[clamp(16px,4vw,40px)] py-6 text-ink"
     >
-      <p className="m-0 leading-[1.6]" style={style}>
+      <p className="m-0" style={style}>
         {children}
       </p>
     </div>

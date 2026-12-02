@@ -3,7 +3,7 @@ import {
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,
   MARGINS,
-  PAGE_TURNS,
+  PAGE_TURN_STYLES,
   READER_THEMES,
   TEXT_SIZES,
   TYPEFACES,
@@ -29,7 +29,7 @@ describe("Reading settings", () => {
     expect(READER_THEMES).toEqual(["day", "paper", "night"]);
     expect(LINE_SPACINGS).toEqual(["compact", "normal", "airy"]);
     expect(MARGINS).toEqual(["narrow", "normal", "wide"]);
-    expect(PAGE_TURNS).toEqual(["fade", "none"]);
+    expect(PAGE_TURN_STYLES).toEqual(["fade", "none"]);
   });
 
   it("turn line spacing and margins into line heights and widths", () => {

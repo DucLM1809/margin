@@ -14,10 +14,11 @@ export {
 } from "./inspect";
 export { pageContaining } from "./positions";
 export {
-  FADE_DURATION,
+  PAGE_TURN_STYLES,
   showBook,
   type BookStyle,
   type BookView,
+  type PageTurnStyle,
   type Relocation,
   type ScreenChange,
 } from "./render";
