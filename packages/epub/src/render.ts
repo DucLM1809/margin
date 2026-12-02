@@ -39,12 +39,39 @@ export interface Relocation {
   atEnd: boolean;
 }
 
+/** How a Book's text looks: the Reading settings, as CSS values. */
+export interface BookStyle {
+  /** CSS font-family list for the text. */
+  fontFamily: string;
+  /**
+   * `@font-face` rules for the faces in fontFamily. Book content may only load
+   * fonts from blob: URLs, so the reader fetches each url() and serves it as one.
+   */
+  fontFaces: string;
+  /** Text size, in CSS px. */
+  fontSize: number;
+  /** Unitless line height. */
+  lineHeight: number;
+  /** Space between each Screen's text and its left and right edges (px). */
+  margin: number;
+  /** CSS colour of the text; the background is the container's. */
+  color: string;
+  /** How a Page turn looks: a short fade, or none. */
+  pageTurn: "fade" | "none";
+}
+
 /** A Book laid out in Screens inside a container element. */
 export interface BookView {
   /** Turn to the next Screen. */
   next(): Promise<void>;
   /** Turn to the previous Screen. */
   prev(): Promise<void>;
+  /**
+   * Restyle the text and lay it out again, keeping the Screen on the
+   * character the Screen started with before (the Reading position).
+   * Resolves once the new style is in place.
+   */
+  setStyle(style: BookStyle): Promise<void>;
   /** Remove the Book from the container and free what it holds. */
   destroy(): void;
 }
@@ -56,26 +83,98 @@ export interface ShowBookOptions {
   container: HTMLElement;
   /** CFI to open at (the Screen containing it), or null for the Book's first Screen. */
   position: string | null;
+  /** How the text looks to begin with; change it with BookView.setStyle. */
+  style: BookStyle;
   /** Called each time the Screen changes. */
   onRelocate: (relocation: Relocation) => void;
 }
 
-// Reading settings defaults until they become the user's choice. Colours match
-// the design tokens (--ink).
-const READING_CSS = `
-  html {
-    color: #1a1714;
-    font-family: "Literata", Georgia, serif;
-    font-size: 18px;
-    line-height: 1.6;
-    hanging-punctuation: allow-end last;
-    -webkit-text-size-adjust: none;
-    text-size-adjust: none;
-  }
-  p, li, blockquote, dd {
-    line-height: inherit;
-  }
-`;
+/** How long a Fade Page turn takes, out and back in (ms). */
+export const FADE_DURATION = 320;
+
+/**
+ * The Reading settings as the two stylesheets foliate-js puts around a
+ * section's own CSS: defaults before it, and after it what the user's choice
+ * must win over (the face, line spacing and colours).
+ */
+function readingCss({
+  style,
+  fontFaces,
+}: {
+  style: BookStyle;
+  fontFaces: string;
+}): [before: string, after: string] {
+  const before = `
+    ${fontFaces}
+    html {
+      color: ${style.color};
+      font-family: ${style.fontFamily};
+      font-size: ${style.fontSize}px;
+      line-height: ${style.lineHeight};
+      hanging-punctuation: allow-end last;
+      -webkit-text-size-adjust: none;
+      text-size-adjust: none;
+    }
+  `;
+  const after = `
+    html, body {
+      background: transparent !important;
+      color: ${style.color} !important;
+      font-family: ${style.fontFamily} !important;
+    }
+    p, li, blockquote, dd {
+      line-height: ${style.lineHeight} !important;
+    }
+    a:any-link {
+      color: inherit !important;
+    }
+  `;
+  return [before, after];
+}
+
+// Blob URLs of font files, by URL: fetched once, kept for the page's lifetime.
+const fontBlobs = new Map<string, Promise<string>>();
+
+function fontBlobUrl(url: string): Promise<string> {
+  const known = fontBlobs.get(url);
+  if (known) return known;
+  const loaded = fetch(url)
+    .then((response) => {
+      if (!response.ok) throw new Error(`Font ${url}: HTTP ${response.status}`);
+      return response.blob();
+    })
+    .then((blob) => URL.createObjectURL(blob));
+  fontBlobs.set(url, loaded);
+  loaded.catch(() => fontBlobs.delete(url));
+  return loaded;
+}
+
+/**
+ * `@font-face` rules with their WOFF2 files as blob URLs, which the book
+ * content policy allows. Other formats are dropped (every browser Margin
+ * supports reads WOFF2); a file that can't be fetched keeps its URL, which
+ * the policy blocks, so the text falls back to the next face in the list.
+ */
+async function withBlobFonts(fontFaces: string): Promise<string> {
+  const css = fontFaces.replace(/,\s*url\([^)]*\)\s*format\(["']woff["']\)/g, "");
+  const urls = new Set(
+    [...css.matchAll(/url\((["']?)([^"')]+)\1\)/g)].flatMap(([, , url]) =>
+      url === undefined || /^(blob|data):/.test(url) ? [] : [url],
+    ),
+  );
+  let local = css;
+  await Promise.all(
+    [...urls].map(async (url) => {
+      try {
+        const blob = await fontBlobUrl(new URL(url, document.baseURI).href);
+        local = local.replaceAll(url, blob);
+      } catch {
+        // Keep the original URL: blocked, so the fallback face shows.
+      }
+    }),
+  );
+  return local;
+}
 
 /** Space above and below the text, kept free for the reader's chrome (px). */
 const BLOCK_MARGIN = 64;
@@ -89,12 +188,14 @@ export async function showBook({
   file,
   container,
   position,
+  style: initialStyle,
   onRelocate,
 }: ShowBookOptions): Promise<BookView> {
   const zip = new ZipReader(new BlobReader(file));
   let book: EPUB | undefined;
   const paginator = document.createElement("foliate-paginator");
-  const resize = new ResizeObserver(() => fitColumns(paginator, container));
+  let style = initialStyle;
+  const resize = new ResizeObserver(() => fitLayout({ paginator, container, style }));
 
   const destroy = () => {
     resize.disconnect();
@@ -127,11 +228,11 @@ export async function showBook({
     book.transformTarget.addEventListener("data", lockDownContent);
 
     paginator.setAttribute("margin", `${BLOCK_MARGIN}px`);
-    fitColumns(paginator, container);
+    fitLayout({ paginator, container, style });
     paginator.addEventListener("relocate", relocate);
     container.append(paginator);
     paginator.open(book);
-    paginator.setStyles([READING_CSS, ""]);
+    paginator.setStyles(readingCss({ style, fontFaces: await withBlobFonts(style.fontFaces) }));
     resize.observe(container);
 
     await paginator.goTo(startOf({ book, position }));
@@ -145,14 +246,15 @@ export async function showBook({
   // quick second tap or key press isn't lost, but holding a key can't pile up turns.
   let turns = Promise.resolve();
   let waiting = 0;
-  const turn = (go: () => Promise<void>) => {
+  const turn = ({ go, possible }: { go: () => Promise<void>; possible: () => boolean }) => {
     if (waiting >= 2) return turns;
     waiting++;
     turns = turns
       .then(async () => {
         turning = true;
         try {
-          await go();
+          if (style.pageTurn === "fade" && possible()) await fadeAround({ paginator, go });
+          else await go();
         } finally {
           turning = false;
         }
@@ -161,11 +263,52 @@ export async function showBook({
     return turns;
   };
 
+  // Each restyle waits for its fonts; only the latest one asked for applies.
+  let restyles = 0;
+  const setStyle = async (next: BookStyle) => {
+    const ticket = ++restyles;
+    const fontFaces = await withBlobFonts(next.fontFaces);
+    if (ticket !== restyles || !paginator.isConnected) return;
+    style = next;
+    // foliate-js lays the section out again and goes back to the Screen
+    // holding the character the last Screen started with.
+    paginator.setStyles(readingCss({ style, fontFaces }));
+    fitLayout({ paginator, container, style });
+  };
+
   return {
-    next: () => turn(() => paginator.next()),
-    prev: () => turn(() => paginator.prev()),
+    next: () => turn({ go: () => paginator.next(), possible: () => !paginator.atEnd }),
+    prev: () => turn({ go: () => paginator.prev(), possible: () => !paginator.atStart }),
+    setStyle,
     destroy,
   };
+}
+
+/** Fade the Screen out, turn, and fade the new Screen in: FADE_DURATION in all. */
+async function fadeAround({
+  paginator,
+  go,
+}: {
+  paginator: Paginator;
+  go: () => Promise<void>;
+}): Promise<void> {
+  const half = FADE_DURATION / 2;
+  const out = paginator.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: half,
+    easing: "ease-in",
+    fill: "forwards",
+  });
+  try {
+    await out.finished;
+    await go();
+  } finally {
+    const back = paginator.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: half,
+      easing: "ease-out",
+    });
+    out.cancel();
+    await back.finished.catch(() => {});
+  }
 }
 
 /**
@@ -195,12 +338,29 @@ function startOf({ book, position }: { book: EPUB; position: string | null }) {
   return { index: Math.max(0, first) };
 }
 
-/** One Screen below SPREAD_MIN_WIDTH, a Spread of two at or above it. */
-function fitColumns(paginator: Paginator, container: HTMLElement) {
-  const columns = container.clientWidth >= SPREAD_MIN_WIDTH ? "2" : "1";
+/**
+ * One Screen below SPREAD_MIN_WIDTH, a Spread of two at or above it; and the
+ * side margins. foliate-js takes its gap as a share of the width, and with it
+ * the text sits that share of the width in from each side, so the share is
+ * the margin over the width.
+ */
+function fitLayout({
+  paginator,
+  container,
+  style,
+}: {
+  paginator: Paginator;
+  container: HTMLElement;
+  style: BookStyle;
+}) {
+  const width = container.clientWidth;
+  const columns = width >= SPREAD_MIN_WIDTH ? "2" : "1";
   if (paginator.getAttribute("max-column-count") !== columns) {
     paginator.setAttribute("max-column-count", columns);
   }
+  if (width <= 0) return;
+  const gap = `${((100 * style.margin) / width).toFixed(4)}%`;
+  if (paginator.getAttribute("gap") !== gap) paginator.setAttribute("gap", gap);
 }
 
 /** What foliate-js's `relocate` event carries. */

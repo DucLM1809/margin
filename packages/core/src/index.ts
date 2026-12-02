@@ -7,3 +7,21 @@ export {
   type OpenLibraryOptions,
 } from "./library";
 export type { OpenFailure, OpenOutcome, ReadingBook, ScreenChange, ScreenPlace } from "./reading";
+export {
+  DEFAULT_READING_SETTINGS,
+  LINE_SPACINGS,
+  MARGINS,
+  PAGE_TURNS,
+  READER_THEMES,
+  TEXT_SIZES,
+  TYPEFACES,
+  lineHeightOf,
+  marginWidthOf,
+  type LineSpacing,
+  type Margins,
+  type PageTurnStyle,
+  type ReaderTheme,
+  type ReadingSettings,
+  type TextSize,
+  type Typeface,
+} from "./settings";

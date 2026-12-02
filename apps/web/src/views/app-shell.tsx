@@ -3,6 +3,9 @@ import { NavLink } from "react-router";
 import { t } from "../i18n/t";
 import { Underline } from "./underline";
 
+const NAV_LINK =
+  "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink no-underline hover:bg-hover aria-[current=page]:bg-ink aria-[current=page]:font-bold aria-[current=page]:text-on-ink";
+
 /** Desktop layout: left sidebar navigation, then the current view. Stacks at phone width. */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -15,10 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Underline width={92} />
         </div>
         <nav aria-label={t("nav.main")} className="flex flex-col gap-0.5">
-          <NavLink
-            to="/library"
-            className="flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink no-underline hover:bg-hover aria-[current=page]:bg-ink aria-[current=page]:font-bold aria-[current=page]:text-on-ink"
-          >
+          <NavLink to="/library" className={NAV_LINK}>
             <svg
               aria-hidden="true"
               width="20"
@@ -32,6 +32,23 @@ export function AppShell({ children }: { children: ReactNode }) {
               <path d="M4 4h4v16H4zM10 4h4v16h-4zM15.8 5.2l3.4-.9 3.3 14.6-3.4.9z" />
             </svg>
             {t("nav.library")}
+          </NavLink>
+          <NavLink to="/settings" className={NAV_LINK}>
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+              <circle cx="16" cy="7" r="2" />
+              <circle cx="10" cy="17" r="2" />
+            </svg>
+            {t("nav.settings")}
           </NavLink>
         </nav>
       </aside>

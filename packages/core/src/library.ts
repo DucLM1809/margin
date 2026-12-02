@@ -1,6 +1,7 @@
 import { EpubRejection, inspectEpub, type BookFacts } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
+import { parseReadingSettings, type ReadingSettings } from "./settings";
 import {
   bookFileKey,
   coverFileKey,
@@ -37,6 +38,10 @@ export interface Library {
   recordPosition(position: { bookId: string; cfi: string; cause: ScreenChange }): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
+  /** The user's Reading settings, the same for every Book. */
+  readingSettings(): Promise<ReadingSettings>;
+  /** Replace the Reading settings; later reads return them. */
+  saveReadingSettings(settings: ReadingSettings): Promise<void>;
   /** A Book's cover image, or null when it has a Generated cover. */
   cover(bookId: string): Promise<Blob | null>;
   /** Close the library's storage connections. */
@@ -230,6 +235,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           await db.books.update(bookId, { status: "FINISHED", finishedAt: now, updatedAt: now });
         }),
       );
+    },
+    async readingSettings() {
+      await writes;
+      return parseReadingSettings((await db.settings.get("reading"))?.value);
+    },
+    saveReadingSettings(settings) {
+      return write(async () => {
+        await db.settings.put({ key: "reading", value: { ...settings } });
+      });
     },
     async cover(bookId) {
       const record = await db.books.get(bookId);
