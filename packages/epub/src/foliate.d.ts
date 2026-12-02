@@ -102,6 +102,8 @@ declare module "foliate-js/paginator.js" {
     }): Promise<void>;
     /** Whether the last Screen of the last linear section is showing. */
     readonly atEnd: boolean;
+    /** Whether the first Screen of the first linear section is showing. */
+    readonly atStart: boolean;
     next(): Promise<void>;
     prev(): Promise<void>;
     /** Stylesheets for each section: one before the book's own CSS, one after. */

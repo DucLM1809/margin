@@ -20,4 +20,46 @@
   .on-forest :where(a, button, input):focus-visible {
     outline-color: var(--on-forest);
   }
+
+  /*
+   * Reader themes. An element showing one gets the page colour as --reader-bg
+   * and, for Night, light ink on forest for everything inside it.
+   */
+  [data-reader-theme="day"] {
+    --reader-bg: var(--reader-day);
+  }
+  [data-reader-theme="paper"] {
+    --reader-bg: var(--reader-paper);
+  }
+  [data-reader-theme="night"] {
+    --reader-bg: var(--reader-night);
+    --ink: var(--on-forest);
+    --ink-hover: var(--on-forest-2);
+    --ink-2: var(--on-forest-2);
+    --on-ink: var(--forest);
+    --card: var(--forest-2);
+    --paper: var(--forest);
+    --paper-2: var(--forest-2);
+    --line: var(--forest-track);
+    --line-soft: var(--forest-track);
+    --hover: var(--hover-forest);
+    --orange-ink: var(--on-ink-2);
+    /*
+     * No color-scheme: dark here. The Book's frame is color-scheme normal, and
+     * a frame whose scheme differs from its parent's paints an opaque canvas
+     * (white) behind the text.
+     */
+  }
+}
+
+/* The Text & theme sheet rising into place; off under reduced motion. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }

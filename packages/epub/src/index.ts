@@ -13,7 +13,15 @@ export {
   type EpubRejectionCode,
 } from "./inspect";
 export { pageContaining } from "./positions";
-export { showBook, type BookView, type Relocation, type ScreenChange } from "./render";
+export {
+  PAGE_TURN_STYLES,
+  showBook,
+  type BookStyle,
+  type BookView,
+  type PageTurnStyle,
+  type Relocation,
+  type ScreenChange,
+} from "./render";
 
 /** What a file picker should accept: DRM-free EPUB 2 and EPUB 3 files. */
 export const EPUB_FILE_ACCEPT = ".epub,application/epub+zip";

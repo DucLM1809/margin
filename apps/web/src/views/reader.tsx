@@ -1,5 +1,5 @@
 import type { BookStatus, ReadingBook, ScreenPlace } from "@margin/core";
-import { showBook, type BookView } from "@margin/epub";
+import { showBook, type BookStyle, type BookView } from "@margin/epub";
 import { Button, cn, IndeterminateBar } from "@margin/ui";
 import {
   useCallback,
@@ -12,8 +12,10 @@ import {
 import { Link, useParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
+import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
 import { BookError, type BookErrorReason } from "./book-error";
 import { Cover } from "./cover";
+import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
 type ReaderState =
   | { kind: "opening" }
@@ -28,7 +30,7 @@ export function ReaderView() {
 }
 
 function OpenBook({ id }: { id: string }) {
-  const { library } = useLibrary();
+  const { library, readingSettings } = useLibrary();
   const [state, setState] = useState<ReaderState>({ kind: "opening" });
 
   useEffect(() => {
@@ -56,7 +58,7 @@ function OpenBook({ id }: { id: string }) {
   switch (state.kind) {
     case "opening":
       return (
-        <div className="min-h-dvh bg-reader-paper">
+        <div {...readerThemeProps(readingSettings.theme)} className="min-h-dvh bg-(--reader-bg)">
           <p role="status" className="sr-only">
             {t("reader.opening")}
           </p>
@@ -83,9 +85,14 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 
 /** DesktopReader: the Book in Screens, with its chrome and footer. */
 function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () => void }) {
-  const { library } = useLibrary();
+  const { library, readingSettings, changeReadingSettings } = useLibrary();
+  const reducedMotion = usePrefersReducedMotion();
+  const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<BookView | null>(null);
+  // How the text should look now; the Book is shown with it, then kept in step.
+  const style = useRef<BookStyle | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   // Null until the first Screen is laid out.
   const [place, setPlace] = useState<ScreenPlace | null>(null);
   const [atEnd, setAtEnd] = useState(false);
@@ -94,9 +101,17 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const [screens, setScreens] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
 
+  // Before showing the Book below, so it opens with the Reading settings.
+  useEffect(() => {
+    if (!root.current) return;
+    style.current = bookStyleOf({ settings: readingSettings, themed: root.current, reducedMotion });
+    void view.current?.setStyle(style.current).catch(() => {});
+  }, [readingSettings, reducedMotion]);
+
   useEffect(() => {
     const container = host.current;
-    if (!container) return;
+    const initialStyle = style.current;
+    if (!container || !initialStyle) return;
     let cancelled = false;
     let shown: BookView | null = null;
     const bookId = reading.book.id;
@@ -104,6 +119,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       file: reading.file,
       container,
       position: reading.position,
+      style: initialStyle,
       onRelocate: ({ cfi, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
         setPlace(reading.locate(cfi));
@@ -119,6 +135,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         if (cancelled) return bookView.destroy();
         shown = bookView;
         view.current = bookView;
+        // Reading settings changed while the Book was being laid out.
+        if (style.current && style.current !== initialStyle) {
+          void bookView.setStyle(style.current).catch(() => {});
+        }
       })
       .catch(() => {
         if (!cancelled) onDamaged();
@@ -136,6 +156,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      // Arrow keys inside a control (the sheet's radio groups) belong to it.
+      if (event.target instanceof Element && event.target.closest("input, select, textarea"))
+        return;
       if (event.key === "ArrowRight" || event.key === "PageDown") next();
       else if (event.key === "ArrowLeft" || event.key === "PageUp") prev();
       else return;
@@ -155,7 +178,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   return (
-    <div className="relative grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-reader-paper text-ink">
+    <div
+      ref={root}
+      {...readerThemeProps(readingSettings.theme)}
+      className="relative grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-(--reader-bg) text-ink"
+    >
       <header
         hidden={!chromeShown}
         id="reader-chrome"
@@ -179,7 +206,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <p className="m-0 min-w-0 flex-1 truncate text-center font-display text-[15px] font-semibold">
           {reading.book.title}
         </p>
-        {/* Contents and Text & theme open their sheets in later tickets. */}
+        {/* Contents opens its sheet in a later ticket. */}
         <button
           type="button"
           aria-label={t("reader.contents")}
@@ -202,8 +229,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <button
           type="button"
           aria-label={t("reader.textAndTheme")}
-          aria-disabled="true"
+          aria-expanded={sheetOpen}
+          aria-controls="text-and-theme"
           className={cn(CHROME_BUTTON, "font-display text-lg font-semibold")}
+          onClick={() => setSheetOpen((open) => !open)}
         >
           <span aria-hidden="true">Aa</span>
         </button>
@@ -245,6 +274,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         {place ? null : <LayingOut reading={reading} />}
       </main>
 
+      {sheetOpen ? (
+        <TextAndThemeSheet
+          id="text-and-theme"
+          settings={readingSettings}
+          onChange={changeReadingSettings}
+          reducedMotion={reducedMotion}
+          onClose={() => setSheetOpen(false)}
+        />
+      ) : null}
+
       <footer className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-[clamp(16px,3vw,40px)] pb-3 text-[13px] text-ink-2 tabular-nums">
         {place ? (
           <>
@@ -274,7 +313,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 function LayingOut({ reading }: { reading: ReadingBook }) {
   const { chapter, page } = reading.opening;
   return (
-    <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-5 bg-reader-paper px-6 text-center">
+    <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-5 bg-(--reader-bg) px-6 text-center">
       <div className="w-[clamp(96px,22vw,150px)]">
         <Cover book={reading.book} />
       </div>

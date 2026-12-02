@@ -1,4 +1,10 @@
-import { openLibrary, type Book, type ImportOutcome, type Library } from "@margin/core";
+import {
+  openLibrary,
+  type Book,
+  type ImportOutcome,
+  type Library,
+  type ReadingSettings,
+} from "@margin/core";
 import {
   createContext,
   use,
@@ -23,6 +29,10 @@ interface LibraryState extends Shelf {
   importFiles: (files: readonly File[]) => Promise<ImportOutcome[]>;
   /** Read the shelf again, after reading has changed Book status or progress. */
   refresh: () => Promise<void>;
+  /** The user's one set of Reading settings, for every Book. */
+  readingSettings: ReadingSettings;
+  /** Apply new Reading settings at once, and save them. */
+  changeReadingSettings: (settings: ReadingSettings) => void;
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
@@ -34,7 +44,9 @@ const LibraryContext = createContext<LibraryState | null>(null);
 
 /** Opens the Library once; shows the splash until it has loaded. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [opened, setOpened] = useState<({ library: Library } & Shelf) | null>(null);
+  const [opened, setOpened] = useState<
+    ({ library: Library; readingSettings: ReadingSettings } & Shelf) | null
+  >(null);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
@@ -44,8 +56,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .then(async (result) => {
         if (cancelled) return result.close();
         library = result;
-        const shelf = await readShelf(result);
-        if (!cancelled) setOpened({ library: result, ...shelf });
+        const [shelf, readingSettings] = await Promise.all([
+          readShelf(result),
+          result.readingSettings(),
+        ]);
+        if (!cancelled) setOpened({ library: result, readingSettings, ...shelf });
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason : new Error(String(reason)));
@@ -74,9 +89,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [openedLibrary, refresh],
   );
 
+  const changeReadingSettings = useCallback(
+    (readingSettings: ReadingSettings) => {
+      if (!openedLibrary) throw new Error("The library is not open yet");
+      setOpened((current) => (current ? { ...current, readingSettings } : current));
+      // Not waited for: the library saves in order, so the last change wins.
+      void openedLibrary.saveReadingSettings(readingSettings).catch(() => {});
+    },
+    [openedLibrary],
+  );
+
   const state = useMemo(
-    () => (opened ? { ...opened, importFiles, refresh } : null),
-    [opened, importFiles, refresh],
+    () => (opened ? { ...opened, importFiles, refresh, changeReadingSettings } : null),
+    [opened, importFiles, refresh, changeReadingSettings],
   );
 
   // The library error state arrives with its own ticket; until then fail loudly.

@@ -26,10 +26,17 @@ export interface ReadingPositionRecord extends ReadingProgress {
   updatedAt: number;
 }
 
+/** A setting stored by key; its value is parsed on the way out. */
+export interface SettingRecord {
+  key: "reading";
+  value: unknown;
+}
+
 export type MarginDatabase = Dexie & {
   books: EntityTable<BookRecord, "id">;
   bookTexts: EntityTable<BookTextRecord, "bookId">;
   readingPositions: EntityTable<ReadingPositionRecord, "bookId">;
+  settings: EntityTable<SettingRecord, "key">;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -44,6 +51,9 @@ export function openDatabase(name: string): MarginDatabase {
   });
   db.version(3).stores({
     readingPositions: "bookId",
+  });
+  db.version(4).stores({
+    settings: "key",
   });
   return db;
 }
