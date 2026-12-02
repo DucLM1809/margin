@@ -36,7 +36,31 @@ async function choose(page: Page, { setting, option }: { setting: string; option
   await expect(radio).toBeChecked();
 }
 
-/** The reader's theme and the Book's text size right now. */
+/** The reader's theme and text size right now. */
+/**
+ * The start of the first paragraph with text on the Screen, so two Screens on
+ * one Page tell apart; empty while a section is swapped in.
+ */
+async function firstTextOnScreen(page: Page): Promise<string> {
+  try {
+    const area = await page.getByRole("main").boundingBox();
+    const frame = page.frames().findLast((f) => f.url().startsWith("blob:"));
+    const frameBox = await (await frame?.frameElement())?.boundingBox();
+    if (!area || !frame || !frameBox) return "";
+    const paragraphs = await frame.evaluate(() =>
+      [...document.querySelectorAll("p")].map((p) => ({
+        // A paragraph split across Screens has a box in each column it fills.
+        centres: [...p.getClientRects()].map((rect) => (rect.left + rect.right) / 2),
+        text: (p.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60),
+      })),
+    );
+    const onScreen = (x: number) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width;
+    return paragraphs.find(({ centres, text }) => text && centres.some(onScreen))?.text ?? "";
+  } catch {
+    return "";
+  }
+}
+
 async function readerLook(page: Page) {
   const theme = await page.locator("[data-reader-theme]").first().getAttribute("data-reader-theme");
   const frame = page.frames().findLast((f) => f.url().startsWith("blob:"));
@@ -97,6 +121,8 @@ test("after one online visit, the app imports and reads a Book with the network 
   await expect(textAndTheme(page)).toHaveCount(0);
   await expect.poll(() => readerLook(page)).toEqual({ theme: "night", fontSize: "24px" });
   const left = await footerPage(page);
+  let leftText = "";
+  await expect.poll(async () => (leftText = await firstTextOnScreen(page))).not.toBe("");
 
   // Close the Book, then reopen it at the same Reading position.
   await page.getByRole("link", { name: "Back to library" }).click();
@@ -106,11 +132,13 @@ test("after one online visit, the app imports and reads a Book with the network 
     .getByRole("link", { name: "Resume" })
     .click();
   await expect.poll(() => footerPage(page)).toBe(left);
+  await expect.poll(() => firstTextOnScreen(page)).toBe(leftText);
   await expect.poll(() => readerLook(page)).toEqual({ theme: "night", fontSize: "24px" });
 
   // And after the app is started again, still offline.
   await page.reload();
   await expect.poll(() => footerPage(page)).toBe(left);
+  await expect.poll(() => firstTextOnScreen(page)).toBe(leftText);
 
   expect(reachedForNetwork).toEqual([]);
 });

@@ -39,8 +39,7 @@ async function openBook(page: Page, title: string) {
  * other than inside something that scrolls or clips them on purpose.
  */
 function elementsOutsideWindow(): string[] {
-  const clipsSideways = (element: Element) =>
-    ["auto", "scroll", "hidden", "clip"].includes(getComputedStyle(element).overflowX);
+  const clipsSideways = (element: Element) => getComputedStyle(element).overflowX !== "visible";
   const insideClipper = (element: Element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       if (parent === document.body || parent === document.documentElement) return false;
@@ -81,8 +80,17 @@ function markTabStops(): number {
   });
   for (const element of document.querySelectorAll("[data-tab-stop]")) {
     element.removeAttribute("data-tab-stop");
+    element.removeAttribute("data-tab-label");
   }
-  stops.forEach((element, index) => element.setAttribute("data-tab-stop", String(index)));
+  stops.forEach((element, index) => {
+    element.setAttribute("data-tab-stop", String(index));
+    element.setAttribute(
+      "data-tab-label",
+      element.getAttribute("aria-label") ??
+        (element.closest("label") ?? element).textContent?.trim().slice(0, 40) ??
+        element.localName,
+    );
+  });
   return stops.length;
 }
 
@@ -95,26 +103,23 @@ function focusedStop(): { stop: number; label: string; ring: boolean } | null {
   const focused = document.activeElement;
   const stop = focused?.getAttribute("data-tab-stop");
   if (!focused || stop === null || stop === undefined) return null;
-  const label =
-    focused.getAttribute("aria-label") ??
-    (focused.closest("label") ?? focused).textContent?.trim().slice(0, 40) ??
-    focused.localName;
+  const label = focused.getAttribute("data-tab-label") ?? focused.localName;
 
-  const ringed = [focused, focused.closest("label")].find((element) => {
-    if (!element) return false;
-    const style = getComputedStyle(element);
-    return (
-      style.outlineStyle !== "none" &&
-      parseFloat(style.outlineWidth) >= 2 &&
-      style.outlineColor !== "rgba(0, 0, 0, 0)" &&
-      style.outlineColor !== "transparent"
-    );
-  });
+  // A control drawn invisibly (a radio over its label) shows focus on its label.
+  const ringed = focused.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    ? focused
+    : focused.closest("label");
   if (!ringed) return { stop: Number(stop), label, ring: false };
+  const style = getComputedStyle(ringed);
+  const hasRing =
+    style.outlineStyle !== "none" &&
+    parseFloat(style.outlineWidth) >= 2 &&
+    style.outlineColor !== "rgba(0, 0, 0, 0)" &&
+    style.outlineColor !== "transparent";
+  if (!hasRing) return { stop: Number(stop), label, ring: false };
 
   // The ring reaches outlineOffset + outlineWidth past the border box; any
   // ancestor that clips its overflow must leave room for it.
-  const style = getComputedStyle(ringed);
   const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
   const rect = ringed.getBoundingClientRect();
   const ring = {
@@ -145,6 +150,7 @@ function focusedStop(): { stop: number; label: string; ring: boolean } | null {
 /** Tab through the page from the top: every control is reached, each with its 2 px focus ring. */
 async function expectKeyboardReachable(page: Page) {
   const count = await page.evaluate(markTabStops);
+  expect(count, "controls on the page").toBeGreaterThan(0);
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
@@ -161,20 +167,15 @@ async function expectKeyboardReachable(page: Page) {
     (seen) =>
       [...document.querySelectorAll("[data-tab-stop]")]
         .filter((element) => !seen.includes(Number(element.getAttribute("data-tab-stop"))))
-        .map(
-          (element) =>
-            element.getAttribute("aria-label") ??
-            (element.closest("label") ?? element).textContent?.trim().slice(0, 40) ??
-            element.localName,
-        ),
+        .map((element) => element.getAttribute("data-tab-label") ?? element.localName),
     [...reached],
   );
   expect(missed, "controls Tab never reaches").toEqual([]);
   expect([...unringed], "controls without a visible 2 px focus ring").toEqual([]);
 }
 
-/** Every quality check on the screen as it stands. */
-async function expectQualityScreen(page: Page) {
+/** Every quality check on the page as it stands. */
+async function expectPassesQualityChecks(page: Page) {
   // A sheet rising into place is still fading in; check it where it settles.
   await page.evaluate(() =>
     Promise.all(
@@ -204,19 +205,19 @@ for (const width of WIDTHS) {
     test("welcome", async ({ page }) => {
       await page.goto("/");
       await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("empty library", async ({ page }) => {
       await page.goto("/library");
       await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("import queue, with a Book added and a file failed", async ({ page }) => {
       await importBooks(page, [TIME_MACHINE, DRM]);
       await expect(page.getByText("1 of 2 books added")).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("library with Books, its Add books sheet and its empty results", async ({ page }) => {
@@ -226,28 +227,28 @@ for (const width of WIDTHS) {
       await page.keyboard.press("ArrowRight");
       await page.getByRole("link", { name: "Back to library" }).click();
       await expect(page.getByRole("region", { name: "Continue reading" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
 
       await page.getByRole("button", { name: "Add books" }).click();
       await expect(page.getByRole("dialog", { name: "Add books" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
       await page.getByRole("button", { name: "Close add books" }).click();
 
       await page.getByRole("searchbox", { name: "Search by title or author" }).fill("zzz");
       await expect(page.getByText("No books match that search.")).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
 
       await page.getByRole("searchbox", { name: "Search by title or author" }).fill("");
       await page.getByRole("button", { name: /^Favorites/ }).click();
       await expect(page.getByText("No favorites yet.")).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("reader, its sheets and its last Screen", async ({ page }) => {
       await importBooks(page, [NO_COVER]);
       await page.getByRole("link", { name: "Go to your library" }).click();
       await openBook(page, "A Book Without a Cover");
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
 
       await page.getByRole("button", { name: "Bookmark this screen" }).click();
       await expect(page.getByRole("button", { name: "Bookmark this screen" })).toHaveAttribute(
@@ -256,17 +257,17 @@ for (const width of WIDTHS) {
       );
       await page.getByRole("button", { name: "Contents" }).click();
       await expect(page.getByRole("dialog", { name: "Contents" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
       await page.getByRole("button", { name: "Close contents" }).click();
 
       await page.getByRole("button", { name: "Text and theme" }).click();
       await expect(page.getByRole("dialog", { name: "Text and theme" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
       await page.getByRole("button", { name: "Close text and theme" }).click();
 
       await page.getByRole("button", { name: "Hide reader controls" }).click();
       await expect(page.getByRole("link", { name: "Back to library" })).toBeHidden();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
       await page.getByRole("button", { name: "Show reader controls" }).click();
 
       const markFinished = page.getByRole("button", { name: "Mark as finished" });
@@ -275,7 +276,7 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(150);
       }
       await expect(markFinished).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("book error", async ({ page }) => {
@@ -283,13 +284,13 @@ for (const width of WIDTHS) {
       await expect(
         page.getByRole("heading", { name: "Margin can’t open this book" }),
       ).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("settings", async ({ page }) => {
       await page.goto("/settings");
       await expect(page.getByRole("heading", { name: "Reading defaults" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("library that didn’t load", async ({ page }) => {
@@ -299,7 +300,7 @@ for (const width of WIDTHS) {
       });
       await page.goto("/library");
       await expect(page.getByRole("heading", { name: "Your library didn’t load" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
 
     test("library offline", async ({ page, context }) => {
@@ -307,7 +308,7 @@ for (const width of WIDTHS) {
       await page.getByRole("link", { name: "Go to your library" }).click();
       await context.setOffline(true);
       await expect(page.getByRole("status").filter({ hasText: "offline" })).toBeVisible();
-      await expectQualityScreen(page);
+      await expectPassesQualityChecks(page);
     });
   });
 }
