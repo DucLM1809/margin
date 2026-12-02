@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
-import { LibraryProvider, useLibraryLoad } from "./library-context";
+import { LibraryProvider, useLibraryLoad, type LoadFailure } from "./library-context";
 import { AppShell } from "./views/app-shell";
 import { ImportView } from "./views/import";
 import { LibraryLoadError } from "./views/library-load-error";
@@ -31,22 +31,33 @@ export function App() {
 
 /**
  * Where a launch lands once the splash leaves: the welcome on the first on this
- * Device, else the library (which says so when the library failed to open).
+ * Device, else the library. A failed open says so here, so a successful retry
+ * still goes to the welcome when it is owed.
  */
 function Start() {
   const load = useLibraryLoad();
-  const welcome = load.status === "open" && load.library.needsWelcome;
-  return <Navigate to={welcome ? "/welcome" : "/library"} replace />;
+  switch (load.status) {
+    case "failed":
+      return <LibraryFailed failure={load.failure} />;
+    case "open":
+      return <Navigate to={load.state.needsWelcome ? "/welcome" : "/library"} replace />;
+    default: {
+      const _exhaustive: never = load;
+      return _exhaustive;
+    }
+  }
 }
 
 /** The screens that need the open library; when it failed to open, they say so instead. */
 function NeedsLibrary() {
   const load = useLibraryLoad();
-  return load.status === "open" ? (
-    <Outlet />
-  ) : (
+  return load.status === "open" ? <Outlet /> : <LibraryFailed failure={load.failure} />;
+}
+
+function LibraryFailed({ failure }: { failure: LoadFailure }) {
+  return (
     <AppShell>
-      <LibraryLoadError failure={load.failure} level={1} />
+      <LibraryLoadError failure={failure} level={1} />
     </AppShell>
   );
 }

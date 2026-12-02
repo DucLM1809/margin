@@ -19,8 +19,8 @@ export function SettingsView() {
       </h1>
       {load.status === "open" ? (
         <ReadingDefaults
-          readingSettings={load.library.readingSettings}
-          changeReadingSettings={load.library.changeReadingSettings}
+          readingSettings={load.state.readingSettings}
+          changeReadingSettings={load.state.changeReadingSettings}
         />
       ) : (
         <LibraryLoadError failure={load.failure} level={2} openSettings={false} />

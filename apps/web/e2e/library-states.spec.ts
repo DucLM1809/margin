@@ -65,6 +65,8 @@ async function holdBookReads(page: Page) {
   return { release: () => release(page) };
 }
 
+const heal = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("heal-storage")));
+
 const release = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("release-storage")));
 
@@ -80,9 +82,6 @@ async function breakBookReads(page: Page) {
       return getAll.apply(this, args);
     };
   });
-  return {
-    heal: () => page.evaluate(() => window.dispatchEvent(new Event("heal-storage"))),
-  };
 }
 
 /** From the next page load on, the library's file storage fails to open until the test heals it. */
@@ -96,9 +95,6 @@ async function breakFileStorage(page: Page) {
         ? Promise.reject(new DOMException("Storage failed (test)", "UnknownError"))
         : getDirectory();
   });
-  return {
-    heal: () => page.evaluate(() => window.dispatchEvent(new Event("heal-storage"))),
-  };
 }
 
 test.describe("loading", () => {
@@ -154,7 +150,7 @@ test.describe("errors", () => {
     page,
   }) => {
     await importAndOpen(page, TIME_MACHINE);
-    const storage = await breakBookReads(page);
+    await breakBookReads(page);
 
     await page.reload();
 
@@ -166,7 +162,7 @@ test.describe("errors", () => {
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(loadError(page)).toBeVisible();
 
-    await storage.heal();
+    await heal(page);
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(books(page).getByRole("listitem")).toHaveCount(1);
@@ -175,13 +171,13 @@ test.describe("errors", () => {
 
   test("Try again shows its progress while it runs", async ({ page }) => {
     await importAndOpen(page, TIME_MACHINE);
-    const storage = await breakBookReads(page);
+    await breakBookReads(page);
     await page.reload();
     await expect(loadError(page)).toBeVisible();
 
     // Heal, but hold the reads, so the retry stays under way.
     await page.evaluate(lockReadingPositions);
-    await storage.heal();
+    await heal(page);
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(page.getByRole("progressbar", { name: "Trying again" })).toBeVisible();
@@ -204,11 +200,10 @@ test.describe("errors", () => {
   });
 
   test("storage that fails to open shows the same error, on every screen", async ({ page }) => {
-    const storage = await breakFileStorage(page);
+    await breakFileStorage(page);
 
-    await page.goto("/");
+    await page.goto("/import");
 
-    await expect(page).toHaveURL("/library");
     await expect(loadError(page)).toBeVisible();
     await expect(page.getByText("Opening your library")).toHaveCount(0);
     await expectNoSeriousAxeIssues(page);
@@ -218,11 +213,25 @@ test.describe("errors", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await expect(loadError(page)).toBeVisible();
 
-    await storage.heal();
+    await heal(page);
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(page.getByRole("heading", { name: "Reading defaults" })).toBeVisible();
     await expect(loadError(page)).toHaveCount(0);
+  });
+
+  test("a first launch that failed still welcomes the reader once Try again works", async ({
+    page,
+  }) => {
+    await breakFileStorage(page);
+    await page.goto("/");
+    await expect(loadError(page)).toBeVisible();
+
+    await heal(page);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect(page).toHaveURL("/welcome");
+    await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
   });
 
   test("the error fits the window without sideways scrolling", async ({ page }) => {

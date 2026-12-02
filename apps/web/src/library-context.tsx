@@ -40,7 +40,7 @@ export type ShelfLoad =
 
 /** How opening the library went. While it is still opening, the splash shows instead. */
 export type LibraryLoad =
-  { status: "failed"; failure: LoadFailure } | { status: "open"; library: LibraryState };
+  { status: "failed"; failure: LoadFailure } | { status: "open"; state: LibraryState };
 
 /** Which Book to make a favorite or stop being one, as the Library takes it. */
 type FavoriteChange = Parameters<Library["setFavorite"]>[0];
@@ -83,11 +83,22 @@ async function readShelf(library: Library): Promise<Shelf> {
 /** The parts of the state that come from opening the library. */
 type Opened = Pick<LibraryState, "library" | "readingSettings" | "needsWelcome">;
 
-type Opening =
-  { status: "opening" } | { status: "failed"; retrying: boolean } | (Opened & { status: "open" });
+/** A load that failed; `retrying` while a new attempt is under way. */
+type Failed = { status: "failed"; retrying: boolean };
 
-type ShelfRead =
-  { status: "loading" } | { status: "failed"; retrying: boolean } | (Shelf & { status: "loaded" });
+type Opening = { status: "opening" } | Failed | (Opened & { status: "open" });
+
+type ShelfRead = { status: "loading" } | Failed | (Shelf & { status: "loaded" });
+
+/** A failed load, marked as being tried again; any other state as it is. */
+function markRetrying<T extends { status: string }>(current: T | Failed): T | Failed {
+  return current.status === "failed" ? { status: "failed", retrying: true } : current;
+}
+
+/** A failed load and the way to try it again, as the views take it. */
+function failureOf({ failed, retry }: { failed: Failed; retry: () => void }): LoadFailure {
+  return { retrying: failed.retrying, retry };
+}
 
 const LibraryContext = createContext<LibraryLoad | null>(null);
 
@@ -126,9 +137,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [attempt]);
 
   const retryOpening = useCallback(() => {
-    setOpening((current) =>
-      current.status === "failed" ? { status: "failed", retrying: true } : current,
-    );
+    setOpening(markRetrying);
     setAttempt((count) => count + 1);
   }, []);
 
@@ -136,24 +145,30 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [shelf, setShelf] = useState<ShelfRead>({ status: "loading" });
   const [imports, setImports] = useState<readonly QueuedImport[]>([]);
 
-  const refresh = useCallback(async () => {
-    if (!openedLibrary) throw new Error("The library is not open yet");
-    try {
-      const read = await readShelf(openedLibrary);
-      setShelf({ status: "loaded", ...read });
-    } catch (error) {
-      // Books already shown stay; a shelf never read says it failed.
-      setShelf((current) =>
-        current.status === "loaded" ? current : { status: "failed", retrying: false },
-      );
-      throw error;
-    }
+  const refresh = useMemo(() => {
+    // Numbers each read of the shelf; only the latest one started may settle it.
+    let latestRead = 0;
+    return async () => {
+      if (!openedLibrary) throw new Error("The library is not open yet");
+      const read = ++latestRead;
+      // Any read after a failure is a retry, and shows its progress.
+      setShelf(markRetrying);
+      try {
+        const shelf = await readShelf(openedLibrary);
+        if (read === latestRead) setShelf({ status: "loaded", ...shelf });
+      } catch (error) {
+        // Books already shown stay; a shelf never read says it failed.
+        if (read === latestRead) {
+          setShelf((current) =>
+            current.status === "loaded" ? current : { status: "failed", retrying: false },
+          );
+        }
+        throw error;
+      }
+    };
   }, [openedLibrary]);
 
   const retryShelf = useCallback(() => {
-    setShelf((current) =>
-      current.status === "failed" ? { status: "failed", retrying: true } : current,
-    );
     void refresh().catch((error: unknown) => reportError(error));
   }, [refresh]);
 
@@ -166,7 +181,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const now = new Set(queue.flatMap((item) => (item.status === "added" ? [item.id] : [])));
       const grew = [...now].some((id) => !added.has(id));
       added = now;
-      if (grew) void refresh().catch(() => {});
+      if (grew) void refresh().catch((error: unknown) => reportError(error));
     });
   }, [openedLibrary, refresh]);
 
@@ -227,7 +242,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       case "loaded":
         return shelf;
       case "failed":
-        return { status: "failed", failure: { retrying: shelf.retrying, retry: retryShelf } };
+        return { status: "failed", failure: failureOf({ failed: shelf, retry: retryShelf }) };
       default: {
         const _exhaustive: never = shelf;
         return _exhaustive;
@@ -240,14 +255,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       case "opening":
         return null;
       case "failed":
-        return {
-          status: "failed",
-          failure: { retrying: opening.retrying, retry: retryOpening },
-        };
+        return { status: "failed", failure: failureOf({ failed: opening, retry: retryOpening }) };
       case "open":
         return {
           status: "open",
-          library: {
+          state: {
             library: opening.library,
             readingSettings: opening.readingSettings,
             needsWelcome: opening.needsWelcome,
@@ -294,5 +306,5 @@ export function useLibraryLoad(): LibraryLoad {
 export function useLibrary(): LibraryState {
   const load = useLibraryLoad();
   if (load.status !== "open") throw new Error("The library failed to open");
-  return load.library;
+  return load.state;
 }

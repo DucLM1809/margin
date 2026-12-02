@@ -20,15 +20,15 @@ export function LibraryLoadError({
   openSettings?: boolean;
 }) {
   const Heading = level === 1 ? "h1" : "h2";
-  const progressId = useId();
+  const id = useId();
   return (
     <section
-      aria-labelledby={`${progressId}-heading`}
+      aria-labelledby={`${id}-heading`}
       className="flex flex-col items-center gap-4 py-[clamp(32px,8vh,96px)] text-center"
     >
       <div className="flex flex-col items-center">
         <Heading
-          id={`${progressId}-heading`}
+          id={`${id}-heading`}
           className="m-0 font-display text-[clamp(30px,5vw,40px)] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance"
         >
           {t("libraryError.title")}
@@ -62,10 +62,10 @@ export function LibraryLoadError({
       <div role="status" className="flex w-[min(100%,280px)] flex-col items-center gap-2">
         {failure.retrying ? (
           <>
-            <span id={progressId} className="text-sm text-ink-2">
+            <span id={`${id}-progress`} className="text-sm text-ink-2">
               {t("libraryError.retrying")}
             </span>
-            <IndeterminateBar labelledBy={progressId} />
+            <IndeterminateBar labelledBy={`${id}-progress`} />
           </>
         ) : null}
       </div>

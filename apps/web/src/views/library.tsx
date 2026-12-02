@@ -29,7 +29,7 @@ export function LibraryView() {
   // Read the shelf: the first time, and again after reading has changed Book
   // status and progress. A failure shows in `shelf`.
   useEffect(() => {
-    void refresh().catch(() => {});
+    void refresh().catch((error: unknown) => reportError(error));
   }, [refresh]);
 
   return (
@@ -136,7 +136,7 @@ function LibrarySkeleton() {
   );
 }
 
-const SKELETON_RECENT = [0, 1, 2, 3, 4, 5];
+const SKELETON_RECENT = Array.from({ length: RECENT_LIMIT }, (_, slot) => slot);
 const SKELETON_CHIPS = [0, 1, 2, 3, 4];
 const SKELETON_GRID = [0, 1, 2, 3, 4, 5, 6, 7];
 
