@@ -3,6 +3,7 @@ import {
   type Book,
   type ImportOutcome,
   type Library,
+  type QueuedImport,
   type ReadingSettings,
 } from "@margin/core";
 import {
@@ -25,8 +26,15 @@ interface Shelf {
 
 interface LibraryState extends Shelf {
   library: Library;
-  /** Import files, then refresh the shelf with whatever was added. */
+  /**
+   * Queue files for import. The import queue outlives every view, and each
+   * Book joins the shelf as soon as its file is added.
+   */
   importFiles: (files: readonly File[]) => Promise<ImportOutcome[]>;
+  /** The import queue: every file of the current list of imports, in order. */
+  imports: readonly QueuedImport[];
+  /** Take a failed file off the import queue. */
+  dismissImport: (importId: string) => void;
   /** Read the shelf again, after reading has changed Book status or progress. */
   refresh: () => Promise<void>;
   /** The user's one set of Reading settings, for every Book. */
@@ -72,6 +80,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openedLibrary = opened?.library;
+  const [imports, setImports] = useState<readonly QueuedImport[]>([]);
 
   const refresh = useCallback(async () => {
     if (!openedLibrary) throw new Error("The library is not open yet");
@@ -79,14 +88,33 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setOpened((current) => (current ? { ...current, ...shelf } : current));
   }, [openedLibrary]);
 
+  // Follow the import queue, and read the shelf again each time a Book is added.
+  useEffect(() => {
+    if (!openedLibrary) return;
+    let added = new Set<string>();
+    return openedLibrary.onImportsChange((queue) => {
+      setImports(queue);
+      const now = new Set(queue.flatMap((item) => (item.status === "added" ? [item.id] : [])));
+      const grew = [...now].some((id) => !added.has(id));
+      added = now;
+      if (grew) void refresh().catch(() => {});
+    });
+  }, [openedLibrary, refresh]);
+
   const importFiles = useCallback(
-    async (files: readonly File[]) => {
+    (files: readonly File[]) => {
       if (!openedLibrary) throw new Error("The library is not open yet");
-      const outcomes = await openedLibrary.import(files);
-      await refresh();
-      return outcomes;
+      return openedLibrary.import(files);
     },
-    [openedLibrary, refresh],
+    [openedLibrary],
+  );
+
+  const dismissImport = useCallback(
+    (importId: string) => {
+      if (!openedLibrary) throw new Error("The library is not open yet");
+      openedLibrary.dismissImport(importId);
+    },
+    [openedLibrary],
   );
 
   const changeReadingSettings = useCallback(
@@ -100,8 +128,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const state = useMemo(
-    () => (opened ? { ...opened, importFiles, refresh, changeReadingSettings } : null),
-    [opened, importFiles, refresh, changeReadingSettings],
+    () =>
+      opened
+        ? { ...opened, imports, importFiles, dismissImport, refresh, changeReadingSettings }
+        : null,
+    [opened, imports, importFiles, dismissImport, refresh, changeReadingSettings],
   );
 
   // The library error state arrives with its own ticket; until then fail loudly.

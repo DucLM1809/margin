@@ -16,6 +16,8 @@ async function importBook(page: Page, file: string) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose files" }).click();
   await (await chooser).setFiles(file);
+  // Choosing files opens the import queue; go back once the Book is added.
+  await page.getByRole("link", { name: "Go to your library" }).click();
   await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(1);
 }
 

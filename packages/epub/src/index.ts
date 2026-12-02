@@ -11,6 +11,7 @@ export {
   type BookFacts,
   type Chapter,
   type EpubRejectionCode,
+  type InspectOptions,
 } from "./inspect";
 export { compareCfi, pageContaining } from "./positions";
 export {

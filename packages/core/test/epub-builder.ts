@@ -16,6 +16,10 @@ export interface SyntheticBook {
   language?: string;
   chapters: SyntheticChapter[];
   filename?: string;
+  /** Lines added to the OPF's metadata. */
+  metadata?: string;
+  /** More files in the zip, by path. */
+  extraFiles?: Record<string, string>;
 }
 
 /**
@@ -28,6 +32,8 @@ export function buildEpub({
   language = "en",
   chapters,
   filename = "synthetic.epub",
+  metadata = "",
+  extraFiles = {},
 }: SyntheticBook): File {
   const manifest = chapters
     .map((_, i) => `<item id="c${i}" href="c${i}.xhtml" media-type="application/xhtml+xml"/>`)
@@ -50,7 +56,7 @@ export function buildEpub({
       `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
     ),
     "OEBPS/content.opf": strToU8(
-      `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:${crypto.randomUUID()}</dc:identifier>${title ? `<dc:title>${title}</dc:title>` : ""}${author ? `<dc:creator>${author}</dc:creator>` : ""}<dc:language>${language}</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`,
+      `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:${crypto.randomUUID()}</dc:identifier>${title ? `<dc:title>${title}</dc:title>` : ""}${author ? `<dc:creator>${author}</dc:creator>` : ""}<dc:language>${language}</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>${metadata}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${spine}</spine></package>`,
     ),
     "OEBPS/nav.xhtml": strToU8(
       xhtml(`<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol>${nav}</ol></nav>`),
@@ -59,6 +65,7 @@ export function buildEpub({
   chapters.forEach((chapter, i) => {
     files[`OEBPS/c${i}.xhtml`] = strToU8(xhtml(chapter.body));
   });
+  for (const [path, content] of Object.entries(extraFiles)) files[path] = strToU8(content);
 
   // mimetype must come first and be stored uncompressed.
   const zipped = zipSync(files, { level: 0 });

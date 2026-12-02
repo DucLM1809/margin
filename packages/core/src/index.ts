@@ -6,6 +6,7 @@ export {
   type ImportOutcome,
   type Library,
   type OpenLibraryOptions,
+  type QueuedImport,
 } from "./library";
 export type { OpenFailure, OpenOutcome, ReadingBook, ScreenChange, ScreenPlace } from "./reading";
 export {

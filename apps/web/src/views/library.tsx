@@ -1,12 +1,13 @@
 import type { Book } from "@margin/core";
-import { buttonVariants, cn, ProgressBar } from "@margin/ui";
-import { useEffect } from "react";
+import { Button, buttonVariants, cn, ProgressBar } from "@margin/ui";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
-import { ChooseFiles } from "./choose-files";
 import { Cover } from "./cover";
+import { DropZone } from "./drop-zone";
+import { Sheet } from "./sheet";
 import { Shelf } from "./shelf";
 import { Underline } from "./underline";
 
@@ -28,7 +29,7 @@ export function LibraryView() {
         <EmptyLibrary />
       ) : (
         <>
-          <LibraryHeader />
+          <LibraryHeader action={<AddBooks />} />
           {last ? <ContinueReading book={last} /> : null}
           {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
           <Shelf books={books} />
@@ -110,30 +111,81 @@ function RecentBooks({ books }: { books: Book[] }) {
   );
 }
 
-function LibraryHeader({ subtitle }: { subtitle?: string }) {
+function LibraryHeader({ subtitle, action }: { subtitle?: string; action?: ReactNode }) {
   return (
-    <header className="flex flex-col">
-      <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
-        {t("library.title")}
-      </h1>
-      {subtitle ? (
-        <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</p>
-      ) : null}
-      <Underline width={130} />
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col">
+        <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
+          {t("library.title")}
+        </h1>
+        {subtitle ? (
+          <p className="mt-2.5 mb-0 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</p>
+        ) : null}
+        <Underline width={130} />
+      </div>
+      {action}
     </header>
   );
 }
 
-/** DesktopLibraryEmpty: the empty shelf that will become the drop zone. */
+/** "Add books": a sheet offering the import options once the library has Books. */
+function AddBooks() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        variant="outline"
+        className="h-11"
+        aria-expanded={open}
+        aria-controls={open ? "add-books" : undefined}
+        onClick={() => setOpen(true)}
+      >
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        {t("library.addBooks")}
+      </Button>
+      {open ? (
+        <Sheet
+          id="add-books"
+          title={t("library.addBooks")}
+          closeLabel={t("library.closeAddBooks")}
+          initialFocus="button:not([aria-label])"
+          onClose={() => setOpen(false)}
+        >
+          <DropZone labelledBy="add-books-drop-heading" className="px-5 py-7">
+            <div className="flex flex-col items-center gap-2">
+              <h3
+                id="add-books-drop-heading"
+                className="m-0 font-display text-xl font-extrabold tracking-[-0.015em]"
+              >
+                {t("import.dropTitle")}
+              </h3>
+              <p className="m-0 text-sm leading-normal text-ink-2">{t("import.dropBody")}</p>
+            </div>
+          </DropZone>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+/** DesktopLibraryEmpty: the empty shelf as a drop zone, with the import options. */
 function EmptyLibrary() {
   return (
     <>
       <LibraryHeader subtitle={t("library.empty.subtitle")} />
 
-      <section
-        aria-labelledby="drop-heading"
-        className="flex flex-col items-center gap-7 rounded-2xl border-2 border-dashed border-line-drop bg-card px-[clamp(20px,4vw,56px)] pt-11 pb-10 text-center"
-      >
+      <DropZone labelledBy="drop-heading" className="gap-7 pt-11 pb-10">
         <EmptyShelf />
         <div className="flex flex-col items-center gap-2">
           <h2
@@ -146,8 +198,7 @@ function EmptyLibrary() {
             {t("library.empty.dropBody")}
           </p>
         </div>
-        <ChooseFiles />
-      </section>
+      </DropZone>
       <p className="m-0 font-hand text-[21px] leading-[1.3] text-orange-ink">
         {t("library.empty.footnote")}
       </p>
