@@ -1,6 +1,8 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { LibraryProvider, useLibrary } from "./library-context";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
+import { LibraryProvider, useLibraryLoad, type LoadFailure } from "./library-context";
+import { AppShell } from "./views/app-shell";
 import { ImportView } from "./views/import";
+import { LibraryLoadError } from "./views/library-load-error";
 import { LibraryView } from "./views/library";
 import { ReaderView } from "./views/reader";
 import { SettingsView } from "./views/settings";
@@ -8,24 +10,54 @@ import { WelcomeView } from "./views/welcome";
 
 export function App() {
   return (
-    <LibraryProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <LibraryProvider>
         <Routes>
           <Route index element={<Start />} />
-          <Route path="/welcome" element={<WelcomeView />} />
-          <Route path="/library" element={<LibraryView />} />
-          <Route path="/import" element={<ImportView />} />
-          <Route path="/read/:id" element={<ReaderView />} />
+          {/* Settings stays reachable from the library error, so it shows the error itself. */}
           <Route path="/settings" element={<SettingsView />} />
+          <Route element={<NeedsLibrary />}>
+            <Route path="/welcome" element={<WelcomeView />} />
+            <Route path="/library" element={<LibraryView />} />
+            <Route path="/import" element={<ImportView />} />
+            <Route path="/read/:id" element={<ReaderView />} />
+          </Route>
           <Route path="*" element={<Navigate to="/library" replace />} />
         </Routes>
-      </BrowserRouter>
-    </LibraryProvider>
+      </LibraryProvider>
+    </BrowserRouter>
   );
 }
 
-/** Where a launch lands once the splash leaves: the welcome on the first on this Device, else the library. */
+/**
+ * Where a launch lands once the splash leaves: the welcome on the first on this
+ * Device, else the library. A failed open says so here, so a successful retry
+ * still goes to the welcome when it is owed.
+ */
 function Start() {
-  const { needsWelcome } = useLibrary();
-  return <Navigate to={needsWelcome ? "/welcome" : "/library"} replace />;
+  const load = useLibraryLoad();
+  switch (load.status) {
+    case "failed":
+      return <LibraryFailed failure={load.failure} />;
+    case "open":
+      return <Navigate to={load.state.needsWelcome ? "/welcome" : "/library"} replace />;
+    default: {
+      const _exhaustive: never = load;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The screens that need the open library; when it failed to open, they say so instead. */
+function NeedsLibrary() {
+  const load = useLibraryLoad();
+  return load.status === "open" ? <Outlet /> : <LibraryFailed failure={load.failure} />;
+}
+
+function LibraryFailed({ failure }: { failure: LoadFailure }) {
+  return (
+    <AppShell>
+      <LibraryLoadError failure={failure} level={1} />
+    </AppShell>
+  );
 }
