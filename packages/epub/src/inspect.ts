@@ -35,8 +35,16 @@ export interface BookFacts {
   cover: Blob | null;
 }
 
-/** Why a file can't become a Book. */
-export type EpubRejectionCode = "not-epub" | "damaged";
+/**
+ * Why a file can't become a Book: it isn't an EPUB, it can't be read, it is
+ * locked with DRM, or it is a fixed-layout EPUB (Margin reads reflowable ones).
+ */
+export type EpubRejectionCode = "not-epub" | "damaged" | "drm" | "fixed-layout";
+
+export interface InspectOptions {
+  /** Called as the chapters are read, with the share read so far, from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+}
 
 export class EpubRejection extends Error {
   constructor(
@@ -49,7 +57,10 @@ export class EpubRejection extends Error {
 }
 
 /** Read an EPUB file: its metadata, contents, Pages, cover and content hash. */
-export async function inspectEpub(file: Blob): Promise<BookFacts> {
+export async function inspectEpub(
+  file: Blob,
+  { onProgress = () => {} }: InspectOptions = {},
+): Promise<BookFacts> {
   const bytes = await file.arrayBuffer();
   if (!hasZipMagic(bytes)) throw new EpubRejection("not-epub");
 
@@ -57,9 +68,13 @@ export async function inspectEpub(file: Blob): Promise<BookFacts> {
   let book: EPUB | undefined;
   try {
     const loader = await zipLoader(zip);
+    // Every EPUB names its package document here; other zip files don't.
+    if (!loader.getSize(CONTAINER)) throw new EpubRejection("not-epub");
+    if (isLocked(await loader.loadText(ENCRYPTION))) throw new EpubRejection("drm");
     book = await new EPUB(loader).init();
+    if (book.rendition.layout === "pre-paginated") throw new EpubRejection("fixed-layout");
     const language = firstLanguage(book.metadata.language);
-    const { chapters, positions, pageCount } = await readText(book);
+    const { chapters, positions, pageCount } = await readText({ book, onProgress });
     return {
       title: formatLanguageMap(book.metadata.title, language),
       author: formatContributors(book.metadata.author, language),
@@ -85,7 +100,39 @@ interface ChapterTarget {
   anchor: (doc: Document) => Element | number | null;
 }
 
-async function readText(book: EPUB) {
+const CONTAINER = "META-INF/container.xml";
+const ENCRYPTION = "META-INF/encryption.xml";
+const XML_ENCRYPTION_NS = "http://www.w3.org/2001/04/xmlenc#";
+
+/**
+ * Font obfuscation (EPUB OCF, and Adobe's older scheme) only scrambles embedded
+ * fonts against copying; anyone can undo it, so it isn't DRM.
+ */
+const FONT_OBFUSCATION = new Set([
+  "http://www.idpf.org/2008/embedding",
+  "http://ns.adobe.com/pdf/enc#RC",
+]);
+
+/** Whether META-INF/encryption.xml locks any of the Book's content away behind a key. */
+function isLocked(encryption: string | null | undefined): boolean {
+  if (!encryption) return false;
+  const doc = new DOMParser().parseFromString(encryption, "application/xml");
+  // An unreadable encryption file can't vouch that nothing is locked.
+  if (doc.getElementsByTagName("parsererror").length > 0) return true;
+  const methods = doc.getElementsByTagNameNS(XML_ENCRYPTION_NS, "EncryptedData");
+  return Array.from(methods).some((data) => {
+    const method = data.getElementsByTagNameNS(XML_ENCRYPTION_NS, "EncryptionMethod")[0];
+    return !FONT_OBFUSCATION.has(method?.getAttribute("Algorithm") ?? "");
+  });
+}
+
+async function readText({
+  book,
+  onProgress,
+}: {
+  book: EPUB;
+  onProgress: (fraction: number) => void;
+}) {
   const targets = new Map<number, ChapterTarget[]>();
   const ordered: ChapterTarget[] = [];
   for (const { item, depth } of flattenToc(book.toc ?? [])) {
@@ -119,6 +166,7 @@ async function readText(book: EPUB) {
           joinIndir(section.cfi),
       );
     }
+    onProgress((index + 1) / book.sections.length);
   }
 
   const positions = counter.positions;

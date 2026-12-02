@@ -1,4 +1,4 @@
-import { EpubRejection, inspectEpub, type BookFacts } from "@margin/epub";
+import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
@@ -13,21 +13,46 @@ import {
   type ReadingPositionRecord,
 } from "./storage";
 
-/** Why a file did not become a Book. More reasons arrive with the import queue. */
-export type ImportFailure = "not-epub" | "damaged" | "duplicate";
+/**
+ * Why a file did not become a Book: the EPUB's own problem, a file whose
+ * content hash is already in the library, or something unforeseen, such as
+ * the Device running out of space.
+ */
+export type ImportFailure = EpubRejectionCode | "duplicate" | "unexpected";
 
 /** How one file's Import ended. */
 export type ImportOutcome =
   | { file: string; status: "added"; book: Book }
   | { file: string; status: "failed"; reason: ImportFailure };
 
+/** One file in the import queue, and how far its Import has got. */
+export type QueuedImport = { id: string } & (
+  | { file: string; status: "waiting" }
+  /** `fraction` is the share of its chapters read so far, in whole percents. */
+  | { file: string; status: "reading"; fraction: number }
+  | ImportOutcome
+);
+
 export interface Library {
   /** Every Book in the library, excluding removed ones, oldest first. */
   books(): Promise<Book[]>;
   /** The Books opened on this Device, the last opened first. */
   recent(): Promise<Book[]>;
-  /** Import EPUB files one at a time, in order; one failure doesn't stop the rest. */
+  /**
+   * Add EPUB files to the import queue and wait for them. The queue imports one
+   * file at a time, in the order queued, and one failure doesn't stop the rest.
+   * Files queued while the queue is idle start a new list of imports.
+   */
   import(files: readonly File[]): Promise<ImportOutcome[]>;
+  /** The import queue: every file of the current list of imports, in order. */
+  imports(): readonly QueuedImport[];
+  /**
+   * Call `listener` with the import queue now and whenever it changes, until
+   * the returned function is called.
+   */
+  onImportsChange(listener: (queue: readonly QueuedImport[]) => void): () => void;
+  /** Take a failed file off the import queue; other files stay. */
+  dismissImport(importId: string): void;
   /** A Book's table of contents with each chapter's start Page. */
   chapters(bookId: string): Promise<Chapter[]>;
   /** Everything the reader needs to show a Book, or why it can't be opened. Records it as last opened. */
@@ -105,10 +130,52 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     }));
   }
 
-  async function importFile(file: File): Promise<ImportOutcome> {
+  // The import queue: a new array on every change, so subscribers can keep snapshots.
+  let queue: readonly QueuedImport[] = [];
+  const queueListeners = new Set<(queue: readonly QueuedImport[]) => void>();
+  // Files import one after another, across calls to import().
+  let importing: Promise<unknown> = Promise.resolve();
+
+  function setQueue(next: readonly QueuedImport[]): void {
+    queue = next;
+    for (const listener of queueListeners) listener(queue);
+  }
+
+  function updateQueued(item: QueuedImport): void {
+    setQueue(queue.map((queued) => (queued.id === item.id ? item : queued)));
+  }
+
+  function isUnderWay(item: QueuedImport): boolean {
+    return item.status === "waiting" || item.status === "reading";
+  }
+
+  async function runImport({ id, file }: { id: string; file: File }): Promise<ImportOutcome> {
+    let reported = 0;
+    updateQueued({ id, file: file.name, status: "reading", fraction: reported });
+    const outcome = await importFile({
+      file,
+      onProgress: (fraction) => {
+        // Whole percents only, so a long Book doesn't flood subscribers.
+        const rounded = Math.floor(fraction * 100) / 100;
+        if (rounded <= reported) return;
+        reported = rounded;
+        updateQueued({ id, file: file.name, status: "reading", fraction: rounded });
+      },
+    }).catch((): ImportOutcome => ({ file: file.name, status: "failed", reason: "unexpected" }));
+    updateQueued({ id, ...outcome });
+    return outcome;
+  }
+
+  async function importFile({
+    file,
+    onProgress,
+  }: {
+    file: File;
+    onProgress: (fraction: number) => void;
+  }): Promise<ImportOutcome> {
     let facts: BookFacts;
     try {
-      facts = await inspectEpub(file);
+      facts = await inspectEpub(file, { onProgress });
     } catch (error) {
       if (error instanceof EpubRejection) {
         return { file: file.name, status: "failed", reason: error.code };
@@ -176,10 +243,32 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       );
       return opened.sort((a, b) => b.openedAt - a.openedAt).map(({ book }) => book);
     },
-    async import(files) {
-      const outcomes: ImportOutcome[] = [];
-      for (const file of files) outcomes.push(await importFile(file));
-      return outcomes;
+    import(files) {
+      const queued = files.map((file) => ({ id: crypto.randomUUID(), file }));
+      const kept = queue.some(isUnderWay) ? queue : [];
+      setQueue([
+        ...kept,
+        ...queued.map(({ id, file }): QueuedImport => ({ id, file: file.name, status: "waiting" })),
+      ]);
+      const done = importing.then(async () => {
+        const outcomes: ImportOutcome[] = [];
+        for (const item of queued) outcomes.push(await runImport(item));
+        return outcomes;
+      });
+      importing = done.catch(() => {});
+      return done;
+    },
+    imports() {
+      return queue;
+    },
+    onImportsChange(listener) {
+      queueListeners.add(listener);
+      listener(queue);
+      return () => queueListeners.delete(listener);
+    },
+    dismissImport(importId) {
+      if (!queue.some((item) => item.id === importId && item.status === "failed")) return;
+      setQueue(queue.filter((item) => item.id !== importId));
     },
     async chapters(bookId) {
       return (await db.bookTexts.get(bookId))?.chapters ?? [];

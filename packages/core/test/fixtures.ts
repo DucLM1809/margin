@@ -9,6 +9,13 @@ import theAwakening from "../../../fixtures/epub/kate-chopin_the-awakening.epub?
 import frankenstein from "../../../fixtures/epub/mary-shelley_frankenstein.epub?url";
 import earnest from "../../../fixtures/epub/oscar-wilde_the-importance-of-being-earnest.epub?url";
 import jekyllAndHyde from "../../../fixtures/epub/robert-louis-stevenson_the-strange-case-of-dr-jekyll-and-mr-hyde.epub?url";
+// Synthetic files made for Margin's tests (see the README's Synthetic table).
+import damaged from "../../../fixtures/epub/synthetic/damaged.epub?url";
+import drm from "../../../fixtures/epub/synthetic/drm.epub?url";
+import fixedLayout from "../../../fixtures/epub/synthetic/fixed-layout.epub?url";
+import noCoverRenamedCopy from "../../../fixtures/epub/synthetic/no-cover-renamed-copy.epub?url";
+import noCover from "../../../fixtures/epub/synthetic/no-cover.epub?url";
+import notAnEpub from "../../../fixtures/epub/synthetic/not-an-epub.txt?url";
 
 const urls = {
   "arthur-conan-doyle_a-study-in-scarlet.epub": studyInScarlet,
@@ -21,13 +28,21 @@ const urls = {
   "mary-shelley_frankenstein.epub": frankenstein,
   "oscar-wilde_the-importance-of-being-earnest.epub": earnest,
   "robert-louis-stevenson_the-strange-case-of-dr-jekyll-and-mr-hyde.epub": jekyllAndHyde,
+  "synthetic/damaged.epub": damaged,
+  "synthetic/drm.epub": drm,
+  "synthetic/fixed-layout.epub": fixedLayout,
+  "synthetic/no-cover-renamed-copy.epub": noCoverRenamedCopy,
+  "synthetic/no-cover.epub": noCover,
+  "synthetic/not-an-epub.txt": notAnEpub,
 } as const;
 
 export type FixtureName = keyof typeof urls;
 
-/** Load a fixture EPUB as the File a picker would hand the app. */
+/** Load a fixture as the File a picker would hand the app, named as on disk. */
 export async function fixture(name: FixtureName): Promise<File> {
   const response = await fetch(urls[name]);
   if (!response.ok) throw new Error(`Fixture ${name}: ${response.status}`);
-  return new File([await response.blob()], name, { type: "application/epub+zip" });
+  const filename = name.split("/").at(-1) ?? name;
+  const type = filename.endsWith(".epub") ? "application/epub+zip" : "text/plain";
+  return new File([await response.blob()], filename, { type });
 }
