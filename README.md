@@ -51,7 +51,7 @@ Playwright needs its browser once: `pnpm --filter @margin/web exec playwright in
 
 - `main` is protected. Work on a branch (`feat/<issue>-<slug>`, `fix/…`, `chore/…`) and open a pull request; the code owner reviews and merges.
 - CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs lint, format check, typecheck, unit and e2e tests. The `check` job gates merging, so red CI cannot be merged.
-- Every pull request from this repo gets a Vercel preview deployment, commented on the PR ([`deploy.yml`](./.github/workflows/deploy.yml)). Pushes to `main` deploy to production.
+- Every pull request from this repo gets a Vercel preview deployment, commented on the PR ([`deploy.yml`](./.github/workflows/deploy.yml)). Pushes to `main` deploy to production at <https://margin-puce.vercel.app>.
 - Issues live in GitHub Issues and use the triage labels in [`docs/agents/triage-labels.md`](./docs/agents/triage-labels.md).
 - TypeScript follows [`.claude/rules/type-system-discipline.md`](./.claude/rules/type-system-discipline.md) and [`.claude/rules/typescript-best-practices.md`](./.claude/rules/typescript-best-practices.md). `pnpm lint` enforces the lintable rules; fix violations rather than disabling them, and give any `eslint-disable` a `-- reason`.
 
