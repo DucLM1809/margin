@@ -11,9 +11,15 @@ name: Claude review
 #   never decides) and posts REPORT.md as one comment.
 #
 # When it runs:
-# - Automatically, once per PR: when a non-draft PR is opened, or a draft is
-#   marked ready for review. Not on later pushes (each run costs quota).
-# - On demand: comment `@claude review` on the PR to re-review after changes.
+# - Automatically on every non-draft PR head change: when the PR is opened, a
+#   draft is marked ready for review, or new commits are pushed (including
+#   `gh pr update-branch`). Each run costs quota; a newer push cancels the
+#   older run's review and audit, so only the latest head is judged.
+# - On demand: comment `@claude review` on the PR to retry on the same head.
+#
+# Only the newest verdict counts: before acting, the verdict job dismisses
+# this workflow's earlier change requests, so a re-review that passes is not
+# still blocked by a request from an older run.
 #
 # The "verdict" job then acts (the model itself never approves or merges):
 # - approve + enable auto-merge (squash), which merges once required checks
@@ -49,7 +55,7 @@ name: Claude review
 
 on:
   pull_request:
-    types: [opened, ready_for_review]
+    types: [opened, ready_for_review, synchronize]
   issue_comment:
     types: [created]
 
@@ -423,10 +429,31 @@ jobs:
           verdict=$(jq -r '.verdict' <<<"$RESULT")
           summary=$(jq -r '.summary' <<<"$RESULT")
 
+          # A change request from an earlier run keeps blocking the PR until
+          # it is dismissed, even after a later run passes. Dismiss every
+          # change request this workflow left, except the one just posted.
+          # Never fatal: a failed dismissal must not stop the new verdict.
+          dismiss_old_change_requests() {
+            local keep="${1:-}" ids id
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "CHANGES_REQUESTED") | .id') || {
+              echo "::warning::Could not list earlier reviews; old change requests may still block the PR."
+              return 0
+            }
+            for id in $ids; do
+              [ "$id" = "$keep" ] && continue
+              gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews/$id/dismissals" \
+                -f message="Superseded by the Claude review of $SHA." -f event=DISMISS > /dev/null ||
+                echo "::warning::Could not dismiss earlier change request $id."
+            done
+          }
+
           request_changes() {
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
+            local id
+            id=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
               -f commit_id="$SHA" -f event=REQUEST_CHANGES \
-              -f body="Claude review: changes requested. $1" > /dev/null
+              -f body="Claude review: changes requested. $1" --jq .id)
+            dismiss_old_change_requests "$id"
             disable_auto_merge
           }
           # Only fails when auto-merge wasn't on, which is fine.
@@ -446,11 +473,14 @@ jobs:
 
           case "$verdict" in
             approve)
+              # Every approve path below ends without a change request, so
+              # none from an older run may stay behind.
+              dismiss_old_change_requests
               case "$AUDIT_STATUS" in
                 safe) ;;
                 *)
                   # incomplete, skipped, or empty (the audit job failed).
-                  gh pr comment "$PR" --body "Claude review: no blocking issues found in code review, but not auto-approved: the security audit did not pass cleanly (${AUDIT_STATUS:-failed}). ${AUDIT_REASON:-See the security-audit job log.} A maintainer must review, or comment \`@claude review\` to retry. $summary"
+                  gh pr comment "$PR" --body "Claude review: no blocking issues found in code review, but not auto-approved: the security audit did not pass cleanly (${AUDIT_STATUS:-failed}). ${AUDIT_REASON:-See the security-audit job log.} A maintainer must review, or push or comment \`@claude review\` to retry. $summary"
                   disable_auto_merge
                   exit 0
                   ;;
