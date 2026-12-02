@@ -53,7 +53,13 @@ export interface Library {
   onImportsChange(listener: (queue: readonly QueuedImport[]) => void): () => void;
   /** Take a failed file off the import queue; other files stay. */
   dismissImport(importId: string): void;
-  /** A Book's table of contents with each chapter's start Page. */
+  /**
+   * Take a Book off this Device: its file and cover are deleted and it leaves
+   * the library, but its Reading position and Bookmarks are kept. Importing a
+   * file with the same content brings it back with them.
+   */
+  remove(bookId: string): Promise<void>;
+  /** A Book's table of contents with each chapter's start Page; none once it is removed. */
   chapters(bookId: string): Promise<Chapter[]>;
   /** Everything the reader needs to show a Book, or why it can't be opened. Records it as last opened. */
   open(bookId: string): Promise<OpenOutcome>;
@@ -191,14 +197,67 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       }
       throw error;
     }
-    if (await db.books.where("contentHash").equals(facts.contentHash).count()) {
-      return { file: file.name, status: "failed", reason: "duplicate" };
-    }
-    const book = await addBook(file, facts);
-    return { file: file.name, status: "added", book };
+    // A write, so a Remove can't delete the files of a Book being brought back.
+    return write(async () => {
+      const existing = await db.books.where("contentHash").equals(facts.contentHash).first();
+      if (existing?.removedAt === null) {
+        return { file: file.name, status: "failed", reason: "duplicate" };
+      }
+      const book = existing
+        ? await restoreBook({ record: existing, file, facts })
+        : await addBook({ file, facts });
+      return { file: file.name, status: "added", book };
+    });
   }
 
-  async function addBook(file: File, facts: BookFacts): Promise<Book> {
+  /**
+   * Store a Book's file and cover, then run `commit`; if anything fails,
+   * delete the files again.
+   */
+  async function storeFiles<T>({
+    file,
+    facts,
+    commit,
+  }: {
+    file: File;
+    facts: BookFacts;
+    commit: () => Promise<T>;
+  }): Promise<T> {
+    const bookKey = bookFileKey(facts.contentHash);
+    const coverKey = coverFileKey(facts.contentHash);
+    try {
+      await fileStore.write(bookKey, file);
+      if (facts.cover) await fileStore.write(coverKey, facts.cover);
+      return await commit();
+    } catch (error) {
+      await Promise.all([fileStore.delete(bookKey), fileStore.delete(coverKey)]);
+      throw error;
+    }
+  }
+
+  /** Bring back a removed Book, with everything kept for it, from a file with its content. */
+  function restoreBook({
+    record,
+    file,
+    facts,
+  }: {
+    record: BookRecord;
+    file: File;
+    facts: BookFacts;
+  }): Promise<Book> {
+    return storeFiles({
+      file,
+      facts,
+      commit: () =>
+        db.transaction("rw", db.books, db.readingPositions, async () => {
+          const restored: BookRecord = { ...record, removedAt: null, updatedAt: Date.now() };
+          await db.books.put(restored);
+          return toBook({ record: restored, position: await db.readingPositions.get(record.id) });
+        }),
+    });
+  }
+
+  async function addBook({ file, facts }: { file: File; facts: BookFacts }): Promise<Book> {
     const now = Date.now();
     const record: BookRecord = {
       id: crypto.randomUUID(),
@@ -219,24 +278,19 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       removedAt: null,
     };
 
-    // Files first, then the records in one transaction; undo the files if that fails.
-    const bookKey = bookFileKey(facts.contentHash);
-    const coverKey = coverFileKey(facts.contentHash);
-    try {
-      await fileStore.write(bookKey, file);
-      if (facts.cover) await fileStore.write(coverKey, facts.cover);
-      await db.transaction("rw", db.books, db.bookTexts, async () => {
-        await db.books.add(record);
-        await db.bookTexts.add({
-          bookId: record.id,
-          chapters: facts.chapters,
-          positions: facts.positions,
-        });
-      });
-    } catch (error) {
-      await Promise.all([fileStore.delete(bookKey), fileStore.delete(coverKey)]);
-      throw error;
-    }
+    await storeFiles({
+      file,
+      facts,
+      commit: () =>
+        db.transaction("rw", db.books, db.bookTexts, async () => {
+          await db.books.add(record);
+          await db.bookTexts.add({
+            bookId: record.id,
+            chapters: facts.chapters,
+            positions: facts.positions,
+          });
+        }),
+    });
     return toBook({ record, position: undefined });
   }
 
@@ -279,8 +333,27 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (!queue.some((item) => item.id === importId && item.status === "failed")) return;
       setQueue(queue.filter((item) => item.id !== importId));
     },
+    remove(bookId) {
+      return write(async () => {
+        const removed = await db.transaction("rw", db.books, async () => {
+          const record = await db.books.get(bookId);
+          if (!record || record.removedAt !== null) return null;
+          const now = Date.now();
+          await db.books.update(bookId, { removedAt: now, updatedAt: now });
+          return record;
+        });
+        if (!removed) return;
+        await Promise.all([
+          fileStore.delete(bookFileKey(removed.contentHash)),
+          fileStore.delete(coverFileKey(removed.contentHash)),
+        ]);
+      });
+    },
     async chapters(bookId) {
-      return (await db.bookTexts.get(bookId))?.chapters ?? [];
+      await writes;
+      const [record, text] = await Promise.all([db.books.get(bookId), db.bookTexts.get(bookId)]);
+      if (record && record.removedAt !== null) return [];
+      return text?.chapters ?? [];
     },
     async open(bookId) {
       await write(() =>
