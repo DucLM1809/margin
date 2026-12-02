@@ -84,7 +84,8 @@ function OpenBook({ id }: { id: string }) {
 }
 
 const CHROME_BUTTON = "flex size-11 items-center justify-center rounded-lg text-ink hover:bg-hover";
-const TURN_ZONE = "cursor-default bg-transparent";
+// The focus ring sits inside the zone: the reader's edges would clip one outside it.
+const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4";
 
 /** Shortest horizontal drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;

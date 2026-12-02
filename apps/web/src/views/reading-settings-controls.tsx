@@ -196,7 +196,8 @@ function Choices<T extends string | number>({
               type="radio"
               name={group}
               aria-label={option.name}
-              className="absolute inset-0 m-0 cursor-pointer appearance-none rounded-md opacity-0 disabled:cursor-not-allowed"
+              // Scroll margin: scrolled into view in the sheet, the label's focus ring shows whole.
+              className="absolute inset-0 m-0 scroll-m-2 cursor-pointer appearance-none rounded-md opacity-0 disabled:cursor-not-allowed"
               checked={option.value === checked}
               onChange={() => onPick(option.value)}
             />
