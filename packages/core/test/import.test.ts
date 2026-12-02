@@ -235,7 +235,7 @@ describe("Page count (ADR-0002)", () => {
     );
 
     expect(book.pageCount).toBe(2);
-    expect(await library.chapters(book.id)).toEqual([
+    expect(await library.chapters(book.id)).toMatchObject([
       { title: "One", depth: 0, page: 1 },
       { title: "Two", depth: 0, page: 1 },
     ]);

@@ -1,4 +1,5 @@
 export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress } from "./book";
+export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export {
   openLibrary,
   type ImportFailure,

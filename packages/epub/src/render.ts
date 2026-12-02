@@ -25,15 +25,23 @@ export const BOOK_CONTENT_POLICY = [
 ].join("; ");
 
 /**
- * Why the Screen changed: the user turned a Page, or the Book was laid out
- * again (opened, resized, restyled) with no Page turn.
+ * Why the Screen changed: the user turned a Page, jumped to a place (a
+ * chapter or a Bookmark), or the Book was laid out again (opened, resized,
+ * restyled) with neither.
  */
-export type ScreenChange = "page-turn" | "layout";
+export type ScreenChange = "page-turn" | "jump" | "layout";
+
+/** Longest Relocation.text handed over, in characters. */
+const SCREEN_TEXT_LENGTH = 400;
 
 /** A Screen the reader moved to. */
 export interface Relocation {
   /** CFI of the Screen's first visible character. */
   cfi: string;
+  /** CFI just past the Screen's last visible character. */
+  end: string;
+  /** The start of the Screen's text, whitespace collapsed (at most SCREEN_TEXT_LENGTH characters). */
+  text: string;
   cause: ScreenChange;
   /** Whether this is the Book's last Screen. */
   atEnd: boolean;
@@ -69,6 +77,8 @@ export interface BookView {
   next(): Promise<void>;
   /** Turn to the previous Screen. */
   prev(): Promise<void>;
+  /** Show the Screen holding the place a CFI points to (a chapter's start, a Bookmark). */
+  goTo(cfi: string): Promise<void>;
   /**
    * Restyle the text and lay it out again, keeping the Screen on the
    * character the Screen started with before (the Reading position).
@@ -217,14 +227,18 @@ export async function showBook({
     if (!section || !isRelocation(detail)) return;
     const start = detail.range.cloneRange();
     start.collapse(true);
+    const end = detail.range.cloneRange();
+    end.collapse(false);
     onRelocate({
       cfi: joinIndir(section.cfi, fromRange(start)),
-      cause: turning ? "page-turn" : "layout",
+      end: joinIndir(section.cfi, fromRange(end)),
+      text: screenText(detail.range),
+      cause: moving ?? "layout",
       atEnd: paginator.atEnd,
     });
   }
-  // Set while a Page turn is under way: the Screen changes it causes are Page turns.
-  let turning = false;
+  // Set while a Page turn or jump is under way: the Screen changes it causes are that.
+  let moving: Exclude<ScreenChange, "layout"> | null = null;
 
   try {
     book = await new EPUB(await zipLoader(zip)).init();
@@ -247,23 +261,34 @@ export async function showBook({
 
   // foliate-js ignores turns while one is under way; queue one instead, so a
   // quick second tap or key press isn't lost, but holding a key can't pile up turns.
-  let turns = Promise.resolve();
+  let moves = Promise.resolve();
   let waiting = 0;
-  const turn = ({ go, canTurn }: { go: () => Promise<void>; canTurn: () => boolean }) => {
-    if (waiting >= 2) return turns;
+  const move = ({
+    cause,
+    go,
+  }: {
+    cause: Exclude<ScreenChange, "layout">;
+    go: () => Promise<void>;
+  }) => {
     waiting++;
-    turns = turns
+    moves = moves
       .then(async () => {
-        turning = true;
+        moving = cause;
         try {
-          if (style.pageTurn === "fade" && canTurn()) await fadeAround({ paginator, go });
-          else await go();
+          await go();
         } finally {
-          turning = false;
+          moving = null;
         }
       })
       .finally(() => waiting--);
-    return turns;
+    return moves;
+  };
+  const turn = ({ go, canTurn }: { go: () => Promise<void>; canTurn: () => boolean }) => {
+    if (waiting >= 2) return moves;
+    return move({
+      cause: "page-turn",
+      go: () => (style.pageTurn === "fade" && canTurn() ? fadeAround({ paginator, go }) : go()),
+    });
   };
 
   // Each restyle waits for its fonts; only the latest one asked for applies.
@@ -282,9 +307,22 @@ export async function showBook({
   return {
     next: () => turn({ go: () => paginator.next(), canTurn: () => !paginator.atEnd }),
     prev: () => turn({ go: () => paginator.prev(), canTurn: () => !paginator.atStart }),
+    goTo: (cfi) =>
+      move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     setStyle,
     destroy,
   };
+}
+
+/** The start of a Screen's text, whitespace collapsed, for a Bookmark's snippet. */
+function screenText(range: Range): string {
+  // Plenty of raw text to fill SCREEN_TEXT_LENGTH once runs of whitespace are collapsed.
+  return range
+    .toString()
+    .slice(0, SCREEN_TEXT_LENGTH * 4)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, SCREEN_TEXT_LENGTH);
 }
 
 /** Fade the Screen out, turn, and fade the new Screen in: FADE_DURATION in all. */

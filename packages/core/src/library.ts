@@ -1,5 +1,6 @@
 import { EpubRejection, inspectEpub, type BookFacts } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
+import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
 import { parseReadingSettings, type ReadingSettings } from "./settings";
 import {
@@ -36,6 +37,15 @@ export interface Library {
    * and whether a Page turn brought it there.
    */
   recordPosition(position: { bookId: string; cfi: string; cause: ScreenChange }): Promise<void>;
+  /** A Book's Bookmarks, in the order their places come in the Book. */
+  bookmarks(bookId: string): Promise<Bookmark[]>;
+  /**
+   * Bookmark the Screen starting at a CFI, keeping a snippet of its text.
+   * Returns the Bookmark, or null when the Book isn't in the library.
+   */
+  addBookmark(bookmark: { bookId: string; cfi: string; text: string }): Promise<Bookmark | null>;
+  /** Delete a Bookmark. */
+  removeBookmark(bookmarkId: string): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
   /** The user's Reading settings, the same for every Book. */
@@ -68,7 +78,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   // Writes run one after another, and every read waits for the writes asked
   // for before it, so callers needn't wait for a write before reading.
   let writes: Promise<unknown> = Promise.resolve();
-  function write(change: () => Promise<void>): Promise<void> {
+  function write<T>(change: () => Promise<T>): Promise<T> {
     const done = writes.then(change);
     writes = done.catch(() => {});
     return done;
@@ -226,6 +236,34 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         }),
       );
     },
+    async bookmarks(bookId) {
+      await writes;
+      return inBookOrder(await db.bookmarks.where("bookId").equals(bookId).toArray());
+    },
+    addBookmark({ bookId, cfi, text }) {
+      return write(() =>
+        db.transaction("rw", db.books, db.bookTexts, db.bookmarks, async () => {
+          const [record, bookText] = await Promise.all([
+            db.books.get(bookId),
+            db.bookTexts.get(bookId),
+          ]);
+          if (!record || record.removedAt !== null || !bookText) return null;
+          const bookmark: Bookmark = {
+            id: crypto.randomUUID(),
+            bookId,
+            cfi,
+            page: placeOf({ ...bookText, cfi }).page,
+            snippet: snippetOf(text),
+            createdAt: Date.now(),
+          };
+          await db.bookmarks.add(bookmark);
+          return bookmark;
+        }),
+      );
+    },
+    removeBookmark(bookmarkId) {
+      return write(() => db.bookmarks.delete(bookmarkId));
+    },
     markFinished(bookId) {
       return write(() =>
         db.transaction("rw", db.books, async () => {
@@ -303,6 +341,8 @@ function statusAfter({ status, cause }: { status: BookStatus; cause: ScreenChang
   switch (cause) {
     case "page-turn":
       return "READING";
+    // Jumping to a chapter or a Bookmark isn't reading on from the opening Screen.
+    case "jump":
     case "layout":
       return status;
     default: {

@@ -1,4 +1,11 @@
-import type { BookStatus, ReadingBook, ScreenPlace } from "@margin/core";
+import {
+  isOnScreen,
+  type BookStatus,
+  type Bookmark,
+  type ReadingBook,
+  type ScreenPlace,
+  type ScreenRange,
+} from "@margin/core";
 import { showBook, type BookStyle, type BookView } from "@margin/epub";
 import { Button, cn, IndeterminateBar } from "@margin/ui";
 import {
@@ -14,6 +21,7 @@ import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
 import { BookError, type BookErrorReason } from "./book-error";
+import { ContentsSheet } from "./contents-sheet";
 import { Cover } from "./cover";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
@@ -81,6 +89,9 @@ const TURN_ZONE = "cursor-default bg-transparent";
 /** Shortest horizontal drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
 
+/** The sheet open over the Book, if any. */
+type OpenSheet = "contents" | "text-and-theme" | null;
+
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
 /** DesktopReader: the Book in Screens, with its chrome and footer. */
@@ -92,9 +103,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const view = useRef<BookView | null>(null);
   // How the text should look now; the Book is shown with it, then kept in step.
   const style = useRef<BookStyle | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheet, setSheet] = useState<OpenSheet>(null);
   // Null until the first Screen is laid out.
   const [place, setPlace] = useState<ScreenPlace | null>(null);
+  const [screen, setScreen] = useState<(ScreenRange & { text: string }) | null>(null);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [atEnd, setAtEnd] = useState(false);
   const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
@@ -120,9 +133,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       container,
       position: reading.position,
       style: initialStyle,
-      onRelocate: ({ cfi, cause, atEnd: lastScreen }) => {
+      onRelocate: ({ cfi, end, text, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
         setPlace(reading.locate(cfi));
+        setScreen({ start: cfi, end, text });
         setAtEnd(lastScreen);
         setScreens((count) => count + 1);
         // A Page turn means the Book is being read (Book status rules in CONTEXT.md).
@@ -150,6 +164,19 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
   }, [library, reading, onDamaged]);
 
+  useEffect(() => {
+    let cancelled = false;
+    library
+      .bookmarks(reading.book.id)
+      .then((saved) => {
+        if (!cancelled) setBookmarks(saved);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [library, reading]);
+
   const next = useCallback(() => void view.current?.next(), []);
   const prev = useCallback(() => void view.current?.prev(), []);
 
@@ -169,6 +196,35 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   }, [next, prev]);
 
   const swipe = useSwipe({ onForward: next, onBack: prev });
+
+  // The Bookmarks on the Screen showing now: the toggle removes these, or adds one.
+  const onScreen = screen ? bookmarks.filter(({ cfi }) => isOnScreen({ cfi, screen })) : [];
+  const bookmarking = useRef(false);
+  const toggleBookmark = async () => {
+    if (!screen || bookmarking.current) return;
+    bookmarking.current = true;
+    const bookId = reading.book.id;
+    try {
+      if (onScreen.length > 0) {
+        await Promise.all(onScreen.map(({ id }) => library.removeBookmark(id)));
+      } else {
+        await library.addBookmark({ bookId, cfi: screen.start, text: screen.text });
+      }
+      setBookmarks(await library.bookmarks(bookId));
+    } catch {
+      // Unchanged: the toggle keeps showing what is saved.
+    } finally {
+      bookmarking.current = false;
+    }
+  };
+
+  const goTo = (cfi: string) => {
+    setSheet(null);
+    void view.current?.goTo(cfi).catch(() => {});
+  };
+
+  const toggleSheet = (which: Exclude<OpenSheet, null>) =>
+    setSheet((open) => (open === which ? null : which));
 
   const markFinished = () => {
     void library
@@ -206,12 +262,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <p className="m-0 min-w-0 flex-1 truncate text-center font-display text-[15px] font-semibold">
           {reading.book.title}
         </p>
-        {/* Contents opens its sheet in a later ticket. */}
         <button
           type="button"
           aria-label={t("reader.contents")}
-          aria-disabled="true"
+          aria-expanded={sheet === "contents"}
+          aria-controls="contents"
           className={CHROME_BUTTON}
+          onClick={() => toggleSheet("contents")}
         >
           <svg
             aria-hidden="true"
@@ -228,11 +285,32 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         </button>
         <button
           type="button"
+          aria-label={t("reader.bookmark")}
+          aria-pressed={onScreen.length > 0}
+          disabled={!screen}
+          className={cn(CHROME_BUTTON, "disabled:opacity-50")}
+          onClick={() => void toggleBookmark()}
+        >
+          <svg
+            aria-hidden="true"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill={onScreen.length > 0 ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          >
+            <path d="M6 3h12v18l-6-4.5L6 21z" />
+          </svg>
+        </button>
+        <button
+          type="button"
           aria-label={t("reader.textAndTheme")}
-          aria-expanded={sheetOpen}
+          aria-expanded={sheet === "text-and-theme"}
           aria-controls="text-and-theme"
           className={cn(CHROME_BUTTON, "font-display text-lg font-semibold")}
-          onClick={() => setSheetOpen((open) => !open)}
+          onClick={() => toggleSheet("text-and-theme")}
         >
           <span aria-hidden="true">Aa</span>
         </button>
@@ -274,13 +352,23 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         {place ? null : <LayingOut reading={reading} />}
       </main>
 
-      {sheetOpen ? (
+      {sheet === "text-and-theme" ? (
         <TextAndThemeSheet
           id="text-and-theme"
           settings={readingSettings}
           onChange={changeReadingSettings}
           reducedMotion={reducedMotion}
-          onClose={() => setSheetOpen(false)}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+      {sheet === "contents" ? (
+        <ContentsSheet
+          id="contents"
+          chapters={reading.chapters}
+          currentChapter={place?.chapter?.number ?? null}
+          bookmarks={bookmarks}
+          onGoTo={goTo}
+          onClose={() => setSheet(null)}
         />
       ) : null}
 

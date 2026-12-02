@@ -1,0 +1,45 @@
+import { compareCfi } from "@margin/epub";
+
+/** A saved Reading position the user marked deliberately (see CONTEXT.md). */
+export interface Bookmark {
+  id: string;
+  bookId: string;
+  /** CFI of the first character of the Screen that was bookmarked. */
+  cfi: string;
+  /** The Page the Bookmark is on (ADR-0002), the same at every text size. */
+  page: number;
+  /** The start of the bookmarked Screen's text, to recognise it by. */
+  snippet: string;
+  /** Milliseconds since the epoch. */
+  createdAt: number;
+}
+
+/** The two ends of a Screen, as CFIs: its first character, and just past its last. */
+export interface ScreenRange {
+  start: string;
+  end: string;
+}
+
+/** Longest snippet kept, in characters, before the ellipsis. */
+const SNIPPET_LENGTH = 140;
+
+/** A snippet of a Screen's text: whitespace collapsed, cut on a whole word with an ellipsis. */
+export function snippetOf(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= SNIPPET_LENGTH) return collapsed;
+  const cut = collapsed.slice(0, SNIPPET_LENGTH);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/** Whether a place in a Book is on a Screen: from its first character up to, not at, its end. */
+export function isOnScreen({ cfi, screen }: { cfi: string; screen: ScreenRange }): boolean {
+  return compareCfi({ a: screen.start, b: cfi }) <= 0 && compareCfi({ a: cfi, b: screen.end }) < 0;
+}
+
+/** Bookmarks in the order their places come in the Book; the older first at the same place. */
+export function inBookOrder(bookmarks: readonly Bookmark[]): Bookmark[] {
+  return [...bookmarks].sort(
+    (a, b) => compareCfi({ a: a.cfi, b: b.cfi }) || a.createdAt - b.createdAt,
+  );
+}
