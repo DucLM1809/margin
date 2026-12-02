@@ -4,9 +4,10 @@ import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { Underline } from "./underline";
+import { Wordmark } from "./wordmark";
 
 /**
- * DesktopWelcome: shown once, on an install's first launch. "I already have a
+ * DesktopWelcome: shown once, on the first launch on this Device. "I already have a
  * library" stays hidden until Sync exists.
  */
 export function WelcomeView() {
@@ -18,13 +19,7 @@ export function WelcomeView() {
   return (
     <div className="flex min-h-dvh flex-wrap items-stretch bg-paper text-ink">
       <div className="on-forest flex flex-[1_1_520px] flex-col items-center justify-center bg-forest px-6 py-16 text-on-forest">
-        <span className="font-display text-[clamp(52px,8vw,72px)] leading-none font-extrabold tracking-[-0.035em]">
-          {t("app.name")}
-        </span>
-        <span className="mt-2.5 font-hand text-[26px] leading-[1.1] text-on-ink-2">
-          {t("splash.tagline")}
-        </span>
-        <Underline width={230} />
+        <Wordmark className="text-[clamp(52px,8vw,72px)]" />
       </div>
       <main className="flex flex-[1_1_520px] flex-col justify-center px-[clamp(16px,6vw,96px)] py-16">
         <div className="flex max-w-[520px] flex-col items-start gap-6">

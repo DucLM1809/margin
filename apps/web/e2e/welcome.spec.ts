@@ -1,18 +1,12 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { expectNoSeriousAxeIssues } from "./axe";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
   "../../../fixtures/epub/synthetic/no-cover.epub",
 );
-
-async function expectNoSeriousAxeIssues(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-}
 
 const welcomeHeading = (page: Page) =>
   page.getByRole("heading", { level: 1, name: "Your books, read your way" });
@@ -91,27 +85,46 @@ test("the splash leaves when the library has loaded, not on a timer", async ({ p
   await expect(page.getByText("Opening your library")).toHaveCount(0);
 });
 
-test("a cold start reaches a library of 100 Books within 1.5 s", async ({ page }) => {
+test("a cold start reaches a library of 100 Books within 1.5 s", async ({
+  baseURL,
+  viewport,
+}, testInfo) => {
   test.setTimeout(180_000);
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  // One browser profile across two launches, so the second starts cold: a new
+  // browser process with the library and the service worker already installed.
+  const profile = testInfo.outputPath("profile");
+  const launch = () =>
+    chromium.launchPersistentContext(profile, { ...(baseURL ? { baseURL } : {}), viewport });
+
+  const first = await launch();
+  const setup = await first.newPage();
+  await setup.goto("/library");
+  const chooser = setup.waitForEvent("filechooser");
+  await setup.getByRole("button", { name: "Choose files" }).click();
   await (await chooser).setFiles(epubCopies(100));
-  await expect(page.getByRole("status").filter({ hasText: "100 of 100 books added" })).toBeVisible({
-    timeout: 150_000,
-  });
-
-  await page.goto("/");
-
-  // Milliseconds from the start of the navigation to the library on screen.
-  const shown = await page.waitForFunction(
-    () => document.querySelector("h1")?.textContent === "Library" && performance.now(),
-    undefined,
-    { polling: "raf" },
+  await expect(setup.getByRole("status").filter({ hasText: "100 of 100 books added" })).toBeVisible(
+    { timeout: 150_000 },
   );
-  await expect(page).toHaveURL("/library");
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(100);
-  expect(await shown.jsonValue()).toBeLessThanOrEqual(1_500);
+  await setup.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await first.close();
+
+  const second = await launch();
+  try {
+    const page = await second.newPage();
+    await page.goto("/");
+
+    // Milliseconds from the start of the navigation to the library on screen.
+    const shown = await page.waitForFunction(
+      () => document.querySelector("h1")?.textContent === "Library" && performance.now(),
+      undefined,
+      { polling: "raf" },
+    );
+    await expect(page).toHaveURL("/library");
+    await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(100);
+    expect(await shown.jsonValue()).toBeLessThanOrEqual(1_500);
+  } finally {
+    await second.close();
+  }
 });
 
 test("the welcome has no serious accessibility issues", async ({ page }) => {

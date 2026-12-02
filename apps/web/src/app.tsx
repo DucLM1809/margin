@@ -24,7 +24,7 @@ export function App() {
   );
 }
 
-/** Where a launch lands once the splash leaves: the welcome on an install's first, else the library. */
+/** Where a launch lands once the splash leaves: the welcome on the first on this Device, else the library. */
 function Start() {
   const { needsWelcome } = useLibrary();
   return <Navigate to={needsWelcome ? "/welcome" : "/library"} replace />;

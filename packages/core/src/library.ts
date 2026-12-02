@@ -80,8 +80,8 @@ export interface Library {
   /** Replace the Reading settings; later reads return them. */
   saveReadingSettings(settings: ReadingSettings): Promise<void>;
   /**
-   * Whether this install still owes the reader the welcome: true on its first
-   * launch, until the welcome is shown, unless the library already has Books.
+   * Whether the reader is still owed the welcome: true on the first launch on
+   * this Device, until the welcome is shown, unless the library already has Books.
    */
   needsWelcome(): Promise<boolean>;
   /** Record that the welcome has been shown, so later launches skip it. */

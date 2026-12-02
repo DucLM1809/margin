@@ -46,7 +46,7 @@ interface LibraryState extends Shelf {
   readingSettings: ReadingSettings;
   /** Apply new Reading settings at once, and save them. */
   changeReadingSettings: (settings: ReadingSettings) => void;
-  /** Whether this launch owes the reader the welcome: the install's first, until it is shown. */
+  /** Whether this launch owes the reader the welcome: the first on this Device, until it is shown. */
   needsWelcome: boolean;
   /** Record that the welcome has been shown, so later launches go straight to the library. */
   markWelcomed: () => void;
@@ -62,7 +62,7 @@ const LibraryContext = createContext<LibraryState | null>(null);
 /** Opens the Library once; shows the splash until it has loaded. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<
-    ({ library: Library; readingSettings: ReadingSettings; needsWelcome: boolean } & Shelf) | null
+    (Pick<LibraryState, "library" | "readingSettings" | "needsWelcome"> & Shelf) | null
   >(null);
   const [error, setError] = useState<Error | null>(null);
 
