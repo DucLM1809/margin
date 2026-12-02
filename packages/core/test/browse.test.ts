@@ -149,7 +149,7 @@ describe("browsing the shelf", () => {
     const { library } = await mixedLibrary();
     const books = await library.books();
 
-    expect(browseShelf(books, { filter: "all", search: "" })).toEqual(books);
+    expect(browseShelf({ books, filter: "all", search: "" })).toEqual(books);
   });
 
   it.each([
@@ -160,26 +160,28 @@ describe("browsing the shelf", () => {
   ] as const)("narrows to the %s filter", async (filter, expected) => {
     const { library } = await mixedLibrary();
 
-    expect(titles(browseShelf(await library.books(), { filter, search: "" }))).toEqual(expected);
+    expect(titles(browseShelf({ books: await library.books(), filter, search: "" }))).toEqual(
+      expected,
+    );
   });
 
   it("matches a title or an author anywhere, whatever the case", async () => {
     const { library } = await mixedLibrary();
     const books = await library.books();
 
-    expect(titles(browseShelf(books, { filter: "all", search: "AUSTEN" }))).toEqual([
+    expect(titles(browseShelf({ books, filter: "all", search: "AUSTEN" }))).toEqual([
       "Emma",
       "Persuasion",
     ]);
-    expect(titles(browseShelf(books, { filter: "all", search: "march" }))).toEqual(["Middlemarch"]);
-    expect(titles(browseShelf(books, { filter: "all", search: "th" }))).toEqual(["Walden"]);
+    expect(titles(browseShelf({ books, filter: "all", search: "march" }))).toEqual(["Middlemarch"]);
+    expect(titles(browseShelf({ books, filter: "all", search: "th" }))).toEqual(["Walden"]);
   });
 
   it("ignores spaces around the search", async () => {
     const { library } = await mixedLibrary();
 
     expect(
-      titles(browseShelf(await library.books(), { filter: "all", search: "  emma " })),
+      titles(browseShelf({ books: await library.books(), filter: "all", search: "  emma " })),
     ).toEqual(["Emma"]);
   });
 
@@ -187,20 +189,24 @@ describe("browsing the shelf", () => {
     const { library } = await mixedLibrary();
 
     expect(
-      titles(browseShelf(await library.books(), { filter: "favorites", search: "austen" })),
+      titles(browseShelf({ books: await library.books(), filter: "favorites", search: "austen" })),
     ).toEqual(["Emma"]);
   });
 
   it("finds nothing when no title or author matches", async () => {
     const { library } = await mixedLibrary();
 
-    expect(browseShelf(await library.books(), { filter: "all", search: "tolstoy" })).toEqual([]);
+    expect(browseShelf({ books: await library.books(), filter: "all", search: "tolstoy" })).toEqual(
+      [],
+    );
   });
 
   it("finds nothing under Favorites before any favorite is set", async () => {
     const library = await freshLibrary();
     await importOne(library, book({ title: "Emma" }));
 
-    expect(browseShelf(await library.books(), { filter: "favorites", search: "" })).toEqual([]);
+    expect(browseShelf({ books: await library.books(), filter: "favorites", search: "" })).toEqual(
+      [],
+    );
   });
 });

@@ -24,6 +24,9 @@ interface Shelf {
   recent: Book[];
 }
 
+/** Which Book to make a favorite or stop being one, as the Library takes it. */
+type FavoriteChange = Parameters<Library["setFavorite"]>[0];
+
 interface LibraryState extends Shelf {
   library: Library;
   /**
@@ -38,7 +41,7 @@ interface LibraryState extends Shelf {
   /** Read the shelf again, after reading has changed Book status or progress. */
   refresh: () => Promise<void>;
   /** Make a Book a favorite or stop it being one; the shelf shows it once saved. */
-  setFavorite: (change: { bookId: string; favorite: boolean }) => void;
+  setFavorite: (change: FavoriteChange) => void;
   /** The user's one set of Reading settings, for every Book. */
   readingSettings: ReadingSettings;
   /** Apply new Reading settings at once, and save them. */
@@ -120,14 +123,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const setFavorite = useCallback(
-    ({ bookId, favorite }: { bookId: string; favorite: boolean }) => {
+    (change: FavoriteChange) => {
       if (!openedLibrary) throw new Error("The library is not open yet");
       // Shown once saved (a few milliseconds), so a heart never claims a
-      // favorite that a failed save or a reload would lose.
+      // favorite that a failed save or a reload would lose. A failed save
+      // leaves the heart as it was and is reported as an uncaught error.
       void openedLibrary
-        .setFavorite({ bookId, favorite })
+        .setFavorite(change)
         .then(refresh)
-        .catch(() => {});
+        .catch((error: unknown) => reportError(error));
     },
     [openedLibrary, refresh],
   );

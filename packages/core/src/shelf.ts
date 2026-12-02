@@ -1,4 +1,4 @@
-import type { Book, BookStatus } from "./book";
+import type { Book } from "./book";
 
 /** The library's filter chips, in the order they are shown. */
 export const SHELF_FILTERS = ["all", "reading", "new", "finished", "favorites"] as const;
@@ -24,10 +24,15 @@ export function shelfCounts(books: readonly Book[]): ShelfCounts {
  * The Books under a filter whose title or author holds the search, ignoring
  * case and the spaces around it, in the order given. An empty search matches every Book.
  */
-export function browseShelf(
-  books: readonly Book[],
-  { filter, search }: { filter: ShelfFilter; search: string },
-): Book[] {
+export function browseShelf({
+  books,
+  filter,
+  search,
+}: {
+  books: readonly Book[];
+  filter: ShelfFilter;
+  search: string;
+}): Book[] {
   const needle = search.trim().toLowerCase();
   return books.filter((book) => isIn({ book, filter }) && matches({ book, needle }));
 }
@@ -37,11 +42,11 @@ function isIn({ book, filter }: { book: Book; filter: ShelfFilter }): boolean {
     case "all":
       return true;
     case "reading":
-      return hasStatus({ book, status: "READING" });
+      return book.status === "READING";
     case "new":
-      return hasStatus({ book, status: "NEW" });
+      return book.status === "NEW";
     case "finished":
-      return hasStatus({ book, status: "FINISHED" });
+      return book.status === "FINISHED";
     case "favorites":
       return book.favorite;
     default: {
@@ -49,10 +54,6 @@ function isIn({ book, filter }: { book: Book; filter: ShelfFilter }): boolean {
       return _exhaustive;
     }
   }
-}
-
-function hasStatus({ book, status }: { book: Book; status: BookStatus }): boolean {
-  return book.status === status;
 }
 
 function matches({ book, needle }: { book: Book; needle: string }): boolean {

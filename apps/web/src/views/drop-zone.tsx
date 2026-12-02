@@ -2,7 +2,7 @@ import { EPUB_FILE_ACCEPT } from "@margin/epub";
 import { Button, cn } from "@margin/ui";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { t } from "../i18n/t";
+import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 
 const IMPORT_PATH = "/import";
@@ -139,9 +139,10 @@ function LeftOut({ names }: { names: readonly string[] }) {
   if (first === undefined) return null;
   return (
     <p role="alert" className="m-0 max-w-[460px] text-sm font-semibold text-danger">
-      {names.length === 1
-        ? t("import.leftOut.one", { file: first })
-        : t("import.leftOut.other", { count: names.length })}
+      {tPlural(
+        { key: "import.leftOut", count: names.length },
+        { file: first, count: names.length },
+      )}
     </p>
   );
 }

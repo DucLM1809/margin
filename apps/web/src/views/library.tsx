@@ -10,7 +10,7 @@ import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField } from "@mar
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
-import { t } from "../i18n/t";
+import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
@@ -21,9 +21,6 @@ import { Underline } from "./underline";
 
 /** How many recent Books the row shows. */
 const RECENT_LIMIT = 6;
-
-const plural = new Intl.PluralRules("en");
-const count = new Intl.NumberFormat();
 
 export function LibraryView() {
   const { books, recent, refresh } = useLibrary();
@@ -42,8 +39,8 @@ export function LibraryView() {
       ) : (
         <>
           <LibraryHeader
-            subtitle={t(
-              plural.select(counts.all) === "one" ? "library.summary.one" : "library.summary.other",
+            subtitle={tPlural(
+              { key: "library.summary", count: counts.all },
               { books: counts.all, reading: counts.reading },
             )}
             action={<AddBooks />}
@@ -78,7 +75,7 @@ const FILTER_EMPTY: Record<ShelfFilter, MessageKey> = {
 function BrowseShelf({ books, counts }: { books: Book[]; counts: ShelfCounts }) {
   const [filter, setFilter] = useState<ShelfFilter>("all");
   const [search, setSearch] = useState("");
-  const shown = useMemo(() => browseShelf(books, { filter, search }), [books, filter, search]);
+  const shown = useMemo(() => browseShelf({ books, filter, search }), [books, filter, search]);
   // No favorites at all says how to add one, even mid-search.
   const noFavorites = filter === "favorites" && counts.favorites === 0;
   const empty: MessageKey =
@@ -94,7 +91,7 @@ function BrowseShelf({ books, counts }: { books: Book[]; counts: ShelfCounts }) 
               <span
                 className={cn("tabular-nums", option === filter ? "text-on-ink-2" : "text-ink-2")}
               >
-                {count.format(counts[option])}
+                {formatNumber(counts[option])}
               </span>
             </Chip>
           ))}
