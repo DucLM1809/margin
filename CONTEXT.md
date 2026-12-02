@@ -56,18 +56,29 @@ EPUB Canonical Fragment Identifier: a stable pointer to a location or range insi
 The user's one set of theme, typeface, text size, line spacing, margins and page-turn style, applied to every Book.
 _Avoid_: Book settings, preferences
 
+**Search match**:
+Text found by searching in a Book, marked on the Screen after jumping to it; it is never saved and clears on the next Page turn.
+_Avoid_: Highlight, result (for the marked text)
+
 **Bookmark**:
 A saved Reading position the user marked deliberately, shown with its Page and a snippet.
 
 ## Annotations
 
 **Highlight**:
-A saved text range in a Book with a colour: Yellow, Green or Pink.
+A saved text range in a Book with a colour: Yellow, Green or Pink. Highlights may overlap and never merge; deleting one deletes its Note.
 _Avoid_: Annotation, mark, butter/sage/blush (those are design token names only)
 
 **Note**:
-Free text attached to a Highlight; it has no existence without one.
+Free text attached to a Highlight; a Highlight has at most one Note, and a Note has no existence without one. Writing a Note on text that isn't highlighted yet makes a Yellow Highlight for it.
 _Avoid_: Comment, annotation
+
+**Featured note**:
+The Note shown large when a Book is Finished: the longest Note in the Book, or the most recent Highlight when the Book has no Notes.
+
+**Export**:
+Saving Highlights and their Notes, for one Book or for all Books, as a Markdown file the user keeps.
+_Avoid_: Backup, download
 
 ## Sync
 
