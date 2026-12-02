@@ -1,10 +1,10 @@
 import { expect, test, type Frame, type Page } from "@playwright/test";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
-const CONRAD = path.join(FIXTURES, "joseph-conrad_short-fiction.epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 const HOSTILE = path.join(FIXTURES, "synthetic/hostile.epub");
 
@@ -342,16 +342,19 @@ test("an unknown Book shows the book-error state", async ({ page }) => {
   await expect(backButton(page)).toBeVisible();
 });
 
-test("a 1 MB Book opens to its first Screen within a second (NFR-02)", async ({ page }) => {
-  await importBook(page, CONRAD);
+// NFR-02 over the whole real fixture set, the 1 MB Conrad included.
+for (const fixture of readdirSync(FIXTURES).filter((name) => name.endsWith(".epub"))) {
+  test(`${fixture} opens to its first Screen within a second (NFR-02)`, async ({ page }) => {
+    await importBook(page, path.join(FIXTURES, fixture));
 
-  const started = Date.now();
-  await page.getByRole("link", { name: /Short Fiction/ }).click();
-  await expect(footer(page)).toContainText("Page 1 of");
-  await bookFrame(page);
+    const started = Date.now();
+    await page.getByRole("list", { name: "Books" }).getByRole("link").first().click();
+    await expect(footer(page)).toContainText("Page 1 of");
+    await bookFrame(page);
 
-  expect(Date.now() - started).toBeLessThanOrEqual(1000);
-});
+    expect(Date.now() - started).toBeLessThanOrEqual(1000);
+  });
+}
 
 test("Page turns inside a chapter keep to 60 fps (NFR-03)", async ({ page }) => {
   await importBook(page, NUMBERED);
