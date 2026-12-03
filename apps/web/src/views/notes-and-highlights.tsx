@@ -1,11 +1,16 @@
-import type { HighlightColour, HighlightGroup, PlacedHighlight } from "@margin/core";
+import {
+  highlightCount,
+  type HighlightColour,
+  type HighlightGroup,
+  type PlacedHighlight,
+} from "@margin/core";
 import { buttonVariants, Chip, cn } from "@margin/ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell, TITLE_HEADING } from "./app-shell";
-import { ExportNotesButton } from "./export-notes";
+import { exportableIn, ExportNotesButton } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
 import { readerAtHighlight } from "./reader";
 import { Underline } from "./underline";
@@ -104,10 +109,7 @@ function LoadedNotes({ groups }: { groups: HighlightGroup[] }) {
   const [searchParams, setSearchParams] = useSearchParams();
   // A Book no longer listed (or never) leaves every Book shown.
   const chosen = groups.find(({ book }) => book.id === searchParams.get(BOOK_PARAM)) ?? null;
-  const total = useMemo(
-    () => groups.reduce((count, { highlights }) => count + highlights.length, 0),
-    [groups],
-  );
+  const total = useMemo(() => highlightCount(groups), [groups]);
   const shown = chosen ? [chosen] : groups;
 
   const choose = (bookId: string | null) => {
@@ -126,7 +128,7 @@ function LoadedNotes({ groups }: { groups: HighlightGroup[] }) {
           <ExportNotesButton
             scope={chosen ? { kind: "book", bookId: chosen.book.id } : { kind: "all" }}
             label={t("export.asMarkdown")}
-            highlightCount={chosen ? chosen.highlights.length : total}
+            exportable={exportableIn(shown)}
           />
         }
       />
@@ -295,7 +297,7 @@ function EmptyNotes() {
           <ExportNotesButton
             scope={{ kind: "all" }}
             label={t("export.asMarkdown")}
-            highlightCount={0}
+            exportable="none"
             className="max-w-[300px]"
           />
         }

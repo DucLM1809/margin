@@ -1,7 +1,15 @@
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { highlight, highlightBar, importAndOpen, tap } from "./highlighting";
+import {
+  highlight,
+  highlightBar,
+  importAndOpen,
+  selectionBar,
+  swatch,
+  tap,
+  wordsBox,
+} from "./highlighting";
 
 const exportButton = (page: Page) => page.getByRole("button", { name: "Export as Markdown" });
 const exportAllButton = (page: Page) =>
@@ -45,6 +53,24 @@ test("with no Highlights, Export is disabled with a hint on Notes and in Setting
   await expect(exportAllButton(page)).toHaveAccessibleDescription(NOTHING);
   await expectNoHorizontalScroll(page);
   await expectNoSeriousAxeIssues(page);
+});
+
+test("a Highlight across paragraphs exports one quote line per paragraph", async ({ page }) => {
+  await importAndOpen(page);
+  // From "lazy dog." at the end of line 2 to "Line 3. The quick" on the next.
+  const from = await wordsBox(page, { line: 2, words: "lazy" });
+  const to = await wordsBox(page, { line: 3, words: "quick" });
+  await page.mouse.move(from.x + 1, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width - 1, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await swatch(selectionBar(page), "Yellow").click();
+  await expect(swatch(highlightBar(page), "Yellow")).toHaveAttribute("aria-pressed", "true");
+
+  await page.goto("/notes");
+  const saved = await saveFrom(exportButton(page));
+
+  expect(saved.text).toContain("> lazy dog.\n>\n> Line 3. The quick\n\nPage 1 · Yellow\n");
 });
 
 test.describe("with Highlights", () => {

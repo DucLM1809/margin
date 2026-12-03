@@ -120,6 +120,66 @@ function isText(node: Node): node is Text {
   return node.nodeType === Node.TEXT_NODE;
 }
 
+/** Whether a node is an element (in any window, as `isText`). */
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
+
+/** Whitespace a browser collapses in shown text; not the no-break space. */
+const COLLAPSIBLE_SPACE = /[ \t\n\r\f]+/g;
+
+/**
+ * The text of a range as the reader sees it: one line per paragraph (a new
+ * one wherever the text enters another block, such as a `p` or heading, or
+ * passes a line break), and whitespace collapsed, so source that is
+ * hard-wrapped or has no whitespace between paragraphs reads as shown.
+ */
+export function textOf(range: Range): string {
+  const root = range.commonAncestorContainer;
+  const lines: string[][] = [];
+  let line: string[] = [];
+  let block: Element | null = null;
+  let broken = true;
+  const add = (node: Text) => {
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.length;
+    const nodeBlock = blockOf(node);
+    if (broken || nodeBlock !== block) {
+      line = [];
+      lines.push(line);
+    }
+    line.push(node.data.slice(from, to));
+    block = nodeBlock;
+    broken = false;
+  };
+  if (isText(root)) add(root);
+  else if (root.ownerDocument) {
+    const walker = root.ownerDocument.createTreeWalker(
+      root,
+      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!range.intersectsNode(node)) continue;
+      if (isText(node)) add(node);
+      else if (isElement(node) && node.localName === "br") broken = true;
+    }
+  }
+  return lines
+    .map((parts) => parts.join("").replace(COLLAPSIBLE_SPACE, " ").trim())
+    .filter((text) => text !== "")
+    .join("\n");
+}
+
+/** The nearest element around a node laid out as a block, or null when there is none. */
+function blockOf(node: Node): Element | null {
+  const view = node.ownerDocument?.defaultView;
+  for (let element = node.parentElement; element; element = element.parentElement) {
+    const display = view?.getComputedStyle(element).display ?? "block";
+    if (!display.startsWith("inline") && display !== "contents") return element;
+  }
+  return null;
+}
+
 /** Narrow a range to lie within `bounds`; false when nothing of it does. */
 export function clampTo({ range, bounds }: { range: Range; bounds: Range }): boolean {
   if (range.compareBoundaryPoints(Range.START_TO_START, bounds) < 0) {

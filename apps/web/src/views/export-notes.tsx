@@ -1,10 +1,21 @@
-import type { ExportScope } from "@margin/core";
+import { highlightCount, type ExportScope, type HighlightGroup } from "@margin/core";
 import { Button, cn, Toast } from "@margin/ui";
 import { useId } from "react";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { saveTextFile } from "../save-file";
 import { useToast } from "../use-toast";
+
+/**
+ * Whether there is anything to Export: Highlights still being counted, none,
+ * or some.
+ */
+export type Exportable = "counting" | "none" | "some";
+
+/** Whether some groups of Highlights hold any to Export. */
+export function exportableIn(groups: readonly HighlightGroup[]): Exportable {
+  return highlightCount(groups) === 0 ? "none" : "some";
+}
 
 /**
  * Export the Highlights and Notes in `scope` as a Markdown file, confirmed in
@@ -14,19 +25,19 @@ import { useToast } from "../use-toast";
 export function ExportNotesButton({
   scope,
   label,
-  highlightCount,
+  exportable,
   className,
 }: {
   scope: ExportScope;
   label: string;
-  /** How many Highlights `scope` holds, or null while they are being counted. */
-  highlightCount: number | null;
+  /** Whether `scope` holds any Highlights. */
+  exportable: Exportable;
   className?: string;
 }) {
   const { library } = useLibrary();
   const [toast, setToast] = useToast();
   const hintId = useId();
-  const nothing = highlightCount === 0;
+  const empty = exportable === "none";
 
   const exportNotes = async () => {
     try {
@@ -48,8 +59,8 @@ export function ExportNotesButton({
     <div className={cn("flex flex-col items-start gap-1.5", className)}>
       <Button
         variant="outline"
-        disabled={highlightCount === null || nothing}
-        aria-describedby={nothing ? hintId : undefined}
+        disabled={exportable !== "some"}
+        aria-describedby={empty ? hintId : undefined}
         onClick={() => void exportNotes()}
       >
         <svg
@@ -67,7 +78,7 @@ export function ExportNotesButton({
         </svg>
         {label}
       </Button>
-      {nothing ? (
+      {empty ? (
         <p id={hintId} className="m-0 text-sm text-ink-2">
           {t("export.nothing")}
         </p>

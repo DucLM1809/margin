@@ -523,9 +523,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const rows: unknown[] = await db.highlights.where("bookId").equals(bookId).toArray();
       return inDrawingOrder(rows.flatMap((row) => parseHighlight(row) ?? []));
     },
-    highlightsByBook() {
-      return highlightGroups();
-    },
+    highlightsByBook: highlightGroups,
     async exportNotes({ scope, date }) {
       return notesExport({ groups: await highlightGroups(), scope, date });
     },

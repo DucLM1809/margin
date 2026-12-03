@@ -3,6 +3,7 @@ export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export type { ExportScope, NotesExport } from "./export";
 export {
   HIGHLIGHT_COLOURS,
+  highlightCount,
   isHighlightId,
   type Highlight,
   type HighlightColour,

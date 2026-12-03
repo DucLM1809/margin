@@ -1,4 +1,9 @@
-import type { HighlightColour, HighlightGroup, PlacedHighlight } from "./highlights";
+import {
+  highlightCount,
+  type HighlightColour,
+  type HighlightGroup,
+  type PlacedHighlight,
+} from "./highlights";
 
 /** Which Highlights an Export holds: every Book's, or one Book's. */
 export type ExportScope = { kind: "all" } | { kind: "book"; bookId: string };
@@ -32,34 +37,30 @@ export function notesExport({
   scope: ExportScope;
   date: Date;
 }): NotesExport | null {
-  const chosen = scoped({ groups, scope });
-  if (chosen === null) return null;
-  const highlightCount = chosen.groups.reduce(
-    (count, { highlights }) => count + highlights.length,
-    0,
-  );
-  if (highlightCount === 0) return null;
+  const chosen = inScope({ groups, scope });
+  const count = chosen === null ? 0 : highlightCount(chosen.groups);
+  if (chosen === null || count === 0) return null;
   return {
-    filename: `${filenameSafe(chosen.name)}-notes-${localDate(date)}.md`,
+    filename: `${filenameSafe(chosen.filenameStart)}-notes-${localDate(date)}.md`,
     markdown: chosen.groups.map(bookMarkdown).join("\n"),
-    highlightCount,
+    highlightCount: count,
   };
 }
 
-/** The groups in `scope`, and the name its file starts with; null for a Book with no group. */
-function scoped({
+/** The groups in `scope`, and what its filename starts with; null for a Book with no group. */
+function inScope({
   groups,
   scope,
 }: {
   groups: readonly HighlightGroup[];
   scope: ExportScope;
-}): { name: string; groups: readonly HighlightGroup[] } | null {
+}): { filenameStart: string; groups: readonly HighlightGroup[] } | null {
   switch (scope.kind) {
     case "all":
-      return { name: "margin", groups };
+      return { filenameStart: "margin", groups };
     case "book": {
       const group = groups.find(({ book }) => book.id === scope.bookId);
-      return group ? { name: group.book.title, groups: [group] } : null;
+      return group ? { filenameStart: group.book.title, groups: [group] } : null;
     }
     default: {
       const _exhaustive: never = scope;

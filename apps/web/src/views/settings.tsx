@@ -4,9 +4,13 @@ import { t } from "../i18n/t";
 import { useLibraryLoad, type LibraryState } from "../library-context";
 import { usePrefersReducedMotion } from "../reading-style";
 import { AppShell, TITLE_HEADING } from "./app-shell";
-import { ExportNotesButton } from "./export-notes";
+import { exportableIn, ExportNotesButton, type Exportable } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
 import { ReadingSample, ReadingSettingsControls } from "./reading-settings-controls";
+
+/** Each Settings section's heading. */
+const SECTION_HEADING =
+  "m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]";
 
 /**
  * `/settings`: the Reading settings every Book opens with, with a live sample.
@@ -47,10 +51,7 @@ function ReadingDefaults({
     >
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-1.5">
-          <h2
-            id="reading-defaults"
-            className="m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]"
-          >
+          <h2 id="reading-defaults" className={SECTION_HEADING}>
             {t("settings.readingDefaults")}
           </h2>
           <p className="m-0 text-[15px] text-ink-2">{t("settings.readingDefaults.body")}</p>
@@ -67,20 +68,22 @@ function ReadingDefaults({
   );
 }
 
-/** The "Your notes" section: Export every Book's Highlights and Notes (SET-02). */
+/** The "Your notes" section: Export every Book's Highlights and Notes. */
 function YourNotes({ library }: { library: Library }) {
-  // Null while the Highlights are being counted, or when they couldn't be.
-  const [highlightCount, setHighlightCount] = useState<number | null>(null);
+  const [exportable, setExportable] = useState<Exportable>("counting");
 
   useEffect(() => {
     let cancelled = false;
     library
       .highlightsByBook()
       .then((groups) => {
-        if (cancelled) return;
-        setHighlightCount(groups.reduce((count, { highlights }) => count + highlights.length, 0));
+        if (!cancelled) setExportable(exportableIn(groups));
       })
-      .catch((error: unknown) => reportError(error));
+      .catch((error: unknown) => {
+        reportError(error);
+        // Uncounted, Export stays on offer; it says so itself if it fails.
+        if (!cancelled) setExportable("some");
+      });
     return () => {
       cancelled = true;
     };
@@ -89,10 +92,7 @@ function YourNotes({ library }: { library: Library }) {
   return (
     <section aria-labelledby="your-notes" className="flex max-w-[460px] flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <h2
-          id="your-notes"
-          className="m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]"
-        >
+        <h2 id="your-notes" className={SECTION_HEADING}>
           {t("settings.yourNotes")}
         </h2>
         <p className="m-0 text-[15px] text-ink-2">{t("settings.yourNotes.body")}</p>
@@ -100,7 +100,7 @@ function YourNotes({ library }: { library: Library }) {
       <ExportNotesButton
         scope={{ kind: "all" }}
         label={t("export.allAsMarkdown")}
-        highlightCount={highlightCount}
+        exportable={exportable}
       />
     </section>
   );
