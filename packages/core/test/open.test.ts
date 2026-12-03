@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bookFileKey, FileStore } from "../src/storage";
 import { buildEpub, cfiAt, text } from "./epub-builder";
 import { fixture } from "./fixtures";
 import { freshLibrary, importOne, openOne } from "./library-helper";
@@ -34,6 +35,19 @@ describe("opening a Book", () => {
     const library = await freshLibrary();
 
     expect(await library.open("no-such-book")).toEqual({ status: "failed", reason: "not-found" });
+  });
+
+  it("fails with missing-file, naming the Book, when its file is gone from this Device", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    const book = await importOne(library, await fixture("h-g-wells_the-time-machine.epub"));
+    await (await FileStore.open(name)).delete(bookFileKey(book.contentHash));
+
+    expect(await library.open(book.id)).toEqual({
+      status: "failed",
+      reason: "missing-file",
+      book,
+    });
   });
 });
 

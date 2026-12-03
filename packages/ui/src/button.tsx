@@ -18,6 +18,8 @@ const buttonStyles = cva(
         cream: "bg-paper text-ink hover:bg-card",
         outline: "border-[1.5px] border-ink text-ink hover:bg-hover",
         danger: "border-[1.5px] border-danger text-danger hover:bg-danger-tint",
+        /** A danger action beside a main one, with no border. */
+        "danger-text": "text-danger hover:bg-danger-tint",
         text: "px-3 text-orange-ink hover:text-ink hover:underline",
       },
     },
@@ -26,7 +28,7 @@ const buttonStyles = cva(
 );
 
 /**
- * Margin's five button styles (SRS section 6) in two sizes, on the shadcn/ui
+ * Margin's button styles (SRS section 6, plus the design's danger text button) in two sizes, on the shadcn/ui
  * Button pattern. Also styles a Link that should look like a button.
  */
 export function buttonVariants(props?: Parameters<typeof buttonStyles>[0]): string {

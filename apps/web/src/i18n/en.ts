@@ -150,6 +150,11 @@ export const en = {
   "offline.stillOffline": "Still offline.",
   "offline.checkAgain": "Check again",
   "bookError.title": "Margin can’t open this book",
+  "bookError.namedTitle": "{title} can’t be opened",
+  "bookError.remove": "Remove from library",
+  "bookError.removed": "{title} removed from your library",
+  "bookError.removedDetail":
+    "Import its file again to bring it back with its Bookmarks and Reading position.",
   "bookError.notFound": "It isn’t in your library.",
   "bookError.missingFile":
     "Its file is no longer on this device. Import the EPUB again to keep reading.",

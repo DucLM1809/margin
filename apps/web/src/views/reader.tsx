@@ -22,7 +22,7 @@ import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
 import { useMediaQuery } from "../use-media-query";
-import { BookError, type BookErrorReason } from "./book-error";
+import { BookError, type BookProblem } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
 import { Cover } from "./cover";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
@@ -30,7 +30,7 @@ import { TextAndThemeSheet } from "./text-and-theme-sheet";
 type ReaderState =
   | { kind: "opening" }
   | { kind: "opened"; reading: ReadingBook }
-  | { kind: "failed"; reason: BookErrorReason };
+  | { kind: "failed"; problem: BookProblem };
 
 /** `/read/:id`: opens the Book, then shows it, or the book-error state. */
 export function ReaderView() {
@@ -52,18 +52,26 @@ function OpenBook({ id }: { id: string }) {
         setState(
           outcome.status === "opened"
             ? { kind: "opened", reading: outcome.reading }
-            : { kind: "failed", reason: outcome.reason },
+            : { kind: "failed", problem: outcome },
         );
       })
       .catch(() => {
-        if (!cancelled) setState({ kind: "failed", reason: "unreadable" });
+        if (!cancelled) setState({ kind: "failed", problem: { reason: "unreadable" } });
       });
     return () => {
       cancelled = true;
     };
   }, [library, id]);
 
-  const onDamaged = useCallback(() => setState({ kind: "failed", reason: "damaged" }), []);
+  const onDamaged = useCallback(
+    () =>
+      setState((current) =>
+        current.kind === "opened"
+          ? { kind: "failed", problem: { reason: "damaged", book: current.reading.book } }
+          : current,
+      ),
+    [],
+  );
 
   switch (state.kind) {
     case "opening":
@@ -75,7 +83,7 @@ function OpenBook({ id }: { id: string }) {
         </div>
       );
     case "failed":
-      return <BookError reason={state.reason} />;
+      return <BookError problem={state.problem} />;
     case "opened":
       return <Reader reading={state.reading} onDamaged={onDamaged} />;
     default: {

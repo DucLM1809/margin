@@ -31,15 +31,14 @@ export interface ReadingBook {
   locate(cfi: string): ScreenPlace;
 }
 
-/** Why a Book can't be opened. */
+/** Why a Book can't be opened, with the Book when the library knows it. */
 export type OpenFailure =
   /** No Book with that id in the library. */
-  | "not-found"
+  | { status: "failed"; reason: "not-found" }
   /** The Book's file is no longer on this Device. */
-  | "missing-file";
+  | { status: "failed"; reason: "missing-file"; book: Book };
 
-export type OpenOutcome =
-  { status: "opened"; reading: ReadingBook } | { status: "failed"; reason: OpenFailure };
+export type OpenOutcome = { status: "opened"; reading: ReadingBook } | OpenFailure;
 
 export function readingBook({
   book,
