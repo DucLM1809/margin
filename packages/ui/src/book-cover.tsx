@@ -45,7 +45,8 @@ export type BookCoverProps = { title: string } & (
  */
 export function BookCover(props: BookCoverProps) {
   // The spine shade and drop shadow come from the cover-shadow token.
-  const frame = "@container relative aspect-[2/3] w-full overflow-hidden rounded-sm shadow-cover";
+  const frame =
+    "@container relative aspect-[2/3] w-full overflow-hidden rounded-cover shadow-cover";
 
   if (props.kind === "image") {
     return (

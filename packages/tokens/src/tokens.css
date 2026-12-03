@@ -69,8 +69,9 @@
   --read-source: "Source Serif 4", Georgia, serif;
   --read-atkinson: "Atkinson Hyperlegible", system-ui, sans-serif;
 
-  /* A book's corners: tight at the spine, rounder at the fore-edge (design canvas). */
-  --shape-cover: 3px 6px 6px 3px;
+  --shape-cover: 4px;
+  /* A Book cover's corners: tight at the spine, rounder at the fore-edge (design canvas). */
+  --shape-book: 3px 6px 6px 3px;
   --shape-button: 8px;
   --shape-nav: 10px;
   --shape-card: 14px;
