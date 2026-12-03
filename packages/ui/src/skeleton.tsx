@@ -1,6 +1,6 @@
 import { cn } from "./cn";
 
-/** The ground a Skeleton sits on: the paper page, or the forest band. */
+/** The ground a Skeleton sits on: paper, or forest green. */
 export type SkeletonTone = "paper" | "forest";
 
 const TONE: Record<SkeletonTone, string> = {
@@ -11,7 +11,7 @@ const TONE: Record<SkeletonTone, string> = {
 };
 
 export interface SkeletonProps {
-  /** Which ground it sits on; paper unless it is inside the forest band. */
+  /** Which ground it sits on; paper unless it sits on forest green. */
   tone?: SkeletonTone;
   className?: string;
 }

@@ -311,8 +311,12 @@ test("the favorite pops, unless the device asks for reduced motion", async ({ pa
   expect((await animation("The Awakening")).name).toBe("none");
 });
 
-test("the library with chips, search and hearts has no serious axe issues", async ({ page }) => {
+test("the library with its band, chips, search and hearts has no serious axe issues", async ({
+  page,
+}) => {
   await importBooks(page, [TIME_MACHINE, AWAKENING]);
+  await startReading(page, "The Time Machine");
+  await expect(band(page)).toBeVisible();
   await bookCard(page, "The Awakening")
     .getByRole("button", { name: "Add The Awakening to favorites" })
     .click();

@@ -102,21 +102,8 @@ function BookStatusLine({ book }: { book: Book }) {
           {t("book.status.new")}
         </span>
       );
-    case "READING": {
-      const fraction = book.progress?.fraction ?? 0;
-      return (
-        <span className="flex items-center gap-1.5">
-          <ProgressBar
-            value={fraction}
-            label={t("book.progress", { title: book.title })}
-            className="h-[3px] flex-1"
-          />
-          <span className="text-[13px] leading-normal text-ink-2 tabular-nums">
-            {formatPercent(fraction)}
-          </span>
-        </span>
-      );
-    }
+    case "READING":
+      return <BookProgress book={book} tone="paper" />;
     case "FINISHED":
       return (
         <span className="text-[13px] leading-normal font-bold text-ink-2">
@@ -128,4 +115,36 @@ function BookStatusLine({ book }: { book: Book }) {
       return _exhaustive;
     }
   }
+}
+
+/** How the share read looks on each ground: the grid's paper or the forest band. */
+const PROGRESS_TONE = {
+  paper: { row: "gap-1.5", bar: "h-[3px]", share: "text-ink-2" },
+  forest: { row: "gap-2", bar: "bg-forest-track", share: "text-on-forest-2" },
+} as const;
+
+/** A Book's progress bar with the share read beside it. */
+export function BookProgress({
+  book,
+  tone,
+  className,
+}: {
+  book: Book;
+  tone: keyof typeof PROGRESS_TONE;
+  className?: string;
+}) {
+  const fraction = book.progress?.fraction ?? 0;
+  const look = PROGRESS_TONE[tone];
+  return (
+    <span className={cn("flex items-center", look.row, className)}>
+      <ProgressBar
+        value={fraction}
+        label={t("book.progress", { title: book.title })}
+        className={cn("flex-1", look.bar)}
+      />
+      <span className={cn("text-[13px] leading-4 tabular-nums", look.share)}>
+        {formatPercent(fraction)}
+      </span>
+    </span>
+  );
 }

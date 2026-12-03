@@ -8,17 +8,17 @@ import {
   type ShelfCounts,
   type ShelfFilter,
 } from "@margin/core";
-import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField, Skeleton } from "@margin/ui";
+import { Button, buttonVariants, Chip, cn, SearchField, Skeleton } from "@margin/ui";
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
-import { formatNumber, formatPercent, t, tPlural } from "../i18n/t";
+import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
-import { Shelf, SHELF_GRID } from "./shelf";
+import { BookProgress, Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
 
 /** How many recent Books the row shows. */
@@ -60,7 +60,7 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
 }
 
 function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
-  const inProgress = useMemo(() => continueReading(recent), [recent]);
+  const unfinished = useMemo(() => continueReading(recent), [recent]);
   const counts = useMemo(() => shelfCounts(books), [books]);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
@@ -116,7 +116,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
         }
       />
       {adding ? <AddBooksPanel onClose={closeAddBooks} /> : null}
-      {inProgress.length > 0 ? <ContinueReading books={inProgress} /> : null}
+      {unfinished.length > 0 ? <ContinueReading books={unfinished} /> : null}
       {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
       <BrowseShelf books={books} counts={counts} search={search} />
     </>
@@ -156,9 +156,18 @@ function LibrarySkeleton() {
           >
             <Skeleton tone="forest" className={cn(CONTINUE_COVER, "rounded-cover")} />
             <div className={CONTINUE_TEXT}>
-              <Skeleton tone="forest" className="h-[18px] w-4/5" />
-              <Skeleton tone="forest" className="h-3 w-1/2" />
-              <Skeleton tone="forest" className="mt-2 h-1.5" />
+              <div className="flex h-[23px] items-center">
+                <Skeleton tone="forest" className="h-[18px] w-4/5" />
+              </div>
+              <div className={cn(CONTINUE_LINE.author, "flex items-center")}>
+                <Skeleton tone="forest" className="h-3 w-1/2" />
+              </div>
+              <div className={cn(CONTINUE_LINE.progress, "flex items-center")}>
+                <Skeleton tone="forest" className="h-1.5 w-full" />
+              </div>
+              <div className={cn(CONTINUE_LINE.place, "flex items-center")}>
+                <Skeleton tone="forest" className="h-3 w-3/5" />
+              </div>
               <Skeleton tone="forest" className={cn(CONTINUE_RESUME, "w-[110px]")} />
             </div>
           </li>
@@ -208,21 +217,23 @@ function CoverSkeleton() {
   return <Skeleton className="aspect-[2/3] w-full rounded-cover" />;
 }
 
+/** A section heading on the library page: Continue reading, All books. */
+const SECTION_HEADING =
+  "m-0 font-display text-[clamp(28px,3.4vw,34px)] leading-[1.05] font-extrabold tracking-[-0.02em]";
+
 /**
- * DesktopLibrary's forest band headed Continue reading: a list of Books in
- * progress, or their skeletons. Its grid fits as many side by side as there is
- * room for, so it is a size container for the skeleton's placeholders.
+ * DesktopLibrary's forest band headed Continue reading: a list of opened Books
+ * that aren't Finished, or their skeletons. Its grid fits as many side by side
+ * as there is room for, so it is a size container for the skeleton's placeholders.
  */
 function ContinueBand({ children, ...props }: ComponentProps<"section">) {
   return (
     <section
       {...props}
+      aria-labelledby="continue-heading"
       className="on-forest flex flex-col gap-6 rounded-[24px] bg-forest px-[clamp(20px,3vw,32px)] pt-[clamp(22px,2.6vw,30px)] pb-[clamp(24px,3vw,32px)] text-on-forest"
     >
-      <h2
-        id="continue-heading"
-        className="m-0 font-display text-[clamp(28px,3.4vw,34px)] leading-[1.05] font-extrabold tracking-[-0.02em]"
-      >
+      <h2 id="continue-heading" className={SECTION_HEADING}>
         {t("library.continue")}
       </h2>
       <div className="@container">
@@ -236,12 +247,24 @@ function ContinueBand({ children, ...props }: ComponentProps<"section">) {
 
 /** One Book in the band: its cover beside the text, the same box loaded or as a skeleton. */
 const CONTINUE_ITEM = "flex min-w-0 gap-[18px]";
-/** 96 × 144 px: the text column beside it is never taller, so every item is one height. */
 const CONTINUE_COVER = "aspect-[2/3] w-24 shrink-0";
-const CONTINUE_TEXT = "flex min-w-0 flex-1 flex-col gap-1";
+/**
+ * The text column, as tall as its tallest content: a two-line title (2 × 23),
+ * author (20), progress (4 + 16), place (16), Resume (44) and four 4 px gaps.
+ * A shorter title leaves the room above Resume, so every item is one height,
+ * loaded or not.
+ */
+const CONTINUE_TEXT = "flex min-h-[162px] min-w-0 flex-1 flex-col gap-1";
+/** The text column's lines below the title, each a fixed height. */
+const CONTINUE_LINE = {
+  author: "h-5",
+  progress: "mt-1 h-4",
+  place: "h-4",
+} as const;
 const CONTINUE_RESUME = "mt-auto h-11 self-start";
 /** A slight turn for each cover in the band, as if set down by hand. */
 const CONTINUE_TILTS = ["-rotate-4", "rotate-3", "-rotate-2"] as const;
+type ContinueTilt = (typeof CONTINUE_TILTS)[number];
 
 /** DesktopLibrary's All books: the heading with the filter chips beside it, over the grid. */
 function AllBooks({
@@ -252,10 +275,7 @@ function AllBooks({
   return (
     <section {...props} aria-labelledby="all-books-heading" className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h2
-          id="all-books-heading"
-          className="m-0 mr-auto font-display text-[clamp(28px,3.4vw,34px)] leading-[1.05] font-extrabold tracking-[-0.02em]"
-        >
+        <h2 id="all-books-heading" className={cn(SECTION_HEADING, "mr-auto")}>
           {t("library.allBooks")}
         </h2>
         {filters}
@@ -333,22 +353,18 @@ function BrowseShelf({
 /** The Books opened last and not Finished, each where its reader left it, one click from reading on. */
 function ContinueReading({ books }: { books: Book[] }) {
   return (
-    <ContinueBand aria-labelledby="continue-heading">
+    <ContinueBand>
       {books.map((book, index) => (
-        <ContinueItem
-          key={book.id}
-          book={book}
-          tilt={CONTINUE_TILTS[index % CONTINUE_TILTS.length]}
-        />
+        <ContinueItem key={book.id} book={book} tilt={CONTINUE_TILTS[index]} />
       ))}
     </ContinueBand>
   );
 }
 
-function ContinueItem({ book, tilt }: { book: Book; tilt: string | undefined }) {
+/** One Book in the band; `tilt` is left out past the third, which the band never holds. */
+function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefined }) {
   const page = book.progress?.page ?? 1;
   const chapter = book.progress?.chapter ?? null;
-  const fraction = book.progress?.fraction ?? 0;
   const titleId = `continue-${book.id}`;
   return (
     <li className={CONTINUE_ITEM}>
@@ -358,24 +374,21 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: string | undefined }) 
       <div className={CONTINUE_TEXT}>
         <p
           id={titleId}
-          className="m-0 truncate font-display text-xl leading-[1.15] font-extrabold tracking-[-0.01em]"
+          className="m-0 line-clamp-2 font-display text-xl leading-[23px] font-extrabold tracking-[-0.01em]"
         >
           {book.title}
         </p>
-        {book.author ? (
-          <p className="m-0 truncate text-sm leading-5 text-on-forest-2">{book.author}</p>
-        ) : null}
-        <div className="mt-1 flex items-center gap-2">
-          <ProgressBar
-            value={fraction}
-            label={t("book.progress", { title: book.title })}
-            className="flex-1 bg-forest-track"
-          />
-          <span className="text-[13px] leading-4 text-on-forest-2 tabular-nums">
-            {formatPercent(fraction)}
-          </span>
-        </div>
-        <p className="m-0 truncate text-[13px] leading-4 text-on-forest-2 tabular-nums">
+        {/* Kept when there is no author, so the item stays one height. */}
+        <p className={cn(CONTINUE_LINE.author, "m-0 truncate text-sm leading-5 text-on-forest-2")}>
+          {book.author}
+        </p>
+        <BookProgress book={book} tone="forest" className={CONTINUE_LINE.progress} />
+        <p
+          className={cn(
+            CONTINUE_LINE.place,
+            "m-0 truncate text-[13px] leading-4 text-on-forest-2 tabular-nums",
+          )}
+        >
           {chapter === null
             ? t("library.continue.page", { page, pageCount: book.pageCount })
             : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
