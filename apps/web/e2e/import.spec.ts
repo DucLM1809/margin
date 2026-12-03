@@ -24,8 +24,8 @@ async function chooseFiles(page: Page, files: string | string[]) {
 /** Pick a file, then go back to the library once it is added. */
 async function chooseFile(page: Page, file: string) {
   await chooseFiles(page, file);
-  await expect(queueRow(page, path.basename(file))).toContainText("Added to your library");
-  await page.getByRole("link", { name: "Go to your library" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 of 1 book added");
+  await page.getByRole("link", { name: "Go to library" }).click();
 }
 
 /** Drop files from disk on an element, as a file manager would. */
@@ -47,11 +47,12 @@ async function dropFiles({ target, files }: { target: Locator; files: string[] }
   await target.dispatchEvent("drop", { dataTransfer });
 }
 
-function queueRow(page: Page, file: string) {
+/** A file's row in the import queue, by its file name, or its Book's title once added. */
+function queueRow(page: Page, fileOrTitle: string) {
   return page
-    .getByRole("list", { name: "Import queue" })
-    .getByRole("listitem")
-    .filter({ hasText: file });
+    .getByRole("table", { name: "Import queue" })
+    .getByRole("row")
+    .filter({ hasText: fileOrTitle });
 }
 
 async function expectNoSidewaysScroll(page: Page) {
@@ -130,29 +131,128 @@ test("a batch imports one file at a time, failing bad files clearly without stop
 
   await expect(page).toHaveURL(/\/import$/);
   await expect(page.getByRole("status")).toHaveText("2 of 6 books added");
-  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText(
-    "Added to your library",
-  );
+  await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
   await expect(queueRow(page, "drm.epub")).toContainText(
     "Locked with DRM, so Margin can’t open it",
   );
   await expect(queueRow(page, "damaged.epub")).toContainText("The file is damaged");
-  await expect(queueRow(page, "no-cover.epub")).toContainText("Added to your library");
+  await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
   await expect(queueRow(page, "fixed-layout.epub")).toContainText("A fixed-layout EPUB");
   await expect(queueRow(page, "no-cover-renamed-copy.epub")).toContainText(
     "Already in your library",
   );
-  // Only failed rows can be removed.
-  await expect(page.getByRole("button", { name: "Remove from list" })).toHaveCount(4);
+  // Only failed rows can be removed, and only added rows opened.
+  await expect(page.getByRole("button", { name: "Remove" })).toHaveCount(4);
+  await expect(page.getByRole("link", { name: "Open" })).toHaveCount(2);
   await expectNoSeriousAxeIssues(page);
   await expectNoSidewaysScroll(page);
 
-  await queueRow(page, "drm.epub").getByRole("button", { name: "Remove from list" }).click();
+  await queueRow(page, "drm.epub").getByRole("button", { name: "Remove" }).click();
 
   await expect(queueRow(page, "drm.epub")).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveText("2 of 5 books added");
-  await page.getByRole("link", { name: "Go to your library" }).click();
+  // Focus moves on to the next row's action.
+  await expect(
+    queueRow(page, "damaged.epub").getByRole("button", { name: "Remove" }),
+  ).toBeFocused();
+
+  // The last row's Remove hands focus back to the row before it.
+  await queueRow(page, "no-cover-renamed-copy.epub")
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(queueRow(page, "no-cover-renamed-copy.epub")).toHaveCount(0);
+  await expect(
+    queueRow(page, "fixed-layout.epub").getByRole("button", { name: "Remove" }),
+  ).toBeFocused();
+
+  await page.getByRole("link", { name: "Go to library" }).click();
   await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(2);
+});
+
+test("the Adding books header holds the title, summary and Go to library from the first file on", async ({
+  page,
+}) => {
+  await page.goto("/library");
+  // A slow Device, so the files are still waiting and being read when checked.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+
+  await chooseFiles(page, [NO_COVER, DRM, CONRAD, TIME_MACHINE]);
+
+  await expect(page.getByRole("heading", { level: 1, name: "Adding books" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText(/^\d of 4 books added$/);
+  await expect(page.getByRole("link", { name: "Go to library" })).toBeVisible();
+  const queue = page.getByRole("table", { name: "Import queue" });
+  for (const header of ["Cover", "Book", "Status", "Action"]) {
+    await expect(queue.getByRole("columnheader", { name: header })).toHaveCount(1);
+  }
+
+  // Waiting, reading, added and failed rows all on screen at once.
+  const reading = queueRow(page, "joseph-conrad_short-fiction.epub");
+  await expect(reading).toContainText(/Reading chapters, \d+%/);
+  await expect(reading.getByRole("progressbar")).toBeVisible();
+  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
+  await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+  await expect(queueRow(page, "drm.epub")).toContainText("Locked with DRM");
+  await expect(
+    page.getByText("You can leave this screen. Books keep arriving in your library."),
+  ).toBeVisible();
+  await expectNoSeriousAxeIssues(page);
+  // Still waiting and still being read, so both were there for the scan.
+  await expect(reading).toContainText(/Reading chapters, \d+%/);
+  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
+  await expectNoSidewaysScroll(page);
+});
+
+test("an added row shows the Book's cover, title and author, and Open opens the reader", async ({
+  page,
+}) => {
+  await page.goto("/library");
+
+  await chooseFiles(page, TIME_MACHINE);
+
+  const row = queueRow(page, "The Time Machine");
+  await expect(row).toContainText("Added to your library");
+  await expect(row).toContainText("H. G. Wells");
+  // The Book, not the file it came from.
+  await expect(row).not.toContainText("h-g-wells_the-time-machine.epub");
+  const cover = row.locator("img");
+  await expect(cover).toBeVisible();
+  await expect
+    .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+
+  await row.getByRole("link", { name: "Open" }).click();
+
+  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
+  await expect(page.getByRole("contentinfo")).toContainText("Page ");
+});
+
+test("dropping more files on the Adding books screen queues the EPUBs and leaves out the rest", async ({
+  page,
+}) => {
+  await page.goto("/library");
+  await chooseFiles(page, NO_COVER);
+  await expect(page.getByRole("status")).toHaveText("1 of 1 book added");
+  // No separate drop panel: the whole screen takes the files.
+  await expect(page.getByRole("region", { name: "Drop .epub files here" })).toHaveCount(0);
+
+  await dropFiles({
+    target: page.getByRole("heading", { name: "Adding books" }),
+    files: [TIME_MACHINE, NOT_EPUB],
+  });
+
+  await expect(page).toHaveURL(/\/import$/);
+  await expect(page.getByRole("alert")).toHaveText(
+    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+  );
+  await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
+  await expect(queueRow(page, "not-an-epub.txt")).toHaveCount(0);
+
+  await dropFiles({ target: page.locator("main"), files: [NOT_EPUB] });
+  await expect(page.getByRole("alert")).toHaveText(
+    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+  );
 });
 
 test("a file waits its turn, then shows how far through its chapters it is", async ({ page }) => {
@@ -199,7 +299,7 @@ test("dropping files anywhere on the empty shelf imports the EPUBs and leaves ou
   await expect(page.getByRole("alert")).toHaveText(
     "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
   );
-  await expect(queueRow(page, "no-cover.epub")).toContainText("Added to your library");
+  await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
   await expect(queueRow(page, "not-an-epub.txt")).toHaveCount(0);
 });
 
@@ -265,9 +365,7 @@ test("files chosen in the Add books panel go to the import queue", async ({ page
   await chooseFiles(page, TIME_MACHINE);
 
   await expect(page).toHaveURL(/\/import$/);
-  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText(
-    "Added to your library",
-  );
+  await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
 });
 
 test("files dropped on the Add books panel import the EPUBs and leave out the rest", async ({
@@ -289,7 +387,5 @@ test("files dropped on the Add books panel import the EPUBs and leave out the re
   await expect(page.getByRole("alert")).toHaveText(
     "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
   );
-  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText(
-    "Added to your library",
-  );
+  await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
 });

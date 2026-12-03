@@ -1,6 +1,6 @@
 import { EPUB_FILE_ACCEPT } from "@margin/epub";
 import { Button, cn, type ButtonProps } from "@margin/ui";
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
@@ -49,29 +49,24 @@ function useImport(): (files: readonly File[]) => string[] {
   };
 }
 
+/** The drag-and-drop handlers to spread on the element that takes dropped files. */
+type DropTargetProps = Pick<
+  ComponentProps<"div">,
+  "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop"
+>;
+
 /**
- * Takes .epub files dropped anywhere on it, or chosen with its "Choose files"
- * picker, and queues them for import. Other files are left out with a message.
+ * Take .epub files dropped on an element, or handed over by a picker, and
+ * queue them for import. Reports whether files are being dragged over the
+ * element, and the names of the files left out for not being EPUBs.
  */
-export function DropZone({
-  labelledBy,
-  initialLeftOut = [],
-  chooseVariant,
-  className,
-  children,
-}: {
-  /** Id of the heading that names the drop zone. */
-  labelledBy: string;
-  /** How "Choose files" is drawn: ink by default, outline beside an ink main action. */
-  chooseVariant?: ButtonProps["variant"];
-  /** Files already left out by the drop that opened this view. */
-  initialLeftOut?: readonly string[];
-  className?: string;
-  /** Heading and words shown above the "Choose files" button. */
-  children: ReactNode;
-}) {
+export function useEpubDrop(initialLeftOut: readonly string[] = []): {
+  dragging: boolean;
+  leftOut: readonly string[];
+  take: (files: readonly File[]) => void;
+  dropTarget: DropTargetProps;
+} {
   const startImport = useImport();
-  const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [leftOut, setLeftOut] = useState<readonly string[]>(initialLeftOut);
 
@@ -102,14 +97,43 @@ export function DropZone({
     take([...event.dataTransfer.files]);
   }
 
+  return {
+    dragging,
+    leftOut,
+    take,
+    dropTarget: { onDragEnter: onDragOver, onDragOver, onDragLeave, onDrop },
+  };
+}
+
+/**
+ * Takes .epub files dropped anywhere on it, or chosen with its "Choose files"
+ * picker, and queues them for import. Other files are left out with a message.
+ */
+export function DropZone({
+  labelledBy,
+  initialLeftOut = [],
+  chooseVariant,
+  className,
+  children,
+}: {
+  /** Id of the heading that names the drop zone. */
+  labelledBy: string;
+  /** How "Choose files" is drawn: ink by default, outline beside an ink main action. */
+  chooseVariant?: ButtonProps["variant"];
+  /** Files already left out by the drop that opened this view. */
+  initialLeftOut?: readonly string[];
+  className?: string;
+  /** Heading and words shown above the "Choose files" button. */
+  children: ReactNode;
+}) {
+  const { dragging, leftOut, take, dropTarget } = useEpubDrop(initialLeftOut);
+  const input = useRef<HTMLInputElement>(null);
+
   return (
     <section
       aria-labelledby={labelledBy}
       data-dragging={dragging || undefined}
-      onDragEnter={onDragOver}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
+      {...dropTarget}
       className={cn(
         "flex flex-col items-center gap-6 rounded-2xl border-2 border-dashed border-line-drop bg-card px-[clamp(20px,4vw,56px)] py-9 text-center data-dragging:border-orange data-dragging:bg-orange-tint",
         className,
@@ -139,11 +163,15 @@ export function DropZone({
   );
 }
 
-function LeftOut({ names }: { names: readonly string[] }) {
+/** Says which dropped or chosen files were left out for not being EPUBs. */
+export function LeftOut({ names, className }: { names: readonly string[]; className?: string }) {
   const [first] = names;
   if (first === undefined) return null;
   return (
-    <p role="alert" className="m-0 max-w-[460px] text-sm font-semibold text-danger">
+    <p
+      role="alert"
+      className={cn("m-0 max-w-[460px] text-sm font-semibold text-danger", className)}
+    >
       {tPlural(
         { key: "import.leftOut", count: names.length },
         { file: first, count: names.length },
