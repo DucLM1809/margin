@@ -4,6 +4,7 @@ import { AppShell } from "./views/app-shell";
 import { ImportView } from "./views/import";
 import { LibraryLoadError } from "./views/library-load-error";
 import { LibraryView } from "./views/library";
+import { NotesAndHighlightsView } from "./views/notes-and-highlights";
 import { ReaderView } from "./views/reader";
 import { SettingsView } from "./views/settings";
 import { WelcomeView } from "./views/welcome";
@@ -20,6 +21,7 @@ export function App() {
             <Route path="/welcome" element={<WelcomeView />} />
             <Route path="/library" element={<LibraryView />} />
             <Route path="/import" element={<ImportView />} />
+            <Route path="/notes" element={<NotesAndHighlightsView />} />
             <Route path="/read/:id" element={<ReaderView />} />
           </Route>
           <Route path="*" element={<Navigate to="/library" replace />} />

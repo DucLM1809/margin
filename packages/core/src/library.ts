@@ -2,12 +2,15 @@ import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } fr
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import {
+  byLatestHighlight,
   inDrawingOrder,
+  inTextOrder,
   isHighlightId,
   noteOf,
   parseHighlight,
   type Highlight,
   type HighlightColour,
+  type HighlightGroup,
   type HighlightId,
   type NewHighlight,
 } from "./highlights";
@@ -98,6 +101,13 @@ export interface Library {
    * Returns the Highlight, or null when the Book isn't in the library.
    */
   addHighlight(highlight: NewHighlight): Promise<Highlight | null>;
+  /**
+   * Every Highlight in the library, grouped by Book, each placed on its Page
+   * and in its chapter: the Books in the order of their most recent Highlight,
+   * each Book's Highlights in the order of its text. Removed Books' Highlights
+   * stay listed, flagged as removed. Books without Highlights are left out.
+   */
+  highlightsByBook(): Promise<HighlightGroup[]>;
   /** Change a Highlight's colour; it keeps its place among the Highlights over and under it. */
   recolourHighlight(change: { highlightId: HighlightId; colour: HighlightColour }): Promise<void>;
   /** Delete a Highlight, and its Note with it. */
@@ -472,6 +482,38 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       await writes;
       const rows: unknown[] = await db.highlights.where("bookId").equals(bookId).toArray();
       return inDrawingOrder(rows.flatMap((row) => parseHighlight(row) ?? []));
+    },
+    async highlightsByBook() {
+      await writes;
+      const rows: unknown[] = await db.highlights.toArray();
+      const byBook = new Map<string, Highlight[]>();
+      for (const highlight of rows.flatMap((row) => parseHighlight(row) ?? [])) {
+        byBook.set(highlight.bookId, [...(byBook.get(highlight.bookId) ?? []), highlight]);
+      }
+      const bookIds = [...byBook.keys()];
+      const [records, texts] = await Promise.all([
+        db.books.bulkGet(bookIds),
+        db.bookTexts.bulkGet(bookIds),
+      ]);
+      const groups = bookIds.flatMap((bookId, index): HighlightGroup[] => {
+        const record = records[index];
+        const highlights = byBook.get(bookId);
+        if (!record || !highlights) return [];
+        const text = texts[index];
+        const placed = highlights.map((highlight) => {
+          if (!text) return { ...highlight, page: 1, chapter: null };
+          const { page, chapter } = placeOf({ ...text, cfi: highlight.cfi });
+          return { ...highlight, page, chapter: chapter?.number ?? null };
+        });
+        return [
+          {
+            book: { id: record.id, title: record.title, author: record.author },
+            removed: record.removedAt !== null,
+            highlights: inTextOrder(placed),
+          },
+        ];
+      });
+      return byLatestHighlight(groups);
     },
     addHighlight({ bookId, cfi, colour, text }) {
       return write(() =>

@@ -4,8 +4,10 @@ export {
   HIGHLIGHT_COLOURS,
   type Highlight,
   type HighlightColour,
+  type HighlightGroup,
   type HighlightId,
   type NewHighlight,
+  type PlacedHighlight,
 } from "./highlights";
 export {
   openLibrary,
