@@ -9,4 +9,10 @@ export {
   type ProgressBarProps,
 } from "./progress-bar";
 export { SearchField, type SearchFieldProps } from "./search-field";
+export {
+  SegmentedControl,
+  type SegmentedControlProps,
+  type SegmentedOption,
+} from "./segmented-control";
 export { Skeleton, type SkeletonProps } from "./skeleton";
+export { Stepper, type StepperProps } from "./stepper";
