@@ -1,5 +1,5 @@
 import type { Highlight, HighlightId } from "@margin/core";
-import { MARGIN_COLUMN_WIDTH } from "@margin/epub";
+import { MARGIN_COLUMN_WIDTH, type Point } from "@margin/epub";
 import { Button, cn } from "@margin/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n/t";
@@ -14,6 +14,19 @@ import { Sheet } from "./sheet";
 export type OpenNote =
   | { mode: "writing"; highlightId: HighlightId; draft: string }
   | { mode: "reading"; highlightId: HighlightId };
+
+/** Which Screen of a Spread a margin column is beside. */
+export type MarginSide = "left" | "right";
+
+/** A bar in a Highlight's colour, beside its Note or its passage. */
+function ColourBar({ highlight }: { highlight: Highlight }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("w-1 shrink-0 rounded-full", HIGHLIGHT_LOOK[highlight.colour].swatch)}
+    />
+  );
+}
 
 /** What can be done from a Note or its field. */
 export interface NoteActions {
@@ -168,10 +181,7 @@ export function MarginNote({
 }) {
   return (
     <article aria-label={t("note.on", { passage: passageOf(highlight) })} className="flex gap-2">
-      <span
-        aria-hidden="true"
-        className={cn("w-1 shrink-0 rounded-full", HIGHLIGHT_LOOK[highlight.colour].swatch)}
-      />
+      <ColourBar highlight={highlight} />
       <div className="min-w-0 flex-1">
         {draft !== null ? (
           <NoteField highlight={highlight} draft={draft} compact actions={actions} />
@@ -195,7 +205,7 @@ export function MarginColumn({
   side,
   notes,
 }: {
-  side: "left" | "right";
+  side: MarginSide;
   notes: readonly { id: string; top: number; content: ReactNode }[];
 }) {
   const items = useRef(new Map<string, HTMLElement>());
@@ -259,7 +269,7 @@ export function NoteMarker({
   onOpen,
 }: {
   highlight: Highlight;
-  at: { left: number; top: number };
+  at: Point;
   onOpen: () => void;
 }) {
   return (
@@ -267,9 +277,9 @@ export function NoteMarker({
       type="button"
       aria-label={t("note.on", { passage: passageOf(highlight) })}
       style={{
-        left: at.left,
+        left: at.x,
         // Centred on the line's top edge, like a footnote's mark, to cover as little text as it can.
-        top: at.top - MARKER_SIZE / 2 + 4,
+        top: at.y - MARKER_SIZE / 2 + 4,
         width: MARKER_SIZE,
         height: MARKER_SIZE,
       }}
@@ -321,10 +331,7 @@ export function NoteSheet({
       onClose={onClose}
     >
       <div className="mb-4 flex gap-3">
-        <span
-          aria-hidden="true"
-          className={cn("w-1 shrink-0 rounded-full", HIGHLIGHT_LOOK[highlight.colour].swatch)}
-        />
+        <ColourBar highlight={highlight} />
         <blockquote className="m-0 line-clamp-4 text-sm leading-5 text-ink-2">
           {highlight.text}
         </blockquote>

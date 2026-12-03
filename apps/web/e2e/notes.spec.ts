@@ -284,6 +284,7 @@ test.describe("below the margin columns' width", () => {
   test("a Note shows as a marker at the end of its passage, which opens it in a sheet", async ({
     page,
   }) => {
+    const lines = await linesOnScreen(page);
     await writeNote(page, { line: 3, words: "quick brown fox", note: "Marked in the text." });
     // Writing it opened the sheet; it shows the Note once saved.
     await expect(noteSheet(page)).toBeVisible();
@@ -311,6 +312,8 @@ test.describe("below the margin columns' width", () => {
     await page.keyboard.press("Escape");
     await expect(noteSheet(page)).toBeHidden();
     await expect(marker).toBeFocused();
+    // Opening, writing and saving a Note in the sheet never moved the Screen.
+    expect(await linesOnScreen(page)).toEqual(lines);
   });
 
   test("a Note's marker leaves with its Screen and comes back with it", async ({ page }) => {

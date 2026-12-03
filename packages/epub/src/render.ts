@@ -10,9 +10,9 @@ import {
   clampTo,
   drawFill,
   drawSelection,
-  moved,
   rangeBetween,
   snapToWords,
+  toAppBox,
   wordsIn,
   type Box,
   type Point,
@@ -503,7 +503,7 @@ export async function showBook({
     if (!text.trim() || !isRangeCfi(cfi)) return null;
     selection = range;
     section.overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
-    const offset = { x: section.frameBox.left, y: section.frameBox.top };
+    const offset = offsetOf(section.frameBox);
     return { cfi, text, box: boxOf({ range, offset }) };
   };
 
@@ -517,7 +517,7 @@ export async function showBook({
       const section = currentSection();
       if (!section || !visible) return showSelection(null);
       const { doc, frameBox } = section;
-      const offset = { x: frameBox.left, y: frameBox.top };
+      const offset = offsetOf(frameBox);
       // Caret positions come only from points over the page frame, and over
       // the section's frame, which leaves out the space above and below the text.
       const page = container.getBoundingClientRect();
@@ -562,12 +562,12 @@ export async function showBook({
     highlightPlaces() {
       const section = currentSection();
       if (!section) return [];
-      const offset = { x: section.frameBox.left, y: section.frameBox.top };
+      const offset = offsetOf(section.frameBox);
       const page = container.getBoundingClientRect();
       return drawn.flatMap(({ id, range }) => {
         // The section's frame runs on past the Screen to its left and right: keep the lines on it.
         const lines = [...range.getClientRects()]
-          .map((rect) => moved({ rect, offset }))
+          .map((rect) => toAppBox({ rect, offset }))
           .filter(({ left, right, top, bottom }) => {
             const centre = (left + right) / 2;
             return right > left && bottom > top && centre >= page.left && centre <= page.right;
@@ -581,7 +581,7 @@ export async function showBook({
       const section = currentSection();
       if (!section) return null;
       const { overlayer, frameBox } = section;
-      const offset = { x: frameBox.left, y: frameBox.top };
+      const offset = offsetOf(frameBox);
       const hit = overlayer.hitTest({ x: point.x - offset.x, y: point.y - offset.y });
       if (hit.length === 0) return null;
       const [key, range] = hit;
@@ -590,6 +590,11 @@ export async function showBook({
     },
     destroy,
   };
+}
+
+/** How far a section frame's document is from the app's viewport: the frame's top left corner. */
+function offsetOf(frameBox: DOMRect): Point {
+  return { x: frameBox.left, y: frameBox.top };
 }
 
 /** What a foliate-js CustomEvent carries, unchecked. */

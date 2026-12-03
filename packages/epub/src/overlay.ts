@@ -138,11 +138,11 @@ export function clampTo({ range, bounds }: { range: Range; bounds: Range }): boo
 
 /** A Range's bounding box, from its document's viewport moved into the app's by `offset`. */
 export function boxOf({ range, offset }: { range: Range; offset: Point }): Box {
-  return moved({ rect: range.getBoundingClientRect(), offset });
+  return toAppBox({ rect: range.getBoundingClientRect(), offset });
 }
 
 /** A rect in a document's viewport, moved into the app's by `offset`. */
-export function moved({ rect, offset }: { rect: DOMRectReadOnly; offset: Point }): Box {
+export function toAppBox({ rect, offset }: { rect: DOMRectReadOnly; offset: Point }): Box {
   return {
     left: rect.left + offset.x,
     top: rect.top + offset.y,

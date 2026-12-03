@@ -16,6 +16,7 @@ import {
   type BookStyle,
   type BookView,
   type HighlightHit,
+  type Point,
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -38,6 +39,7 @@ import {
   MarginNote,
   NoteMarker,
   NoteSheet,
+  type MarginSide,
   type NoteActions,
   type OpenNote,
 } from "./notes";
@@ -142,10 +144,10 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
  * and the top right corner of its last line in the page frame, for a marker.
  */
 interface NotePlace {
-  id: string;
-  side: "left" | "right";
+  highlight: Highlight;
+  side: MarginSide;
   top: number;
-  marker: { left: number; top: number };
+  marker: Point;
 }
 
 /** Words selected with the keyboard, counted on the Screen showing (BookView.selectWords). */
@@ -154,7 +156,13 @@ interface KeyboardSelection {
   last: number;
 }
 
-const SELECTION_KEYS = new Set(["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]);
+/** The arrow keys that, with Shift, select text from the keyboard. */
+const SELECTION_KEYS = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"] as const;
+type SelectionKey = (typeof SELECTION_KEYS)[number];
+
+function isSelectionKey(key: string): key is SelectionKey {
+  return SELECTION_KEYS.some((selectionKey) => selectionKey === key);
+}
 
 /**
  * The keyboard selection after a Shift+arrow key, among `count` words: Right
@@ -167,7 +175,7 @@ function nextKeyboardSelection({
   count,
 }: {
   current: KeyboardSelection | null;
-  key: string;
+  key: SelectionKey;
   count: number;
 }): KeyboardSelection {
   if (!current) return { first: 0, last: 0 };
@@ -186,8 +194,10 @@ function nextKeyboardSelection({
       const start = Math.max(first - 1, 0);
       return { first: start, last: start + length };
     }
-    default:
-      return current;
+    default: {
+      const _exhaustive: never = key;
+      return _exhaustive;
+    }
   }
 }
 
@@ -228,7 +238,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const [focusNote, setFocusNote] = useState<HighlightId | null>(null);
   const [notePlaces, setNotePlaces] = useState<NotePlace[]>([]);
   // Set once the Book is shown, so the Notes are placed on its first Screen.
-  const [shown, setShown] = useState(false);
+  const [bookShown, setBookShown] = useState(false);
   const readerArea = useRef<HTMLElement>(null);
   const readerAreaWidth = useElementWidth(readerArea);
   // Margin columns depend on the reader area's width alone (the Contents side
@@ -260,6 +270,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         shown?.clearSelection();
         keyboardSelection.current = null;
         setPopover(null);
+        // A Note just saved has had the focus; one shown again later doesn't take it.
+        setFocusNote(null);
         setPlace(reading.locate(cfi));
         setScreen({ start: cfi, end, text });
         setAtEnd(lastScreen);
@@ -275,7 +287,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         shown = bookView;
         view.current = bookView;
         bookView.setHighlights(toDrawn(highlightsToDraw.current));
-        setShown(true);
+        setBookShown(true);
         // Reading settings changed while the Book was being laid out.
         if (style.current && style.current !== initialStyle) {
           void bookView.setStyle(style.current).catch(() => {});
@@ -325,17 +337,23 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // Place the Notes after each Screen change (a turn, a jump, a layout) and Highlight change.
   useEffect(() => {
     const frame = pageFrame.current?.getBoundingClientRect();
-    if (!frame || !shown) return;
+    if (!frame || !bookShown) return;
     const middle = frame.left + frame.width / 2;
     setNotePlaces(
-      (view.current?.highlightPlaces() ?? []).map(({ id, first, last }) => ({
-        id,
-        side: (first.left + first.right) / 2 < middle ? "left" : "right",
-        top: first.top - frame.top,
-        marker: { left: last.right - frame.left, top: last.top - frame.top },
-      })),
+      (view.current?.highlightPlaces() ?? []).flatMap(({ id, first, last }) => {
+        const highlight = highlights.find((saved) => saved.id === id);
+        if (!highlight) return [];
+        return [
+          {
+            highlight,
+            side: (first.left + first.right) / 2 < middle ? "left" : "right",
+            top: first.top - frame.top,
+            marker: { x: last.right - frame.left, y: last.top - frame.top },
+          },
+        ];
+      }),
     );
-  }, [screens, highlights, shown, marginColumns]);
+  }, [screens, highlights, bookShown, marginColumns]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -355,16 +373,26 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     return saved;
   };
 
+  /** The saved Highlight with an id the Book handed over (a tapped one), if any. */
   const highlightById = (id: string) => highlights.find((saved) => saved.id === id);
-  const inMargin = (id: string) => marginColumns && notePlaces.some((place) => place.id === id);
+  const inMargin = (id: HighlightId) =>
+    marginColumns && notePlaces.some(({ highlight }) => highlight.id === id);
+  /** What is in the note field while it is open on a Highlight, else null. */
+  const draftFor = (id: HighlightId) =>
+    openNote?.mode === "writing" && openNote.highlightId === id ? openNote.draft : null;
 
-  /** Open the note field on a Highlight, with its Note to edit if it has one. */
-  const writeNote = (highlight: Highlight) => {
+  /** Open a Note, or its field, in place of the popover. */
+  const showNote = (open: OpenNote) => {
     closePopover();
     // Below the wide layout the other sheets rise from the same edge as the Note's.
     if (!wide) setSheet(null);
-    setOpenNote({ mode: "writing", highlightId: highlight.id, draft: highlight.note ?? "" });
+    setFocusNote(null);
+    setOpenNote(open);
   };
+
+  /** Open the note field on a Highlight, with its Note to edit if it has one. */
+  const writeNote = (highlight: Highlight) =>
+    showNote({ mode: "writing", highlightId: highlight.id, draft: highlight.note ?? "" });
 
   const noteFromPopover = async () => {
     if (!popover) return;
@@ -403,8 +431,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         open?.mode === "writing" && open.highlightId === highlight.id ? { ...open, draft } : open,
       ),
     onSave: () => {
-      if (openNote?.mode !== "writing" || openNote.highlightId !== highlight.id) return;
-      const { draft } = openNote;
+      const draft = draftFor(highlight.id);
+      if (draft === null) return;
       void (async () => {
         try {
           await library.setNote({ highlightId: highlight.id, note: draft });
@@ -512,7 +540,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   /** Select words with Shift and an arrow key (ADR-0004), and offer the popover over them. */
-  const selectByKey = (key: string) => {
+  const selectByKey = (key: SelectionKey) => {
     const count = view.current?.wordsOnScreen() ?? 0;
     if (count === 0) return;
     const next = nextKeyboardSelection({ current: keyboardSelection.current, key, count });
@@ -533,8 +561,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       // Arrow keys inside a control (the sheet's radio groups) belong to it.
       if (event.target instanceof Element && event.target.closest("input, select, textarea"))
         return;
-      if (event.shiftKey && SELECTION_KEYS.has(event.key)) selectByKey(event.key);
-      else if (event.key === "Escape" && popover) closePopover();
+      if (event.shiftKey && isSelectionKey(event.key)) {
+        // Not from inside a sheet: the selection would open behind it.
+        if (event.target instanceof Element && event.target.closest("dialog")) return;
+        selectByKey(event.key);
+      } else if (event.key === "Escape" && popover) closePopover();
       else if (event.key === "ArrowRight" || event.key === "PageDown") next();
       else if (event.key === "ArrowLeft" || event.key === "PageUp") prev();
       else return;
@@ -611,14 +642,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   /** A margin column's Notes: those of the Screen on its side, and the note field if open there. */
-  const marginColumn = (side: NotePlace["side"]) => (
+  const marginColumn = (side: MarginSide) => (
     <MarginColumn
       side={side}
-      notes={notePlaces.flatMap(({ id, side: placed, top }) => {
-        const highlight = highlightById(id);
-        const draft =
-          openNote?.mode === "writing" && openNote.highlightId === id ? openNote.draft : null;
-        if (placed !== side || !highlight || (highlight.note === null && draft === null)) return [];
+      notes={notePlaces.flatMap(({ highlight, side: placed, top }) => {
+        const { id } = highlight;
+        const draft = draftFor(id);
+        if (placed !== side || (highlight.note === null && draft === null)) return [];
         return [
           {
             id,
@@ -637,22 +667,18 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     />
   );
 
-  const noteMarkers = notePlaces.flatMap(({ id, marker }) => {
-    const highlight = highlightById(id);
-    if (highlight?.note == null) return [];
-    return [
-      <NoteMarker
-        key={id}
-        highlight={highlight}
-        at={marker}
-        onOpen={() => {
-          closePopover();
-          if (!wide) setSheet(null);
-          setOpenNote({ mode: "reading", highlightId: highlight.id });
-        }}
-      />,
-    ];
-  });
+  const noteMarkers = notePlaces.flatMap(({ highlight, marker }) =>
+    highlight.note === null
+      ? []
+      : [
+          <NoteMarker
+            key={highlight.id}
+            highlight={highlight}
+            at={marker}
+            onOpen={() => showNote({ mode: "reading", highlightId: highlight.id })}
+          />,
+        ],
+  );
 
   // The Note open in the sheet: below the margin columns' width, or when its
   // passage isn't on the Screen showing.

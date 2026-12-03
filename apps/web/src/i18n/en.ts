@@ -105,7 +105,6 @@ export const en = {
   "highlight.editNote": "Edit note",
   "note.title": "Note",
   "note.close": "Close note",
-  "note.field": "Note",
   "note.placeholder": "What did this passage make you think?",
   "note.on": "Note on “{passage}”",
   "note.cancel": "Cancel",
