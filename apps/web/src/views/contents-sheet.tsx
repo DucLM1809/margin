@@ -1,7 +1,7 @@
 import type { Bookmark, Chapter } from "@margin/core";
 import { cn } from "@margin/ui";
 import { t } from "../i18n/t";
-import { Sheet } from "./sheet";
+import { Sheet, type SheetPlacement } from "./sheet";
 
 const ROW =
   "flex min-h-11 w-full items-baseline gap-3 rounded-lg px-2 py-2 text-left text-ink hover:bg-hover";
@@ -9,10 +9,12 @@ const SECTION_TITLE = "m-0 mt-2 mb-1 px-2 text-[13px] font-bold tracking-wide te
 
 /**
  * The contents sheet: the Book's chapters with their start Pages, the current
- * one marked Reading, then its Bookmarks. Choosing either jumps there.
+ * one marked Reading, then its Bookmarks. Choosing either jumps there. A side
+ * panel left of the page frame on wide windows, a bottom sheet below that.
  */
 export function ContentsSheet({
   id,
+  placement,
   chapters,
   currentChapter,
   bookmarks,
@@ -20,6 +22,7 @@ export function ContentsSheet({
   onClose,
 }: {
   id: string;
+  placement: Extract<SheetPlacement, "side" | "bottom">;
   chapters: readonly Chapter[];
   /** Number of the chapter the Screen is in (from 1), or null before the first. */
   currentChapter: number | null;
@@ -31,6 +34,7 @@ export function ContentsSheet({
   return (
     <Sheet
       id={id}
+      placement={placement}
       title={t("reader.contents")}
       closeLabel={t("contents.close")}
       initialFocus="[aria-current='true']"
@@ -79,7 +83,9 @@ export function ContentsSheet({
           {t("contents.bookmarks")}
         </h3>
         {bookmarks.length === 0 ? (
-          <p className="m-0 px-2 py-2 text-sm text-ink-2">{t("contents.noBookmarks")}</p>
+          <p className="m-0 px-2 py-2 font-hand text-[21px] leading-[1.3] text-ink-2">
+            {t("contents.noBookmarks")}
+          </p>
         ) : (
           <ol className="m-0 list-none p-0">
             {bookmarks.map((bookmark) => (

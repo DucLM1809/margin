@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
+import { isWide, settled } from "./reader-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
@@ -28,7 +29,7 @@ const bookmarkList = (page: Page) => contents(page).getByRole("region", { name: 
 const bookmarkToggle = (page: Page) => page.getByRole("button", { name: "Bookmark this screen" });
 
 async function openContents(page: Page) {
-  await page.getByRole("button", { name: "Contents" }).click();
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
   await expect(contents(page)).toBeVisible();
 }
 
@@ -46,25 +47,42 @@ async function bookFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-/** The number of the first numbered-lines line on screen, or 0 while a section is swapped in. */
-async function firstLineOnScreen(page: Page): Promise<number> {
+/** Numbers of the numbered-lines lines on screen, in order; empty while a section is swapped in. */
+async function linesOnScreen(page: Page): Promise<number[]> {
   try {
     const area = await readerArea(page).boundingBox();
     const frame = await bookFrame(page);
     const frameBox = await (await frame.frameElement()).boundingBox();
-    if (!area || !frameBox) return 0;
+    if (!area || !frameBox) return [];
     const lines = await frame.evaluate(() =>
       [...document.querySelectorAll("p[id^='line-']")].map((p) => {
         const rect = p.getBoundingClientRect();
         return { n: Number(p.id.slice("line-".length)), x: (rect.left + rect.right) / 2 };
       }),
     );
-    return (
-      lines.find(({ x }) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width)?.n ?? 0
-    );
+    return lines
+      .filter(({ x }) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width)
+      .map(({ n }) => n);
   } catch {
-    return 0;
+    return [];
   }
+}
+
+/** The number of the first numbered-lines line on screen, or 0 while a section is swapped in. */
+async function firstLineOnScreen(page: Page): Promise<number> {
+  return (await linesOnScreen(page))[0] ?? 0;
+}
+
+/** Pick a Theme in the Text & theme sheet, then close it. */
+async function chooseTheme(page: Page, theme: "Day" | "Paper" | "Night") {
+  await page.getByRole("button", { name: "Text and theme", exact: true }).click();
+  const radio = page
+    .getByRole("group", { name: "Theme" })
+    .getByRole("radio", { name: theme, exact: true });
+  await radio.check();
+  await expect(radio).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Text and theme" })).toBeHidden();
 }
 
 /** Turn forward one Screen and wait for it to show. */
@@ -118,13 +136,72 @@ test("a jump to a chapter is the Reading position after a reload", async ({ page
   await expect.poll(() => firstLineOnScreen(page)).toBe(151);
 });
 
-test("with no Bookmarks, the list says so", async ({ page }) => {
+test("with no Bookmarks, the list says how to make one, in hand lettering", async ({ page }) => {
   await importAndOpen(page);
 
   await openContents(page);
 
-  await expect(bookmarkList(page)).toContainText("No bookmarks yet");
+  const hint = bookmarkList(page).getByText(
+    "No bookmarks yet. Use the bookmark button in the top bar.",
+  );
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveCSS("font-family", /^"?Gochi Hand/);
   await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(0);
+});
+
+test("Contents is a side panel left of the page on a wide window, a bottom sheet on a narrow one", async ({
+  page,
+}) => {
+  await importAndOpen(page);
+  const before = await readerArea(page).boundingBox();
+
+  await openContents(page);
+  // A bottom sheet measured mid-rise would sit below the window's edge.
+  await settled(contents(page));
+
+  const viewport = page.viewportSize();
+  const panel = await contents(page).boundingBox();
+  if (!viewport || !panel || !before) throw new Error("Reader not laid out");
+  if (isWide(page)) {
+    // Beside the page, top bar to footer, and the page narrows to make room.
+    await expect.poll(async () => (await readerArea(page).boundingBox())?.x).toBeGreaterThan(0);
+    const area = await readerArea(page).boundingBox();
+    if (!area) throw new Error("Reader not laid out");
+    expect(panel.x).toBe(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(area.x);
+    expect(panel.y).toBe(area.y);
+    expect(panel.height).toBe(area.height);
+    expect(area.width).toBeLessThan(before.width);
+    const chrome = await page
+      .getByRole("banner")
+      .evaluate((bar) => getComputedStyle(bar).backgroundColor);
+    await expect(contents(page)).toHaveCSS("background-color", chrome);
+    await expect(contents(page)).toHaveCSS("border-right-width", "1px");
+  } else {
+    expect(Math.round(panel.y + panel.height)).toBe(viewport.height);
+    expect(await readerArea(page).boundingBox()).toEqual(before);
+  }
+});
+
+test("opening and closing Contents keeps the Reading position", async ({ page }) => {
+  await importAndOpen(page);
+  for (let turn = 0; turn < 3; turn++) await turnForward(page);
+  const pageNumber = await footerPage(page);
+  const line = await firstLineOnScreen(page);
+  const width = async () => (await readerArea(page).boundingBox())?.width;
+  const before = await width();
+
+  await openContents(page);
+  if (isWide(page)) await expect.poll(width).toBeLessThan(before ?? 0);
+  await expect.poll(() => linesOnScreen(page)).toContain(line);
+  await expect(footer(page)).toContainText(`Page ${pageNumber} of 24`);
+
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await expect(contents(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
+  await expect.poll(width).toBe(before);
+  await expect.poll(() => linesOnScreen(page)).toContain(line);
+  await expect(footer(page)).toContainText(`Page ${pageNumber} of 24`);
 });
 
 test("the bookmark button marks the current Screen, listed with its Page and a snippet", async ({
@@ -197,20 +274,46 @@ test("Escape closes the contents and returns focus to the Contents button", asyn
   await page.keyboard.press("Escape");
 
   await expect(contents(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Contents" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
 });
 
-test("the contents sheet has no serious accessibility issues", async ({ page }) => {
+test("Escape closes the contents with focus outside them, focus back on Contents", async ({
+  page,
+}) => {
   await importAndOpen(page);
-  await bookmarkToggle(page).click();
   await openContents(page);
+  // Non-modal: the reader can use the top bar while the contents stay open.
+  await bookmarkToggle(page).click();
   await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(1);
-  // Measured mid-fade, the sheet's colours would be its background's.
-  await contents(page).evaluate((sheet) =>
-    Promise.all(sheet.getAnimations().map((animation) => animation.finished)),
-  );
+  await expect(bookmarkToggle(page)).toBeFocused();
 
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  await expect(contents(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
 });
+
+for (const theme of ["Day", "Paper", "Night"] as const) {
+  for (const marked of [false, true]) {
+    test(`Contents has no serious accessibility issues in ${theme}, ${marked ? "with a Bookmark" : "with no Bookmarks"}`, async ({
+      page,
+    }) => {
+      await importAndOpen(page);
+      await chooseTheme(page, theme);
+      if (marked) {
+        await bookmarkToggle(page).click();
+        await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "true");
+      }
+      await openContents(page);
+      await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(marked ? 1 : 0);
+      // Measured mid-fade, the sheet's colours would be its background's.
+      await settled(contents(page));
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      expect(
+        serious.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.html).join(" | ")}`),
+      ).toEqual([]);
+    });
+  }
+}

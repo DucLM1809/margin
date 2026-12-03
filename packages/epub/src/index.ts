@@ -15,8 +15,10 @@ export {
 } from "./inspect";
 export { compareCfi, pageContaining } from "./positions";
 export {
+  CONTENTS_PANEL_WIDTH,
   PAGE_TURN_STYLES,
   showBook,
+  WIDE_MIN_WIDTH,
   type BookStyle,
   type BookView,
   type PageTurnStyle,

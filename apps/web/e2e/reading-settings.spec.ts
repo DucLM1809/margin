@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
+import { isWide, settled } from "./reader-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -40,7 +41,7 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "Text and theme" 
 const group = (page: Page, name: string) => page.getByRole("group", { name });
 
 async function openSheet(page: Page) {
-  await page.getByRole("button", { name: "Text and theme" }).click();
+  await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet(page)).toBeVisible();
 }
 
@@ -230,18 +231,74 @@ test("every control in the Text & theme sheet applies while the sheet is open", 
   await expect(sheet(page)).toBeVisible();
 });
 
-test("the Text & theme sheet closes with Close or Escape", async ({ page }) => {
+test("the Text & theme sheet closes with Close, Escape or its toggle", async ({ page }) => {
   await importBook(page, NUMBERED);
   await openBook(page, "Numbered Lines");
+  const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
 
   await openSheet(page);
   await page.getByRole("button", { name: "Close text and theme" }).click();
   await expect(sheet(page)).toBeHidden();
+  await expect(toggle).toBeFocused();
 
   await openSheet(page);
   await page.keyboard.press("Escape");
   await expect(sheet(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Text and theme" })).toBeFocused();
+  await expect(toggle).toBeFocused();
+
+  await openSheet(page);
+  await toggle.click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
+test("hiding the reader controls closes the Text & theme popover", async ({ page }) => {
+  // Below the wide layout the bottom sheet covers the centre of the page.
+  test.skip(!isWide(page), "a popover only on wide windows");
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  await openSheet(page);
+
+  await page.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect(sheet(page)).toBeHidden();
+  await page.getByRole("button", { name: "Show reader controls" }).click();
+
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(sheet(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Text and theme", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("Text & theme is a popover under Aa on a wide window, a bottom sheet on a narrow one", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
+  const before = await readerArea(page).boundingBox();
+
+  await openSheet(page);
+  await settled(sheet(page));
+
+  const viewport = page.viewportSize();
+  const box = await sheet(page).boundingBox();
+  const aa = await toggle.boundingBox();
+  if (!viewport || !box || !aa || !before) throw new Error("Reader not laid out");
+  // Either way it floats over the Book: the page keeps its size.
+  expect(await readerArea(page).boundingBox()).toEqual(before);
+  if (isWide(page)) {
+    expect(Math.round(box.width)).toBe(330);
+    expect(box.y).toBeGreaterThanOrEqual(aa.y + aa.height);
+    expect(Math.abs(box.x + box.width - (aa.x + aa.width))).toBeLessThanOrEqual(1);
+    expect(Math.round(box.y + box.height)).toBeLessThan(viewport.height);
+    // Paper (the default theme) sheet colour.
+    await expect(sheet(page)).toHaveCSS("background-color", "rgb(247, 240, 226)");
+    await expect(sheet(page)).not.toHaveCSS("box-shadow", "none");
+  } else {
+    expect(Math.round(box.y + box.height)).toBe(viewport.height);
+  }
 });
 
 test("the Screen keeps the Reading position as the text reflows, and Page labels stay", async ({
@@ -520,7 +577,7 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
     expect(contrast(footerColours[0] ?? "", footerColours[1] ?? "")).toBeGreaterThanOrEqual(4.5);
 
     // Checked once the sheet has finished rising in, not halfway faded.
-    await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await settled(sheet(page));
     const { violations } = await new AxeBuilder({ page }).analyze();
     const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(

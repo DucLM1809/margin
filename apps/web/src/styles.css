@@ -58,6 +58,18 @@
   }
 }
 
+/* The Text & theme popover dropping from its toggle; off under reduced motion. */
+@keyframes popover-in {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 /* A heart filled by a tap swells and settles; off under reduced motion. */
 @keyframes favorite-pop {
   0% {

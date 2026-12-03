@@ -101,7 +101,7 @@ export const en = {
   "contents.reading": "Reading",
   "contents.page": "Page {page}",
   "contents.bookmarks": "Bookmarks",
-  "contents.noBookmarks": "No bookmarks yet",
+  "contents.noBookmarks": "No bookmarks yet. Use the bookmark button in the top bar.",
   "settings.title": "Settings",
   "settings.readingDefaults": "Reading defaults",
   "settings.readingDefaults.body":
