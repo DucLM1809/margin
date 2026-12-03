@@ -99,7 +99,7 @@ function ImportQueue({
 
   // The removed row's button goes, so hand focus to the next row's action,
   // else the one before it, else the way back to the library.
-  function remove(importId: string) {
+  function remove(importId: QueuedImport["id"]) {
     const actions = [...(table.current?.querySelectorAll<HTMLElement>("[data-row-action]") ?? [])];
     const index = actions.findIndex((action) => action.dataset.rowAction === importId);
     const next = actions[index + 1] ?? actions[index - 1] ?? fallbackFocus.current;
@@ -145,15 +145,15 @@ function QueueRow({
   onRemove,
 }: {
   item: QueuedImport;
-  onRemove: (importId: string) => void;
+  onRemove: (importId: QueuedImport["id"]) => void;
 }) {
-  const bookId = `import-${item.id}`;
+  const bookCellId = `import-${item.id}`;
   return (
     <div role="row" className={cn(ROW, "border-b border-line py-4")}>
       <div role="cell" className="row-span-3 @min-[640px]:row-span-1">
         <CoverSlot item={item} />
       </div>
-      <div role="cell" id={bookId} className="flex min-w-0 flex-col gap-[3px]">
+      <div role="cell" id={bookCellId} className="flex min-w-0 flex-col gap-[3px]">
         <span className="font-display text-[19px] leading-tight font-extrabold tracking-[-0.01em] [overflow-wrap:anywhere]">
           {item.status === "added" ? item.book.title : item.file}
         </span>
@@ -165,7 +165,7 @@ function QueueRow({
         <QueueState item={item} />
       </div>
       <div role="cell" className={NARROW_UNDER_BOOK}>
-        <QueueAction item={item} describedBy={bookId} onRemove={onRemove} />
+        <QueueAction item={item} describedBy={bookCellId} onRemove={onRemove} />
       </div>
     </div>
   );
@@ -216,14 +216,14 @@ function CoverSlot({ item }: { item: QueuedImport }) {
 }
 
 function QueueState({ item }: { item: QueuedImport }) {
-  const text = "text-[15px] font-semibold";
+  const statusText = "text-[15px] font-semibold";
   switch (item.status) {
     case "waiting":
-      return <span className={cn(text, "text-ink-2")}>{t("import.waiting")}</span>;
+      return <span className={cn(statusText, "text-ink-2")}>{t("import.waiting")}</span>;
     case "reading":
       return (
         <>
-          <span className={cn(text, "text-ink-2 tabular-nums")}>
+          <span className={cn(statusText, "text-ink-2 tabular-nums")}>
             {t("import.reading", { percent: percent.format(item.fraction) })}
           </span>
           <ProgressBar
@@ -234,9 +234,11 @@ function QueueState({ item }: { item: QueuedImport }) {
         </>
       );
     case "added":
-      return <span className={cn(text, "text-orange-ink")}>{t("import.added")}</span>;
+      return <span className={cn(statusText, "text-orange-ink")}>{t("import.added")}</span>;
     case "failed":
-      return <span className={cn(text, "text-danger")}>{t(failureMessage(item.reason))}</span>;
+      return (
+        <span className={cn(statusText, "text-danger")}>{t(failureMessage(item.reason))}</span>
+      );
     default: {
       const _exhaustive: never = item;
       return _exhaustive;
@@ -253,7 +255,7 @@ function QueueAction({
   item: QueuedImport;
   /** Id of the row's Book cell, which says what the action acts on. */
   describedBy: string;
-  onRemove: (importId: string) => void;
+  onRemove: (importId: QueuedImport["id"]) => void;
 }) {
   switch (item.status) {
     case "waiting":

@@ -198,6 +198,9 @@ test("the Adding books header holds the title, summary and Go to library from th
     page.getByText("You can leave this screen. Books keep arriving in your library."),
   ).toBeVisible();
   await expectNoSeriousAxeIssues(page);
+  // Still waiting and still being read, so both were there for the scan.
+  await expect(reading).toContainText(/Reading chapters, \d+%/);
+  await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
   await expectNoSidewaysScroll(page);
 });
 
