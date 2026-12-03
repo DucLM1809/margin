@@ -58,6 +58,9 @@
   --cover-shadow:
     inset 3px 0 0 rgb(0 0 0 / 0.14), 0 1px 2px rgb(26 23 20 / 0.18), 0 8px 18px rgb(26 23 20 / 0.12);
 
+  /* The chosen segment of a Segmented control, or a Stepper's button, raised off its track. */
+  --raised-shadow: 0 1px 2px rgb(26 23 20 / 0.14), 0 1px 1px rgb(26 23 20 / 0.06);
+
   --face-display: "Literata", Georgia, serif;
   --face-ui: "Figtree", system-ui, sans-serif;
   --face-hand: "Gochi Hand", "Comic Sans MS", cursive;

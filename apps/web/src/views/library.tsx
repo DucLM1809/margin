@@ -14,7 +14,7 @@ import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
-import { AppShell } from "./app-shell";
+import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
@@ -455,9 +455,7 @@ function LibraryHeader({
     // Search and the main action stand at one height, --header-control.
     <header className="flex flex-wrap items-end gap-4 [--header-control:46px]">
       <div className="mr-auto flex min-w-0 flex-col">
-        <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
-          {t("library.title")}
-        </h1>
+        <h1 className={TITLE_HEADING}>{t("library.title")}</h1>
         {subtitle ? (
           <div className="mt-2.5 font-hand text-2xl leading-[1.1] text-orange-ink">{subtitle}</div>
         ) : null}

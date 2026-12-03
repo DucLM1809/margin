@@ -38,6 +38,33 @@ async function footerPage(page: Page): Promise<number> {
   return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
 }
 
+/** The Page of each saved Reading position, read straight from the library's storage. */
+function savedPages(page: Page): Promise<unknown[]> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const request = indexedDB.open("margin");
+        request.onerror = () => reject(new Error("Couldn't open the library"));
+        request.onsuccess = () => {
+          const db = request.result;
+          const all = db.transaction("readingPositions").objectStore("readingPositions").getAll();
+          all.onerror = () => reject(new Error("Couldn't read Reading positions"));
+          all.onsuccess = () => {
+            db.close();
+            const records: unknown[] = all.result;
+            resolve(
+              records.map((record) =>
+                typeof record === "object" && record !== null && "page" in record
+                  ? record.page
+                  : null,
+              ),
+            );
+          };
+        };
+      }),
+  );
+}
+
 /** The iframe holding the Book's current section. */
 async function bookFrame(page: Page): Promise<Frame> {
   const current = () => page.frames().findLast((frame) => frame.url().startsWith("blob:"));
@@ -129,6 +156,8 @@ test("a jump to a chapter is the Reading position after a reload", async ({ page
   await openContents(page);
   await chapters(page).nth(1).getByRole("button").click();
   await expect(footer(page)).toContainText("Page 8 of 24");
+  // The reader saves without waiting; a reload before the write commits aborts it.
+  await expect.poll(() => savedPages(page)).toEqual([8]);
 
   await page.reload();
 

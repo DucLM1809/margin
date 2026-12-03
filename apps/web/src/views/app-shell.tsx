@@ -7,6 +7,10 @@ import { Underline } from "./underline";
 const NAV_LINK =
   "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink no-underline hover:bg-hover aria-[current=page]:bg-ink aria-[current=page]:font-bold aria-[current=page]:text-on-ink";
 
+/** The title each AppShell screen opens with, 60 px on a wide window, as the design's artboards. */
+export const TITLE_HEADING =
+  "m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]";
+
 /** Desktop layout: left sidebar navigation, then the current view. Stacks at phone width. */
 export function AppShell({ children }: { children: ReactNode }) {
   return (

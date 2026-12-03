@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { choose } from "./reading-controls";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 
@@ -25,15 +26,6 @@ async function turn(page: Page, key: "ArrowLeft" | "ArrowRight") {
   await page.keyboard.press(key);
   // Raw text: the announcement may differ only by a trailing no-break space.
   await expect.poll(() => announcement(page).textContent()).not.toBe(before);
-}
-
-/** Pick an option in one of the Text & theme sheet's radio groups. */
-async function choose(page: Page, { setting, option }: { setting: string; option: string }) {
-  const radio = page
-    .getByRole("group", { name: setting })
-    .getByRole("radio", { name: option, exact: true });
-  await radio.check();
-  await expect(radio).toBeChecked();
 }
 
 /** The reader's theme and text size right now. */

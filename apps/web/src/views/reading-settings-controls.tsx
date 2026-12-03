@@ -8,7 +8,7 @@ import {
   lineHeightOf,
   type ReadingSettings,
 } from "@margin/core";
-import { cn } from "@margin/ui";
+import { SegmentedControl, Stepper } from "@margin/ui";
 import { useId, type CSSProperties, type ReactNode } from "react";
 import { t } from "../i18n/t";
 import { readerThemeProps, typefaceToken } from "../reading-style";
@@ -17,8 +17,10 @@ import { readerThemeProps, typefaceToken } from "../reading-style";
 export type SettingField = keyof ReadingSettings;
 
 /**
- * Radio groups for Reading settings; each change applies at once through
- * `onChange`. Under reduced motion the Page turn shows None and can't change.
+ * The Reading settings controls, shared by Text & theme and Settings: a
+ * Stepper for text size, buttons for typeface, tiles for theme and Segmented
+ * controls for the rest. Each change applies at once through `onChange`.
+ * Under reduced motion the Page turn shows None and can't change.
  */
 export function ReadingSettingsControls({
   fields,
@@ -32,7 +34,7 @@ export function ReadingSettingsControls({
   reducedMotion: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div data-reading-settings className="flex flex-col gap-5">
       {fields.map((field) => (
         <Field
           key={field}
@@ -45,6 +47,13 @@ export function ReadingSettingsControls({
     </div>
   );
 }
+
+/**
+ * What to focus when a sheet of these controls opens: the first of them a
+ * reader can use, an enabled button or a chosen radio.
+ */
+export const FIRST_SETTING_CONTROL =
+  '[data-reading-settings] :is(button:not([aria-disabled="true"]), input:checked)';
 
 function Field({
   field,
@@ -60,91 +69,91 @@ function Field({
   switch (field) {
     case "textSize":
       return (
-        <Choices
-          legend={t("settings.textSize")}
-          options={TEXT_SIZES.map((size) => ({
-            value: size,
-            label: <span className="tabular-nums">{size}</span>,
-            name: t("settings.textSize.option", { size }),
-          }))}
-          checked={settings.textSize}
-          onPick={(textSize) => onChange({ ...settings, textSize })}
-          dense
+        <Stepper
+          label={t("settings.textSize")}
+          values={TEXT_SIZES}
+          value={settings.textSize}
+          onChange={(textSize) => onChange({ ...settings, textSize })}
+          format={(size) => t("settings.textSize.option", { size })}
+          smallerLabel={t("settings.textSize.smaller")}
+          largerLabel={t("settings.textSize.larger")}
         />
       );
     case "typeface":
       return (
-        <Choices
+        <Tiles
           legend={t("settings.typeface")}
           options={TYPEFACES.map((typeface) => ({
             value: typeface,
-            label: (
-              <span style={{ fontFamily: `var(${typefaceToken(typeface)})` }}>
+            style: { fontFamily: `var(${typefaceToken(typeface)})` },
+            tile: (
+              <span className="flex min-h-12 w-full items-center justify-center px-1 py-1 text-center text-[15px] leading-tight">
                 {t(`settings.typeface.${typeface}`)}
               </span>
             ),
           }))}
-          checked={settings.typeface}
-          onPick={(typeface) => onChange({ ...settings, typeface })}
+          value={settings.typeface}
+          onChange={(typeface) => onChange({ ...settings, typeface })}
         />
       );
     case "theme":
       return (
-        <Choices
+        <Tiles
           legend={t("settings.theme")}
           options={READER_THEMES.map((theme) => ({
             value: theme,
-            label: (
-              <span className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  {...readerThemeProps(theme)}
-                  className="size-4 rounded-full border border-line bg-reader-page"
-                />
-                {t(`settings.theme.${theme}`)}
+            tile: (
+              <span
+                {...readerThemeProps(theme)}
+                className="flex w-full flex-col items-center gap-0.5 rounded-md bg-reader-page px-2 pt-2 pb-1.5 text-ink"
+              >
+                <span aria-hidden="true" className="font-display text-2xl leading-none font-bold">
+                  {t("settings.theme.sample")}
+                </span>
+                <span className="text-sm font-semibold">{t(`settings.theme.${theme}`)}</span>
               </span>
             ),
           }))}
-          checked={settings.theme}
-          onPick={(theme) => onChange({ ...settings, theme })}
+          value={settings.theme}
+          onChange={(theme) => onChange({ ...settings, theme })}
         />
       );
     case "lineSpacing":
       return (
-        <Choices
+        <SegmentedControl
           legend={t("settings.lineSpacing")}
           options={LINE_SPACINGS.map((lineSpacing) => ({
             value: lineSpacing,
             label: t(`settings.lineSpacing.${lineSpacing}`),
           }))}
-          checked={settings.lineSpacing}
-          onPick={(lineSpacing) => onChange({ ...settings, lineSpacing })}
+          value={settings.lineSpacing}
+          onChange={(lineSpacing) => onChange({ ...settings, lineSpacing })}
         />
       );
     case "margins":
       return (
-        <Choices
+        <SegmentedControl
           legend={t("settings.margins")}
           options={MARGINS.map((margins) => ({
             value: margins,
             label: t(`settings.margins.${margins}`),
           }))}
-          checked={settings.margins}
-          onPick={(margins) => onChange({ ...settings, margins })}
+          value={settings.margins}
+          onChange={(margins) => onChange({ ...settings, margins })}
         />
       );
     case "pageTurn":
       return (
-        <Choices
+        <SegmentedControl
           legend={t("settings.pageTurn")}
           options={PAGE_TURN_STYLES.map((pageTurn) => ({
             value: pageTurn,
             label: t(`settings.pageTurn.${pageTurn}`),
           }))}
-          checked={reducedMotion ? "none" : settings.pageTurn}
-          onPick={(pageTurn) => onChange({ ...settings, pageTurn })}
+          value={reducedMotion ? "none" : settings.pageTurn}
+          onChange={(pageTurn) => onChange({ ...settings, pageTurn })}
           disabled={reducedMotion}
-          note={reducedMotion ? t("settings.pageTurn.reducedMotion") : null}
+          description={reducedMotion ? t("settings.pageTurn.reducedMotion") : null}
         />
       );
     default: {
@@ -154,74 +163,57 @@ function Field({
   }
 }
 
-const OPTION =
-  "relative flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-md px-2 text-center text-[15px] font-medium text-ink hover:bg-hover has-checked:bg-ink has-checked:font-bold has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent has-disabled:has-checked:hover:bg-ink";
-
-/** One setting as a row of radio buttons. */
-function Choices<T extends string | number>({
+/**
+ * One setting as a row of three tiles, a radio group: the typeface buttons,
+ * each set in its own face, and the theme tiles, each drawn in its theme.
+ */
+function Tiles<T extends string>({
   legend,
   options,
-  checked,
-  onPick,
-  dense = false,
-  disabled = false,
-  note = null,
+  value,
+  onChange,
 }: {
   legend: string;
-  options: readonly { value: T; label: ReactNode; name?: string }[];
-  checked: T;
-  onPick: (value: T) => void;
-  dense?: boolean;
-  disabled?: boolean;
-  note?: string | null;
+  options: readonly { value: T; tile: ReactNode; style?: CSSProperties }[];
+  value: T;
+  onChange: (value: T) => void;
 }) {
   const group = useId();
-  const noteId = `${group}-note`;
   return (
-    <fieldset
-      disabled={disabled}
-      aria-describedby={note ? noteId : undefined}
-      className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
-    >
+    <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="mb-2 p-0 text-sm font-bold text-ink-2">{legend}</legend>
-      <div
-        className={cn(
-          "flex gap-1 rounded-lg border border-line bg-card p-1",
-          dense ? "flex-nowrap" : "flex-wrap",
-        )}
-      >
+      <div className="grid grid-cols-3 gap-2">
         {options.map((option) => (
-          <label key={String(option.value)} className={cn(OPTION, dense && "min-w-0 px-0")}>
+          <label
+            key={option.value}
+            style={option.style}
+            // The chosen tile: an ink border, thickened by a ring outside it.
+            // The padding keeps a gap of sheet colour between the border and
+            // a theme's own palette, so it shows against Night too.
+            className="relative flex min-w-0 cursor-pointer rounded-lg border border-line bg-card p-1 text-ink hover:bg-hover has-checked:border-ink has-checked:ring-1 has-checked:ring-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-ink"
+          >
             <input
               type="radio"
               name={group}
-              aria-label={option.name}
               // Scroll margin: scrolled into view in the sheet, the label's focus ring shows whole.
-              className="absolute inset-0 m-0 scroll-m-2 cursor-pointer appearance-none rounded-md opacity-0 disabled:cursor-not-allowed"
-              checked={option.value === checked}
-              onChange={() => onPick(option.value)}
+              className="absolute inset-0 m-0 scroll-m-2 cursor-pointer appearance-none opacity-0"
+              checked={option.value === value}
+              onChange={() => onChange(option.value)}
             />
-            {option.label}
+            {option.tile}
           </label>
         ))}
       </div>
-      {note ? (
-        <p id={noteId} className="m-0 text-sm text-ink-2">
-          {note}
-        </p>
-      ) : null}
     </fieldset>
   );
 }
 
-/** A paragraph set the way Reading settings would set a Book's text. */
-export function ReadingSample({
-  settings,
-  children,
-}: {
-  settings: ReadingSettings;
-  children: ReactNode;
-}) {
+/**
+ * Text set the way these Reading settings would set a Book's: a chapter
+ * heading and two justified paragraphs in the chosen theme, typeface, size and
+ * line spacing. Decorative, so one labelled image to assistive technology.
+ */
+export function ReadingSample({ settings }: { settings: ReadingSettings }) {
   const style: CSSProperties = {
     fontFamily: `var(${typefaceToken(settings.typeface)})`,
     fontSize: `${settings.textSize}px`,
@@ -229,12 +221,20 @@ export function ReadingSample({
   };
   return (
     <div
+      role="img"
+      aria-label={t("settings.sample")}
       {...readerThemeProps(settings.theme)}
-      className="rounded-xl border border-line bg-reader-page px-[clamp(16px,4vw,40px)] py-6 text-ink"
+      style={style}
+      className="flex min-w-0 flex-col gap-[0.9em] rounded-sm bg-reader-page px-[clamp(20px,5vw,56px)] pt-[clamp(28px,5vw,56px)] pb-[clamp(32px,6vw,72px)] text-ink shadow-reader-page"
     >
-      <p className="m-0" style={style}>
-        {children}
-      </p>
+      <span className="block text-[1.5em] leading-tight font-bold">
+        {t("settings.sample.heading")}
+      </span>
+      {(["settings.sample.paragraph1", "settings.sample.paragraph2"] as const).map((key) => (
+        <p key={key} className="m-0 text-justify hyphens-auto">
+          {t(key)}
+        </p>
+      ))}
     </div>
   );
 }
