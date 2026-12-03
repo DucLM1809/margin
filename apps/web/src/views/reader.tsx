@@ -17,20 +17,21 @@ import {
   type PointerEvent,
   type MouseEvent,
 } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
 import { useMediaQuery } from "../use-media-query";
-import { BookError, type BookErrorReason } from "./book-error";
+import { BookError, type BookProblem } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
+import { LibraryLink } from "./library-link";
 import { Cover } from "./cover";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
 type ReaderState =
   | { kind: "opening" }
   | { kind: "opened"; reading: ReadingBook }
-  | { kind: "failed"; reason: BookErrorReason };
+  | { kind: "failed"; problem: BookProblem };
 
 /** `/read/:id`: opens the Book, then shows it, or the book-error state. */
 export function ReaderView() {
@@ -52,18 +53,30 @@ function OpenBook({ id }: { id: string }) {
         setState(
           outcome.status === "opened"
             ? { kind: "opened", reading: outcome.reading }
-            : { kind: "failed", reason: outcome.reason },
+            : { kind: "failed", problem: outcome },
         );
       })
       .catch(() => {
-        if (!cancelled) setState({ kind: "failed", reason: "unreadable" });
+        if (!cancelled)
+          setState({ kind: "failed", problem: { status: "failed", reason: "unreadable" } });
       });
     return () => {
       cancelled = true;
     };
   }, [library, id]);
 
-  const onDamaged = useCallback(() => setState({ kind: "failed", reason: "damaged" }), []);
+  const onDamaged = useCallback(
+    () =>
+      setState((current) =>
+        current.kind === "opened"
+          ? {
+              kind: "failed",
+              problem: { status: "failed", reason: "damaged", book: current.reading.book },
+            }
+          : current,
+      ),
+    [],
+  );
 
   switch (state.kind) {
     case "opening":
@@ -75,7 +88,7 @@ function OpenBook({ id }: { id: string }) {
         </div>
       );
     case "failed":
-      return <BookError reason={state.reason} />;
+      return <BookError problem={state.problem} />;
     case "opened":
       return <Reader reading={state.reading} onDamaged={onDamaged} />;
     default: {
@@ -280,26 +293,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         id="reader-top-bar"
         className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]"
       >
-        <Link
-          to="/library"
-          className="flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3.5 pl-2 text-[15px] font-semibold text-ink no-underline hover:bg-hover max-[479px]:pr-2"
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-          {/* Icon only on a phone, still named Library. */}
-          <span className="max-[479px]:sr-only">{t("reader.library")}</span>
-        </Link>
+        <LibraryLink iconOnlyOnPhone />
         <div className="flex min-w-0 flex-1 items-baseline justify-center gap-x-2.5 overflow-hidden whitespace-nowrap max-[599px]:flex-col max-[599px]:items-center">
           <p className="m-0 max-w-full min-w-0 truncate font-display text-lg leading-6 font-extrabold tracking-[-0.01em]">
             {reading.book.title}

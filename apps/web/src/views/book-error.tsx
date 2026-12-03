@@ -1,39 +1,159 @@
-import type { OpenFailure } from "@margin/core";
-import { buttonVariants } from "@margin/ui";
+import type { Book, OpenFailure } from "@margin/core";
+import { Button, buttonVariants, cn, Toast, ToastDetail } from "@margin/ui";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import type { MessageKey } from "../i18n/en";
-import { Underline } from "./underline";
+import { useLibrary } from "../library-context";
+import { Cover } from "./cover";
+import { LibraryLink } from "./library-link";
 
 /**
  * Why the reader couldn't show a Book: the Library's reasons, a file that won't
- * render, or storage that failed while opening it.
+ * lay out, or storage that failed while opening it. When Margin knows which
+ * Book it is, the Book comes with the reason.
  */
-export type BookErrorReason = OpenFailure | "damaged" | "unreadable";
+export type BookProblem =
+  | OpenFailure
+  /** The Book's file won't lay out. */
+  | { status: "failed"; reason: "damaged"; book: Book }
+  /** Storage failed while opening the Book. */
+  | { status: "failed"; reason: "unreadable" };
 
-const REASON: Record<BookErrorReason, MessageKey> = {
+const REASON: Record<BookProblem["reason"], MessageKey> = {
   "not-found": "bookError.notFound",
   "missing-file": "bookError.missingFile",
   damaged: "bookError.damaged",
   unreadable: "bookError.unreadable",
 };
 
-/** DesktopStateError for a Book: what went wrong, and the way back to the library. */
-export function BookError({ reason }: { reason: BookErrorReason }) {
+/** How Remove from library is going. */
+type Removal = "idle" | "removing" | "removed";
+
+/**
+ * DesktopStateError for a Book: what went wrong, the way back to the library,
+ * and, when the Book is known, its cover and Remove from library.
+ */
+export function BookError({ problem }: { problem: BookProblem }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-paper px-4 py-12 text-center text-ink">
-      <div className="flex max-w-[560px] flex-col items-center gap-4">
-        <div className="flex flex-col items-center">
-          <h1 className="m-0 font-display text-[clamp(30px,5vw,40px)] leading-[1.05] font-extrabold tracking-[-0.025em] text-balance">
-            {t("bookError.title")}
-          </h1>
-          <Underline width={160} />
+    <div className="flex min-h-dvh flex-col bg-paper-2 text-ink">
+      <header className="flex min-h-16 shrink-0 items-center border-b border-line bg-paper px-4 py-2.5">
+        <LibraryLink />
+      </header>
+      <main className="flex flex-1 justify-center px-[clamp(16px,4vw,56px)] py-16">
+        <ProblemDetails problem={problem} />
+      </main>
+    </div>
+  );
+}
+
+function ProblemDetails({ problem }: { problem: BookProblem }) {
+  switch (problem.reason) {
+    case "missing-file":
+    case "damaged":
+      return <KnownBookError book={problem.book} reason={REASON[problem.reason]} />;
+    case "not-found":
+    case "unreadable":
+      return (
+        <div className="flex w-[min(100%,640px)] flex-col gap-3.5 self-center">
+          <ErrorAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
+          <div className="mt-5">
+            <BackToLibrary />
+          </div>
         </div>
-        <p className="m-0 text-base leading-normal text-ink-2">{t(REASON[reason])}</p>
-        <Link to="/library" className={buttonVariants({ className: "mt-3 no-underline" })}>
-          {t("reader.back")}
-        </Link>
+      );
+    default: {
+      const _exhaustive: never = problem;
+      return _exhaustive;
+    }
+  }
+}
+
+function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
+  const { library } = useLibrary();
+  const [removal, setRemoval] = useState<Removal>("idle");
+  const removed = removal === "removed";
+  const backLink = useRef<HTMLAnchorElement>(null);
+
+  // Remove leaves with the Book; focus moves to the way out instead of the page's start.
+  useEffect(() => {
+    if (removed) backLink.current?.focus();
+  }, [removed]);
+
+  function remove() {
+    setRemoval("removing");
+    library
+      .remove(book.id)
+      .then(() => setRemoval("removed"))
+      .catch((error: unknown) => {
+        // Nothing was removed: Remove stays, to try again.
+        reportError(new Error(`Removing Book ${book.id} failed`, { cause: error }));
+        setRemoval("idle");
+      });
+  }
+
+  return (
+    <div className="flex w-[min(100%,1040px)] flex-wrap items-center gap-x-[72px] gap-y-12">
+      {/* The Book's cover beside the dashed slot of the page Margin couldn't lay out. */}
+      <div aria-hidden="true" className="relative aspect-[380/400] w-full max-w-[380px]">
+        <div className="absolute top-[5%] left-[39.5%] h-[82.5%] w-[57.9%] rounded border-2 border-dashed border-line-drop bg-paper" />
+        <div
+          className={cn(
+            "absolute top-[10%] left-[5.3%] w-[52.6%] -rotate-4 transition-opacity duration-(--motion-press) motion-reduce:transition-none",
+            removed ? "opacity-35" : "opacity-70",
+          )}
+        >
+          <Cover book={book} />
+        </div>
       </div>
-    </main>
+      <div className="flex min-w-0 flex-[1_1_400px] flex-col gap-3.5">
+        <ErrorAlert heading={t("bookError.namedTitle", { title: book.title })} reason={t(reason)} />
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <BackToLibrary ref={backLink} />
+          {removed ? null : (
+            <Button
+              variant="danger-text"
+              className="h-14"
+              disabled={removal === "removing"}
+              onClick={remove}
+            >
+              {t("bookError.remove")}
+            </Button>
+          )}
+        </div>
+        <Toast className="mt-2">
+          {removed ? (
+            <>
+              <span>{t("bookError.removed", { title: book.title })}</span>
+              <ToastDetail>{t("bookError.removedDetail")}</ToastDetail>
+            </>
+          ) : null}
+        </Toast>
+      </div>
+    </div>
+  );
+}
+
+/** The heading and reason, announced together. */
+function ErrorAlert({ heading, reason }: { heading: string; reason: string }) {
+  return (
+    <div role="alert" className="flex flex-col gap-3.5">
+      <h1 className="m-0 font-display text-[clamp(36px,5vw,52px)] leading-none font-extrabold tracking-[-0.03em] text-balance [overflow-wrap:break-word]">
+        {heading}
+      </h1>
+      <p className="m-0 max-w-[520px] text-lg leading-normal text-ink-2">{reason}</p>
+    </div>
+  );
+}
+
+function BackToLibrary({ ref }: { ref?: Ref<HTMLAnchorElement> }) {
+  return (
+    <Link
+      ref={ref}
+      to="/library"
+      className={buttonVariants({ size: "hand", className: "no-underline" })}
+    >
+      {t("reader.back")}
+    </Link>
   );
 }

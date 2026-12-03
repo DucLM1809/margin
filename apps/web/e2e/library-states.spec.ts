@@ -256,6 +256,95 @@ test.describe("errors", () => {
   });
 });
 
+/** Delete every Book's file from this Device's storage, as a browser clearing site data might. */
+async function deleteBookFiles(page: Page) {
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    for await (const dir of root.values()) {
+      if (dir.kind !== "directory") continue;
+      for await (const file of dir.values()) {
+        if (file.kind === "file" && file.name.endsWith(".epub")) await dir.removeEntry(file.name);
+      }
+    }
+  });
+}
+
+const generalBookError = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: "Margin can’t open this book" });
+const removeFromLibrary = (page: Page) => page.getByRole("button", { name: "Remove from library" });
+
+test.describe("a Book that can’t be opened", () => {
+  test("a Book whose file is missing is named, and Remove takes it off until it is imported again", async ({
+    page,
+  }) => {
+    await importAndOpen(page, TIME_MACHINE);
+    await deleteBookFiles(page);
+
+    await books(page).getByRole("listitem").first().getByRole("link").click();
+
+    const alert = page.getByRole("alert");
+    await expect(
+      alert.getByRole("heading", { level: 1, name: "The Time Machine can’t be opened" }),
+    ).toBeVisible();
+    await expect(alert).toContainText("Its file is no longer on this device");
+    await expect(page.getByTestId("book-cover")).toBeVisible();
+    await expectNoSeriousAxeIssues(page);
+
+    await removeFromLibrary(page).click();
+
+    const toast = page.getByRole("status").filter({ hasText: "removed from your library" });
+    await expect(toast).toContainText("The Time Machine removed from your library");
+    await expect(toast).toContainText("Bookmarks and Reading position");
+    await expect(toast.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await expect(removeFromLibrary(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Back to library" })).toBeFocused();
+    // Let the Toast finish rising in, so axe measures its settled colours.
+    await toast.evaluate(async (element) => {
+      await Promise.all(element.getAnimations({ subtree: true }).map((a) => a.finished));
+    });
+    await expectNoSeriousAxeIssues(page);
+
+    await page.getByRole("link", { name: "Back to library" }).click();
+
+    await expect(page).toHaveURL("/library");
+    await expect(page.getByRole("link", { name: /The Time Machine/ })).toHaveCount(0);
+
+    // Importing the file again brings the Book back.
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose files" }).click();
+    await (await chooser).setFiles(TIME_MACHINE);
+    await page.getByRole("link", { name: "Go to library" }).click();
+    await expect(books(page).getByRole("listitem")).toHaveCount(1);
+    await books(page).getByRole("listitem").first().getByRole("link").click();
+    await expect(page.getByRole("contentinfo")).toContainText("Page ");
+  });
+
+  test("an unknown Book shows the general message without Remove", async ({ page }) => {
+    await page.goto("/read/no-such-book");
+
+    await expect(generalBookError(page)).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("It isn’t in your library");
+    await expect(removeFromLibrary(page)).toHaveCount(0);
+    await expect(page.getByTestId("book-cover")).toHaveCount(0);
+    await expectNoSeriousAxeIssues(page);
+  });
+
+  test("Back to library and the top bar’s Library link both go to the Library", async ({
+    page,
+  }) => {
+    await page.goto("/read/no-such-book");
+    await expect(generalBookError(page)).toBeVisible();
+    await page.getByRole("link", { name: "Back to library" }).click();
+    await expect(libraryHeading(page)).toBeVisible();
+
+    await page.goto("/read/no-such-book");
+    await expect(generalBookError(page)).toBeVisible();
+    await page.getByRole("banner").getByRole("link", { name: "Library", exact: true }).click();
+    await expect(page).toHaveURL("/library");
+    await expect(libraryHeading(page)).toBeVisible();
+  });
+});
+
 test.describe("offline", () => {
   test("going offline shows the banner, and coming back hides it", async ({ page, context }) => {
     await page.goto("/library");

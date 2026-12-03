@@ -373,12 +373,13 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (!record || record.removedAt !== null || !text) {
         return { status: "failed", reason: "not-found" };
       }
+      const book = toBook({ record, position });
       const file = await fileStore.read(bookFileKey(record.contentHash), EPUB_TYPE);
-      if (!file) return { status: "failed", reason: "missing-file" };
+      if (!file) return { status: "failed", reason: "missing-file", book };
       return {
         status: "opened",
         reading: readingBook({
-          book: toBook({ record, position }),
+          book,
           file,
           chapters: text.chapters,
           positions: text.positions,

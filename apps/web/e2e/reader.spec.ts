@@ -356,7 +356,9 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
 
   await page.getByRole("link", { name: /The Time Machine/ }).click();
 
-  await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "The Time Machine can’t be opened" }),
+  ).toBeVisible();
   await expect(page.getByText("Its file is no longer on this device")).toBeVisible();
   await expectNoSeriousAxeIssues(page);
   await page.getByRole("link", { name: "Back to library" }).click();
@@ -381,8 +383,11 @@ test("a Book whose file won't render shows it is damaged", async ({ page }) => {
 
   await page.getByRole("link", { name: /The Time Machine/ }).click();
 
-  await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "The Time Machine can’t be opened" }),
+  ).toBeVisible();
   await expect(page.getByText("Its file is damaged")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove from library" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to library" })).toBeVisible();
 });
 
