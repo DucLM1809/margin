@@ -4,7 +4,6 @@ import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import {
   byLatestHighlight,
   inDrawingOrder,
-  inTextOrder,
   isHighlightId,
   noteOf,
   parseHighlight,
@@ -501,15 +500,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         if (!record || !highlights) return [];
         const text = texts[index];
         const placed = highlights.map((highlight) => {
-          if (!text) return { ...highlight, page: 1, chapter: null };
+          if (!text) return { ...highlight, place: null };
           const { page, chapter } = placeOf({ ...text, cfi: highlight.cfi });
-          return { ...highlight, page, chapter: chapter?.number ?? null };
+          return { ...highlight, place: { page, chapter: chapter?.number ?? null } };
         });
         return [
           {
             book: { id: record.id, title: record.title, author: record.author },
             removed: record.removedAt !== null,
-            highlights: inTextOrder(placed),
+            highlights: inBookOrder(placed),
           },
         ];
       });

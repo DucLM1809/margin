@@ -1,4 +1,5 @@
 import {
+  isHighlightId,
   isOnScreen,
   type BookStatus,
   type Bookmark,
@@ -135,6 +136,17 @@ type OpenSheet = "contents" | "text-and-theme" | null;
 
 /** The search parameter naming a Highlight to open the Book at (`/read/:id?highlight=`). */
 const OPEN_AT_PARAM = "highlight";
+
+/** Where the reader opens a Book at one of its Highlights, on the Screen holding it. */
+export function readerAtHighlight({
+  bookId,
+  highlightId,
+}: {
+  bookId: string;
+  highlightId: HighlightId;
+}): string {
+  return `/read/${bookId}?${new URLSearchParams({ [OPEN_AT_PARAM]: highlightId }).toString()}`;
+}
 
 /** How long a Toast stays up (ms). */
 const TOAST_DURATION = 3000;
@@ -341,9 +353,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // is shown, jump to the Screen holding it, then drop it from the address so
   // a reload or a return opens at the Reading position again.
   const [searchParams, setSearchParams] = useSearchParams();
-  const openAt = searchParams.get(OPEN_AT_PARAM);
+  const openAtParam = searchParams.get(OPEN_AT_PARAM);
   useEffect(() => {
-    if (openAt === null || !bookShown) return;
+    if (openAtParam === null || !bookShown) return;
+    // Anything but a Highlight id finds no Highlight.
+    const openAt = isHighlightId(openAtParam) ? openAtParam : null;
     let cancelled = false;
     library
       .highlights(reading.book.id)
@@ -357,7 +371,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     return () => {
       cancelled = true;
     };
-  }, [library, reading, openAt, bookShown, setSearchParams]);
+  }, [library, reading, openAtParam, bookShown, setSearchParams]);
 
   // Place the Notes after each Screen change (a turn, a jump, a layout) and Highlight change.
   useEffect(() => {

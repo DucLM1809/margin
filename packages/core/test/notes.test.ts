@@ -62,7 +62,7 @@ describe("Highlights by Book", () => {
       {
         book: { id: book.id, title: "Marked", author: "Ann Author" },
         removed: false,
-        highlights: [{ ...noted, page: 1, chapter: 1 }],
+        highlights: [{ ...noted, place: { page: 1, chapter: 1 } }],
       },
     ]);
   });
@@ -76,10 +76,10 @@ describe("Highlights by Book", () => {
 
     const [group] = await library.highlightsByBook();
 
-    expect(group?.highlights.map(({ text, page, chapter }) => ({ text, page, chapter }))).toEqual([
-      { text: "a", page: 1, chapter: 1 },
-      { text: "b", page: 2, chapter: 1 },
-      { text: "c", page: 4, chapter: 2 },
+    expect(group?.highlights.map(({ text, place }) => ({ text, place }))).toEqual([
+      { text: "a", place: { page: 1, chapter: 1 } },
+      { text: "b", place: { page: 2, chapter: 1 } },
+      { text: "c", place: { page: 4, chapter: 2 } },
     ]);
   });
 
@@ -140,7 +140,7 @@ describe("Highlights by Book", () => {
       {
         book: { id: book.id, title: "Gone", author: null },
         removed: true,
-        highlights: [{ text: "kept", page: 4, chapter: 2 }],
+        highlights: [{ text: "kept", place: { page: 4, chapter: 2 } }],
       },
     ]);
 

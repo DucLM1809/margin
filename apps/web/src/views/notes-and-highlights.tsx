@@ -6,6 +6,7 @@ import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell, TITLE_HEADING } from "./app-shell";
 import { LibraryLoadError } from "./library-load-error";
+import { readerAtHighlight } from "./reader";
 import { Underline } from "./underline";
 
 /** The Highlights, as far as they have loaded. */
@@ -209,7 +210,7 @@ function HighlightCard({
   removed: boolean;
   highlight: PlacedHighlight;
 }) {
-  const { id, colour, page, chapter, text, note } = highlight;
+  const { id, colour, place, text, note } = highlight;
   const quoteId = `highlight-${id}`;
   return (
     <article className="flex w-full flex-col gap-3 rounded-[18px] border border-line bg-card px-[22px] pt-[22px] pb-1.5">
@@ -219,8 +220,8 @@ function HighlightCard({
           className={cn("h-1.5 w-[18px] -rotate-8 rounded-[3px]", COLOUR_LOOK[colour].swatch)}
         />
         <span>
-          {t(`notes.colour.${colour}`)} ·{" "}
-          {chapter === null ? t("notes.page", { page }) : t("notes.chapterPage", { chapter, page })}
+          {t(`notes.colour.${colour}`)}
+          {place === null ? null : ` · ${placeLabel(place)}`}
         </span>
       </p>
       <blockquote
@@ -252,7 +253,7 @@ function HighlightCard({
           </p>
         ) : (
           <Link
-            to={`/read/${bookId}?highlight=${id}`}
+            to={readerAtHighlight({ bookId, highlightId: id })}
             aria-describedby={quoteId}
             className="flex min-h-11 items-center text-[15px] font-bold text-orange-ink no-underline hover:text-ink hover:underline"
           >
@@ -262,6 +263,11 @@ function HighlightCard({
       </div>
     </article>
   );
+}
+
+/** "Chapter 2, page 8", or "Page 3" before the first chapter. */
+function placeLabel({ page, chapter }: NonNullable<PlacedHighlight["place"]>): string {
+  return chapter === null ? t("notes.page", { page }) : t("notes.chapterPage", { chapter, page });
 }
 
 const STEPS = ["notes.empty.step1", "notes.empty.step2", "notes.empty.step3"] as const;

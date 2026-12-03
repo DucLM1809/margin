@@ -1,4 +1,4 @@
-import { compareCfi, isRangeCfi, type RangeCfi } from "@margin/epub";
+import { isRangeCfi, type RangeCfi } from "@margin/epub";
 import type { Book } from "./book";
 
 /** The colours a Highlight can have (see CONTEXT.md). */
@@ -40,10 +40,13 @@ export type NewHighlight = Pick<Highlight, "bookId" | "cfi" | "colour" | "text">
 
 /** A Highlight with where it is in its Book, for showing it without opening the Book. */
 export interface PlacedHighlight extends Highlight {
-  /** The Page its text starts on (ADR-0002). */
-  page: number;
-  /** Number of the chapter its text starts in (from 1), or null before the first chapter. */
-  chapter: number | null;
+  /** Where its text starts, or null when the Book's text record is missing, so it can't be placed. */
+  place: {
+    /** The Page its text starts on (ADR-0002). */
+    page: number;
+    /** Number of the chapter its text starts in (from 1), or null before the first chapter. */
+    chapter: number | null;
+  } | null;
 }
 
 /** One Book's Highlights, as Notes & highlights lists them. */
@@ -53,13 +56,6 @@ export interface HighlightGroup {
   removed: boolean;
   /** In the order of the Book's text; never empty. */
   highlights: PlacedHighlight[];
-}
-
-/** Highlights in the order their text comes in the Book; the older first where two start together. */
-export function inTextOrder<T extends Highlight>(highlights: readonly T[]): T[] {
-  return [...highlights].sort(
-    (a, b) => compareCfi({ a: a.cfi, b: b.cfi }) || a.createdAt - b.createdAt,
-  );
 }
 
 /** Groups in the order of their most recent Highlight, the latest first. */
