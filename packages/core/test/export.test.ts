@@ -151,6 +151,44 @@ describe("Export", () => {
     expect(one?.markdown).toBe(NO_AUTHOR);
   });
 
+  it("escapes markup in the title, author, quotes and Notes, and keeps title and author on one line", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(
+      library,
+      buildEpub({
+        ...TWO_CHAPTERS,
+        title: "Rock\n\n## &lt;img src=x onerror=alert(1)&gt; Roll",
+        author: "*Star*  &amp;\n [Band](https://example.com)",
+      }),
+    );
+    await addOne(library, {
+      bookId: book.id,
+      cfi: OPENING,
+      colour: "YELLOW",
+      text: "See [this](javascript:alert(1)) and <b>bold</b>, a_b *c* `d` ~e~ | f \\ &amp; g\n> not a quote",
+      note: "<script>alert(1)</script> *mine*\n***\n=== under",
+    });
+
+    const exported = await library.exportNotes({ scope: { kind: "all" }, date: TODAY });
+
+    expect(exported?.markdown).toBe(`# Rock ## \\<img src=x onerror=alert(1)\\> Roll
+
+*\\*Star\\* \\& \\[Band\\](https://example.com)*
+
+> See \\[this\\](javascript:alert(1)) and \\<b\\>bold\\</b\\>, a\\_b \\*c\\* \\\`d\\\` \\~e\\~ \\| f \\\\ \\&amp; g
+>
+> \\> not a quote
+
+\\<script\\>alert(1)\\</script\\> \\*mine\\*
+
+\\*\\*\\*
+
+\\=== under
+
+Page 1 · Yellow
+`);
+  });
+
   it("makes a Book's title safe for a filename, and dates it by the Device's local date", async () => {
     const library = await freshLibrary();
     const book = await importOne(

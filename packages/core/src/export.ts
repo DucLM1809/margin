@@ -69,11 +69,15 @@ function inScope({
   }
 }
 
-/** `# Title`, the `*Author*` line when there is an author, then each Highlight. */
+/**
+ * `# Title`, the `*Author*` line when there is an author, then each Highlight.
+ * Title and author come from the EPUB, so each is put on one line and escaped.
+ */
 function bookMarkdown({ book, highlights }: HighlightGroup): string {
+  const author = book.author === null ? "" : oneLine(book.author);
   const blocks = [
-    `# ${book.title}`,
-    ...(book.author === null ? [] : [`*${book.author}*`]),
+    `# ${escapeInline(oneLine(book.title))}`,
+    ...(author === "" ? [] : [`*${escapeInline(author)}*`]),
     ...highlights.flatMap(highlightBlocks),
   ];
   return `${blocks.join("\n\n")}\n`;
@@ -94,22 +98,39 @@ function highlightBlocks({ text, note, colour, place }: PlacedHighlight): string
 
 /**
  * Text's paragraphs, one per line, as plain Markdown text: trimmed, so no
- * indent makes a code block, and escaped where a line would start a block.
+ * indent makes a code block, and escaped so nothing in it reads as markup.
  */
 function paragraphsOf(text: string): string[] {
   return text.split(/\r?\n/).flatMap((line) => {
     const trimmed = line.trim();
-    return trimmed === "" ? [] : [escapeLineStart(trimmed)];
+    return trimmed === "" ? [] : [escapeLineStart(escapeInline(trimmed))];
   });
 }
 
+/** Text with every run of whitespace, line breaks included, as one space, trimmed. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /**
- * A line with a backslash before any character that would make it a heading,
- * quote, list, rule, fence, table, HTML block or link definition.
+ * Characters that could make inline markup anywhere in a line: emphasis, code,
+ * strikethrough, links and images, HTML, entities, table cells, and the
+ * backslash itself.
+ */
+const INLINE_MARKUP = /[\\`*_~[\]<>&|]/g;
+
+/** Text with a backslash before each character that could make inline markup. */
+function escapeInline(text: string): string {
+  return text.replace(INLINE_MARKUP, "\\$&");
+}
+
+/**
+ * An inline-escaped line with a backslash before any character that would
+ * still make it a heading, list, rule or setext underline.
  */
 function escapeLineStart(line: string): string {
   if (/^\d+[.)]/.test(line)) return line.replace(/^\d+/, "$&\\");
-  return /^[#>+\-*=_`~|<[]/.test(line) ? `\\${line}` : line;
+  return /^[#+\-=]/.test(line) ? `\\${line}` : line;
 }
 
 /** Characters invalid in a filename on Windows or macOS, and control characters. */
