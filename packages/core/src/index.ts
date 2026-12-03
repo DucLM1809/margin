@@ -1,5 +1,6 @@
 export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress } from "./book";
 export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
+export type { ExportScope, NotesExport } from "./export";
 export {
   HIGHLIGHT_COLOURS,
   isHighlightId,

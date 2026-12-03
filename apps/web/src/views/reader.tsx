@@ -32,6 +32,7 @@ import {
 } from "../reading-style";
 import { useElementWidth } from "../use-element-width";
 import { useMediaQuery } from "../use-media-query";
+import { useToast } from "../use-toast";
 import { BookError, type BookProblem } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
 import { LibraryLink } from "./library-link";
@@ -148,9 +149,6 @@ export function readerAtHighlight({
   return `/read/${bookId}?${new URLSearchParams({ [OPEN_AT_PARAM]: highlightId }).toString()}`;
 }
 
-/** How long a Toast stays up (ms). */
-const TOAST_DURATION = 3000;
-
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
 /**
@@ -247,7 +245,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const keyboardSelection = useRef<KeyboardSelection | null>(null);
   // The text last selected with the keyboard, for screen readers.
   const [selectedText, setSelectedText] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useToast();
   const [openNote, setOpenNote] = useState<OpenNote | null>(null);
   // A Note whose Edit note button should take focus: just saved in its margin column.
   const [focusNote, setFocusNote] = useState<HighlightId | null>(null);
@@ -393,12 +391,6 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       }),
     );
   }, [screens, highlights, bookShown, marginColumns]);
-
-  useEffect(() => {
-    if (toast === null) return;
-    const timer = window.setTimeout(() => setToast(null), TOAST_DURATION);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   const closePopover = useCallback(() => {
     view.current?.clearSelection();
