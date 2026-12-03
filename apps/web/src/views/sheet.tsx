@@ -46,7 +46,7 @@ export function Sheet({
         event.preventDefault();
         onClose();
       }}
-      className="fixed inset-x-0 top-auto bottom-0 z-20 m-0 mx-auto flex max-h-[min(78dvh,640px)] w-full max-w-[460px] flex-col overflow-y-auto rounded-t-sheet border border-b-0 border-line bg-card p-0 text-ink shadow-[0_-8px_32px_rgb(26_23_20/0.18)] motion-safe:animate-[sheet-in_var(--motion-toast)_ease-out]"
+      className="fixed inset-x-0 top-auto bottom-0 z-20 m-0 mx-auto flex max-h-[min(78dvh,640px)] w-full max-w-[460px] flex-col overflow-y-auto rounded-t-sheet border border-b-0 border-line bg-card p-0 text-ink shadow-reader-popover motion-safe:animate-[sheet-in_var(--motion-toast)_ease-out]"
     >
       <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 bg-card px-5 pt-4 pb-2">
         <h2 id={`${id}-title`} className="m-0 font-display text-lg font-semibold">

@@ -34,7 +34,7 @@ async function startReading(page: Page, title: string) {
     await page.keyboard.press("ArrowRight");
     await expect(footer).not.toHaveText(before, { timeout: 1_000 });
   }).toPass();
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/library");
 }
 

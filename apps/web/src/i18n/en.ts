@@ -76,6 +76,7 @@ export const en = {
   "book.status.finished": "Finished",
   "book.progress": "Progress through {title}",
   "reader.back": "Back to library",
+  "reader.library": "Library",
   "reader.contents": "Contents",
   "reader.bookmark": "Bookmark this screen",
   "reader.textAndTheme": "Text and theme",

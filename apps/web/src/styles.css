@@ -22,32 +22,26 @@
   }
 
   /*
-   * Reader themes. An element showing one gets the page colour as --reader-bg
-   * and, for Night, light ink on forest for everything inside it.
+   * Reader themes. An element showing one gets its palette (tokens.css) and
+   * Margin's own colours remapped onto it, so everything inside it, sheets and
+   * buttons included, is drawn in that theme.
    */
-  [data-reader-theme="day"] {
-    --reader-bg: var(--reader-day);
-  }
-  [data-reader-theme="paper"] {
-    --reader-bg: var(--reader-paper);
-  }
-  [data-reader-theme="night"] {
-    --reader-bg: var(--reader-night);
-    --ink: var(--on-forest);
-    --ink-hover: var(--on-forest-2);
-    --ink-2: var(--on-forest-2);
-    --on-ink: var(--forest);
-    --card: var(--forest-2);
-    --paper: var(--forest);
-    --paper-2: var(--forest-2);
-    --line: var(--forest-track);
-    --line-soft: var(--forest-track);
-    --hover: var(--hover-forest);
-    --orange-ink: var(--on-ink-2);
+  [data-reader-theme] {
+    --ink: var(--reader-ink);
+    --ink-hover: var(--reader-muted);
+    --ink-2: var(--reader-muted);
+    --on-ink: var(--reader-sheet);
+    --card: var(--reader-sheet);
+    --paper: var(--reader-page);
+    --paper-2: var(--reader-soft);
+    --line: var(--reader-line);
+    --line-soft: var(--reader-line);
+    --hover: var(--reader-hover);
+    --orange-ink: var(--reader-accent);
     /*
-     * No color-scheme: dark here. The Book's frame is color-scheme normal, and
-     * a frame whose scheme differs from its parent's paints an opaque canvas
-     * (white) behind the text.
+     * No color-scheme: dark for Night. The Book's frame is color-scheme
+     * normal, and a frame whose scheme differs from its parent's paints an
+     * opaque canvas (white) behind the text.
      */
   }
 }

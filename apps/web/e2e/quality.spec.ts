@@ -225,7 +225,7 @@ for (const width of WIDTHS) {
       await page.getByRole("link", { name: "Go to library" }).click();
       await openBook(page, "A Book Without a Cover");
       await page.keyboard.press("ArrowRight");
-      await page.getByRole("link", { name: "Back to library" }).click();
+      await page.getByRole("link", { name: "Library", exact: true }).click();
       await expect(page.getByRole("region", { name: "Continue reading" })).toBeVisible();
       await expectPassesQualityChecks(page);
 
@@ -266,7 +266,7 @@ for (const width of WIDTHS) {
       await page.getByRole("button", { name: "Close text and theme" }).click();
 
       await page.getByRole("button", { name: "Hide reader controls" }).click();
-      await expect(page.getByRole("link", { name: "Back to library" })).toBeHidden();
+      await expect(page.getByRole("link", { name: "Library", exact: true })).toBeHidden();
       await expectPassesQualityChecks(page);
       await page.getByRole("button", { name: "Show reader controls" }).click();
 

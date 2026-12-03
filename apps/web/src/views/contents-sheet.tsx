@@ -59,7 +59,7 @@ export function ContentsSheet({
                       {chapter.title || t("contents.untitled")}
                     </span>
                     {current ? (
-                      <span className="rounded-chip bg-forest px-2 py-0.5 text-xs font-bold text-on-forest">
+                      <span className="rounded-chip bg-reader-accent px-2 py-0.5 text-xs font-bold text-reader-on-accent">
                         {t("contents.reading")}
                       </span>
                     ) : null}

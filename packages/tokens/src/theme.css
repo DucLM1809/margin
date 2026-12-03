@@ -87,9 +87,11 @@
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
   --color-heat-4: var(--heat-4);
-  --color-reader-day: var(--reader-day);
-  --color-reader-paper: var(--reader-paper);
-  --color-reader-night: var(--reader-night);
+  --color-reader-backdrop: var(--reader-backdrop);
+  --color-reader-page: var(--reader-page);
+  --color-reader-chrome: var(--reader-chrome);
+  --color-reader-accent: var(--reader-accent);
+  --color-reader-on-accent: var(--reader-on-accent);
 
   --font-display: var(--face-display);
   --font-ui: var(--face-ui);
@@ -106,6 +108,8 @@
   --radius-cover: var(--shape-book);
 
   --shadow-cover: var(--cover-shadow);
+  --shadow-reader-page: var(--reader-page-shadow);
+  --shadow-reader-popover: var(--reader-popover-shadow);
 
   /* The sweep of an indeterminate bar (SRS: Indeterminate bar). */
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;

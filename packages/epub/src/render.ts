@@ -225,8 +225,7 @@ export async function showBook({
     const detail: unknown = event instanceof CustomEvent ? event.detail : null;
     const section = isRelocation(detail) ? book?.sections[detail.index] : undefined;
     if (!section || !isRelocation(detail)) return;
-    const start = detail.range.cloneRange();
-    start.collapse(true);
+    const start = startPastWhitespace(detail.range);
     const end = detail.range.cloneRange();
     end.collapse(false);
     onRelocate({
@@ -314,6 +313,25 @@ export async function showBook({
   };
 }
 
+/**
+ * Where a Screen starts, past any whitespace it opens with. A space that ends
+ * the previous column's last line can open the visible range, yet it is drawn
+ * in that column: going back to it (reopening the Book) would show the Screen
+ * before.
+ */
+function startPastWhitespace(range: Range): Range {
+  const start = range.cloneRange();
+  start.collapse(true);
+  const node = start.startContainer;
+  // Node.TEXT_NODE; the Range belongs to the Book's frame, whose Node differs from ours.
+  if (node.nodeType !== 3) return start;
+  const text = node.textContent ?? "";
+  let offset = start.startOffset;
+  while (offset < text.length && /\s/.test(text.charAt(offset))) offset++;
+  if (offset < text.length) start.setStart(node, offset);
+  return start;
+}
+
 /** The start of a Screen's text, whitespace collapsed, for a Bookmark's snippet. */
 function screenText(range: Range): string {
   // Plenty of raw text to fill SCREEN_TEXT_LENGTH once runs of whitespace are collapsed.
@@ -325,7 +343,12 @@ function screenText(range: Range): string {
     .slice(0, SCREEN_TEXT_LENGTH);
 }
 
-/** Fade the Screen out, turn, and fade the new Screen in: FADE_DURATION in all. */
+/**
+ * Fade the Screen out, turn, and fade the new Screen in: FADE_DURATION in all.
+ * Settles once the turn is done, not after the fade-in: until it settles any
+ * Screen change counts as the turn, and a relayout during the fade-in (the
+ * reader's chrome hidden or shown) must not be saved as a Reading position.
+ */
 async function fadeAround({
   paginator,
   go,
@@ -348,7 +371,7 @@ async function fadeAround({
       easing: "ease-out",
     });
     out.cancel();
-    await back.finished.catch(() => {});
+    void back.finished.catch(() => {});
   }
 }
 

@@ -6,7 +6,7 @@ import {
   type Typeface,
 } from "@margin/core";
 import type { BookStyle } from "@margin/epub";
-import { useSyncExternalStore } from "react";
+import { useMediaQuery } from "./use-media-query";
 // The reading faces' Latin and Latin Extended files (regular, italic, bold,
 // bold italic) as @font-face rules, for the Book's frame to load as blob URLs.
 import atkinson400 from "@fontsource/atkinson-hyperlegible/latin-400.css?inline";
@@ -85,7 +85,7 @@ export function typefaceToken(typeface: Typeface): string {
 
 /**
  * Props for an element showing a reader theme: styles.css gives it the
- * theme's colours (--reader-bg, --ink and the rest).
+ * theme's palette (--reader-page, --ink and the rest).
  */
 export function readerThemeProps(theme: ReaderTheme): { "data-reader-theme": ReaderTheme } {
   return { "data-reader-theme": theme };
@@ -117,19 +117,7 @@ export function bookStyleOf({
   };
 }
 
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const query = matchMedia(REDUCED_MOTION);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
 /** Whether the user asks for reduced motion, kept up to date. */
 export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(
-    subscribeToReducedMotion,
-    () => matchMedia(REDUCED_MOTION).matches,
-    () => false,
-  );
+  return useMediaQuery("(prefers-reduced-motion: reduce)");
 }

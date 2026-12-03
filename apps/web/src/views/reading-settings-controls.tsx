@@ -99,7 +99,7 @@ function Field({
                 <span
                   aria-hidden="true"
                   {...readerThemeProps(theme)}
-                  className="size-4 rounded-full border border-line bg-(--reader-bg)"
+                  className="size-4 rounded-full border border-line bg-reader-page"
                 />
                 {t(`settings.theme.${theme}`)}
               </span>
@@ -230,7 +230,7 @@ export function ReadingSample({
   return (
     <div
       {...readerThemeProps(settings.theme)}
-      className="rounded-xl border border-line bg-(--reader-bg) px-[clamp(16px,4vw,40px)] py-6 text-ink"
+      className="rounded-xl border border-line bg-reader-page px-[clamp(16px,4vw,40px)] py-6 text-ink"
     >
       <p className="m-0" style={style}>
         {children}

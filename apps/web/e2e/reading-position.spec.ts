@@ -24,7 +24,7 @@ async function openBook(page: Page, title: string) {
 }
 
 async function backToLibrary(page: Page) {
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/library");
 }
 
@@ -48,25 +48,30 @@ async function bookFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-/** The number of the first numbered-lines line on screen, or 0 while a section is swapped in. */
-async function firstLineOnScreen(page: Page): Promise<number> {
+/** Numbers of the numbered-lines lines on screen, in reading order; empty while a section is swapped in. */
+async function linesOnScreen(page: Page): Promise<number[]> {
   try {
     const area = await readerArea(page).boundingBox();
     const frame = await bookFrame(page);
     const frameBox = await (await frame.frameElement()).boundingBox();
-    if (!area || !frameBox) return 0;
+    if (!area || !frameBox) return [];
     const lines = await frame.evaluate(() =>
       [...document.querySelectorAll("p[id^='line-']")].map((p) => {
         const rect = p.getBoundingClientRect();
         return { n: Number(p.id.slice("line-".length)), x: (rect.left + rect.right) / 2 };
       }),
     );
-    return (
-      lines.find(({ x }) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width)?.n ?? 0
-    );
+    return lines
+      .filter(({ x }) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width)
+      .map(({ n }) => n);
   } catch {
-    return 0;
+    return [];
   }
+}
+
+/** The number of the first numbered-lines line on screen, or 0 while a section is swapped in. */
+async function firstLineOnScreen(page: Page): Promise<number> {
+  return (await linesOnScreen(page))[0] ?? 0;
 }
 
 /** Turn forward until the footer shows a Page past `page`; returns the first line on screen. */
@@ -127,6 +132,45 @@ test("reopening a Book lands on the Screen it was left at", async ({ page }) => 
   await continueCard(page).getByRole("link", { name: "Resume" }).click();
 
   await expect(footer(page)).toContainText(`Page ${pageNumber} of 24`);
+  await expect.poll(() => firstLineOnScreen(page)).toBe(line);
+});
+
+test("hiding and showing the top bar and footer keeps the Reading position", async ({ page }) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  const line = await turnPastPage(page, 2);
+  const pageNumber = await footerPage(page);
+
+  // The page grows and shrinks, so the Book is laid out again around the same text.
+  await page.getByRole("button", { name: "Hide reader controls" }).click();
+  await expect(footer(page)).toBeHidden();
+  await expect.poll(() => linesOnScreen(page)).toContain(line);
+  await page.getByRole("button", { name: "Show reader controls" }).click();
+
+  await expect(footer(page)).toContainText(`Page ${pageNumber} of 24`);
+  await expect.poll(() => linesOnScreen(page)).toContain(line);
+  await backToLibrary(page);
+  await continueCard(page).getByRole("link", { name: "Resume" }).click();
+  await expect.poll(() => linesOnScreen(page)).toContain(line);
+});
+
+test("the Next screen button moves the Reading position", async ({ page }) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  let before = 0;
+  await expect.poll(async () => (before = await firstLineOnScreen(page))).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Next screen" }).click();
+  let line = 0;
+  await expect
+    .poll(async () => {
+      line = await firstLineOnScreen(page);
+      return line > 0 && line !== before;
+    })
+    .toBe(true);
+  await backToLibrary(page);
+
+  await continueCard(page).getByRole("link", { name: "Resume" }).click();
   await expect.poll(() => firstLineOnScreen(page)).toBe(line);
 });
 

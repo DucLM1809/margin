@@ -6,11 +6,11 @@ const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 
-/** Reader theme page colours and text colours, from the design tokens. */
+/** Reader theme page colours and text colours, from the design tokens (design canvas). */
 const THEMES = {
-  Day: { background: "rgb(251, 247, 240)", text: "rgb(26, 23, 20)" },
-  Paper: { background: "rgb(246, 231, 194)", text: "rgb(26, 23, 20)" },
-  Night: { background: "rgb(31, 58, 47)", text: "rgb(243, 236, 224)" },
+  Day: { background: "rgb(255, 253, 248)", text: "rgb(26, 23, 20)" },
+  Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
+  Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
 } as const;
 
 async function importBook(page: Page, file: string) {
@@ -124,9 +124,12 @@ async function turnForward(page: Page) {
   await expect.poll(async () => (await visibleLines(page))[0]?.n ?? before).not.toBe(before);
 }
 
-/** Space between the reader's left edge and the text on its first Screen. */
+/** The page the Book is laid out on: inside the backdrop's padding and turn buttons when wide. */
+const bookPage = (page: Page) => page.locator("foliate-paginator");
+
+/** Space between the page's left edge and the text on its first Screen. */
 async function textInset(page: Page): Promise<number> {
-  const area = await readerArea(page).boundingBox();
+  const area = await bookPage(page).boundingBox();
   const lefts = (await visibleLines(page)).map(({ left }) => left);
   if (!area || lefts.length === 0) return Number.NaN;
   return Math.round(Math.min(...lefts) - area.x);
@@ -146,8 +149,27 @@ function contrast(a: string, b: string): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-const readerBackground = (page: Page) =>
-  readerArea(page).evaluate((main) => getComputedStyle(main.parentElement ?? main).backgroundColor);
+/** The colour painted behind the Book's text: the nearest background around its frame. */
+async function readerBackground(page: Page): Promise<string> {
+  try {
+    const frame = await (await bookFrame(page)).frameElement();
+    return await frame.evaluate((element) => {
+      // Up through foliate-js's shadow root too.
+      const up = (at: Node): Element | null => {
+        const root = at.getRootNode();
+        return at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+      };
+      for (let at = up(element); at; at = up(at)) {
+        const colour = getComputedStyle(at).backgroundColor;
+        if (colour !== "rgba(0, 0, 0, 0)") return colour;
+      }
+      return "";
+    });
+  } catch {
+    // The frame was detached by a section change.
+    return "";
+  }
+}
 
 test("every control in the Text & theme sheet applies while the sheet is open", async ({
   page,
@@ -293,7 +315,7 @@ for (const change of [
           [...document.querySelectorAll("fieldset label")]
             .find((label) => label.textContent?.trim() === option)
             ?.querySelector("input");
-        const main = document.querySelector("main");
+        const main = document.querySelector("foliate-paginator");
         const iframe = frame instanceof HTMLIFrameElement ? frame : null;
         const doc = iframe?.contentDocument;
         const line = doc?.getElementById(`line-${target}`);
@@ -365,7 +387,7 @@ test("Reading settings persist across reloads and reopening", async ({ page }) =
   await expect(footer(page)).toContainText("Page ");
   await expect.poll(async () => (await textStyle(page))?.fontSize).toBe("22px");
 
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await openBook(page, "The Time Machine");
   await expect.poll(async () => (await textStyle(page))?.fontSize).toBe("22px");
   await expect.poll(async () => (await textStyle(page))?.fontFamily).toMatch(/^"?Source Serif 4/);
@@ -403,7 +425,7 @@ test("/settings edits the same Reading settings as the sheet, with a live sample
   ).toBeChecked();
   await choose(page, { setting: "Text size", option: "16 px" });
 
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(group(page, "Text size").getByRole("radio", { name: "16 px" })).toBeChecked();
   await expect(sampleText).toHaveCSS("font-size", "16px");
@@ -491,8 +513,11 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
     expect(schemes[0]).toBe(schemes[1]);
     await expect.poll(async () => (await textStyle(page))?.color).toBe(THEMES[theme].text);
     expect(contrast(THEMES[theme].text, background)).toBeGreaterThanOrEqual(4.5);
-    const footerColour = await footer(page).evaluate((el) => getComputedStyle(el).color);
-    expect(contrast(footerColour, background)).toBeGreaterThanOrEqual(4.5);
+    const footerColours = await footer(page).evaluate((el) => [
+      getComputedStyle(el).color,
+      getComputedStyle(el).backgroundColor,
+    ]);
+    expect(contrast(footerColours[0] ?? "", footerColours[1] ?? "")).toBeGreaterThanOrEqual(4.5);
 
     // Checked once the sheet has finished rising in, not halfway faded.
     await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
