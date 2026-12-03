@@ -1,6 +1,10 @@
 import type { ReadingSettings } from "@margin/core";
 import { t } from "../i18n/t";
-import { ReadingSettingsControls, type SettingField } from "./reading-settings-controls";
+import {
+  FIRST_SETTING_CONTROL,
+  ReadingSettingsControls,
+  type SettingField,
+} from "./reading-settings-controls";
 import { Sheet, type SheetPlacement } from "./sheet";
 
 const FIELDS: readonly SettingField[] = [
@@ -38,7 +42,7 @@ export function TextAndThemeSheet({
       placement={placement}
       title={t("reader.textAndTheme")}
       closeLabel={t("reader.closeTextAndTheme")}
-      initialFocus="input:checked"
+      initialFocus={FIRST_SETTING_CONTROL}
       onClose={onClose}
     >
       <ReadingSettingsControls

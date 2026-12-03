@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
+import { expectNoSeriousAxeIssues } from "./axe";
+import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -43,13 +45,6 @@ const group = (page: Page, name: string) => page.getByRole("group", { name });
 async function openSheet(page: Page) {
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet(page)).toBeVisible();
-}
-
-/** Pick an option in one of the sheet's (or the settings page's) radio groups. */
-async function choose(page: Page, { setting, option }: { setting: string; option: string }) {
-  const radio = group(page, setting).getByRole("radio", { name: option, exact: true });
-  await radio.check();
-  await expect(radio).toBeChecked();
 }
 
 /** The iframe holding the Book's current section. */
@@ -180,13 +175,13 @@ test("every control in the Text & theme sheet applies while the sheet is open", 
   await openSheet(page);
 
   // Defaults.
-  await expect(group(page, "Text size").getByRole("radio", { name: "18 px" })).toBeChecked();
+  await expect(textSizeStepper(page).value).toHaveText("18 px");
   await expect(group(page, "Theme").getByRole("radio", { name: "Paper" })).toBeChecked();
   await expect.poll(async () => (await textStyle(page))?.fontSize).toBe("18px");
   await expect.poll(async () => (await textStyle(page))?.lineHeight).toBe(1.6);
   await expect.poll(() => textInset(page)).toBe(26);
 
-  for (const size of [15, 16, 17, 18, 20, 22, 24]) {
+  for (const size of TEXT_SIZES) {
     await choose(page, { setting: "Text size", option: `${size} px` });
     await expect.poll(async () => (await textStyle(page))?.fontSize).toBe(`${size}px`);
   }
@@ -355,6 +350,9 @@ for (const change of [
     await turnForward(page);
     const line = await firstVisibleLine(page);
     await openSheet(page);
+    // One step short of 24 px, so the timed click is a single step up.
+    if (change.setting === "Text size")
+      await choose(page, { setting: "Text size", option: "22 px" });
     // Warm up: the first use of a typeface fetches its files once.
     await choose(page, { setting: "Typeface", option: "Atkinson Hyperlegible" });
     await choose(page, { setting: "Typeface", option: "Literata" });
@@ -366,12 +364,13 @@ for (const change of [
     // text 40px in) with the Reading position's line back on screen.
     const elapsed = await page.evaluate(
       async ({ frame, target, option }) => {
-        // A text size's radio is named by aria-label, the others by their label's text.
+        // A text size steps up with Larger text; the others are radios named by their label.
         const input =
-          document.querySelector<HTMLInputElement>(`input[aria-label="${option}"]`) ??
-          [...document.querySelectorAll("fieldset label")]
-            .find((label) => label.textContent?.trim() === option)
-            ?.querySelector("input");
+          option === "24 px"
+            ? document.querySelector<HTMLElement>('button[aria-label="Larger text"]')
+            : [...document.querySelectorAll("fieldset label")]
+                .find((label) => label.textContent?.trim() === option)
+                ?.querySelector("input");
         const main = document.querySelector("foliate-paginator");
         const iframe = frame instanceof HTMLIFrameElement ? frame : null;
         const doc = iframe?.contentDocument;
@@ -450,7 +449,7 @@ test("Reading settings persist across reloads and reopening", async ({ page }) =
   await expect.poll(async () => (await textStyle(page))?.fontFamily).toMatch(/^"?Source Serif 4/);
   await expect.poll(() => readerBackground(page)).toBe(THEMES.Night.background);
   await openSheet(page);
-  await expect(group(page, "Text size").getByRole("radio", { name: "22 px" })).toBeChecked();
+  await expect(textSizeStepper(page).value).toHaveText("22 px");
 });
 
 test("/settings edits the same Reading settings as the sheet, with a live sample", async ({
@@ -484,7 +483,7 @@ test("/settings edits the same Reading settings as the sheet, with a live sample
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Settings" }).click();
-  await expect(group(page, "Text size").getByRole("radio", { name: "16 px" })).toBeChecked();
+  await expect(textSizeStepper(page).value).toHaveText("16 px");
   await expect(sampleText).toHaveCSS("font-size", "16px");
 });
 
@@ -587,3 +586,162 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
     ).toEqual([]);
   });
 }
+
+test("the text-size Stepper steps through every size, live, and stops at each end", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  await openSheet(page);
+  const { value, smaller, larger } = textSizeStepper(page);
+  await expect(value).toHaveText("18 px");
+  // Opening the sheet focuses its first control.
+  await expect(smaller).toBeFocused();
+  // Each button is announced with the size it would change.
+  await expect(larger).toHaveAccessibleDescription("18 px");
+  await expect(smaller).toHaveAccessibleDescription("18 px");
+
+  for (const size of [...TEXT_SIZES].filter((s) => s < 18).reverse()) {
+    await smaller.click();
+    await expect(value).toHaveText(`${size} px`);
+    await expect.poll(async () => (await textStyle(page))?.fontSize).toBe(`${size}px`);
+  }
+  await expect(smaller).toBeDisabled();
+  await expect(larger).toBeEnabled();
+
+  // By keyboard: Enter steps up; at the largest size the button stays focused but does nothing.
+  await larger.focus();
+  for (const size of TEXT_SIZES.slice(1)) {
+    await page.keyboard.press("Enter");
+    await expect(value).toHaveText(`${size} px`);
+    await expect.poll(async () => (await textStyle(page))?.fontSize).toBe(`${size}px`);
+  }
+  await expect(larger).toBeDisabled();
+  await expect(larger).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(value).toHaveText("24 px");
+  await expect(larger).toHaveAccessibleDescription("24 px");
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(smaller).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(value).toHaveText("22 px");
+  await expect(larger).toBeEnabled();
+});
+
+test("each Reading settings control is named, shows its chosen value and works by keyboard", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  await openSheet(page);
+
+  for (const [setting, chosen] of [
+    ["Typeface", "Literata"],
+    ["Theme", "Paper"],
+    ["Line spacing", "Normal"],
+    ["Margins", "Normal"],
+    ["Page turn", "Fade"],
+  ] as const) {
+    const radios = group(page, setting).getByRole("radio");
+    await expect(radios.first()).toBeVisible();
+    await expect(group(page, setting).getByRole("radio", { checked: true })).toHaveAccessibleName(
+      chosen,
+    );
+    await expect(group(page, setting).getByRole("radio", { checked: true })).toHaveCount(1);
+  }
+
+  // Arrow keys move the choice within a group, and it applies at once.
+  await group(page, "Line spacing").getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(group(page, "Line spacing").getByRole("radio", { name: "Airy" })).toBeChecked();
+  await expect.poll(async () => (await textStyle(page))?.lineHeight).toBe(1.85);
+
+  await group(page, "Typeface").getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(group(page, "Typeface").getByRole("radio", { name: "Source Serif" })).toBeChecked();
+  await expect.poll(async () => (await textStyle(page))?.fontFamily).toMatch(/^"?Source Serif 4/);
+
+  await group(page, "Theme").getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(group(page, "Theme").getByRole("radio", { name: "Night" })).toBeChecked();
+  await expect.poll(() => readerBackground(page)).toBe(THEMES.Night.background);
+});
+
+test("segments are equal, with the chosen one raised", async ({ page }) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  await openSheet(page);
+  await settled(sheet(page));
+
+  for (const setting of ["Line spacing", "Margins", "Page turn"]) {
+    const segments = group(page, setting).locator("label");
+    const widths = await segments.evaluateAll((labels) =>
+      labels.map((label) => label.getBoundingClientRect().width),
+    );
+    expect(widths.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+    await expect(segments.filter({ has: page.locator("input:checked") })).not.toHaveCSS(
+      "box-shadow",
+      "none",
+    );
+    await expect(segments.filter({ has: page.locator("input:not(:checked)") }).first()).toHaveCSS(
+      "box-shadow",
+      "none",
+    );
+  }
+});
+
+test("typefaces are set in their own face, and theme tiles draw Aa in their theme", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  for (const where of ["sheet", "settings"] as const) {
+    if (where === "sheet") {
+      await openBook(page, "Numbered Lines");
+      await openSheet(page);
+    } else {
+      await page.goto("/settings");
+    }
+    for (const [option, face] of [
+      ["Literata", "Literata"],
+      ["Source Serif", "Source Serif 4"],
+      ["Atkinson Hyperlegible", "Atkinson Hyperlegible"],
+    ] as const) {
+      await expect(group(page, "Typeface").locator("label").filter({ hasText: option })).toHaveCSS(
+        "font-family",
+        new RegExp(`^"?${face}`),
+      );
+    }
+    for (const theme of ["Day", "Paper", "Night"] as const) {
+      const tile = group(page, "Theme")
+        .locator("label")
+        .filter({ has: page.getByRole("radio", { name: theme, exact: true }) })
+        .locator("[data-reader-theme]");
+      await expect(tile).toContainText("Aa");
+      await expect(tile).toContainText(theme);
+      await expect(tile).toHaveCSS("background-color", THEMES[theme].background);
+      await expect(tile).toHaveCSS("color", THEMES[theme].text);
+    }
+  }
+});
+
+test("Settings uses the same controls, with 0 serious axe issues in every theme", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await page.goto("/settings");
+  const { value, larger } = textSizeStepper(page);
+  await expect(value).toHaveText("18 px");
+  await larger.click();
+  await expect(value).toHaveText("20 px");
+  await expect(page.getByRole("figure", { name: "Sample" }).locator("p")).toHaveCSS(
+    "font-size",
+    "20px",
+  );
+
+  for (const theme of ["Day", "Paper", "Night"] as const) {
+    await choose(page, { setting: "Theme", option: theme });
+    await expectNoSeriousAxeIssues(page);
+  }
+});

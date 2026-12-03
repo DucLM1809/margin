@@ -108,6 +108,7 @@
   --radius-cover: var(--shape-book);
 
   --shadow-cover: var(--cover-shadow);
+  --shadow-raised: var(--raised-shadow);
   --shadow-reader-page: var(--reader-page-shadow);
   --shadow-reader-popover: var(--reader-popover-shadow);
 
