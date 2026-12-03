@@ -1,13 +1,16 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expectDecorativeArtwork, holdSplash } from "./artwork";
+import { expectDecorativeArtwork, holdSplash } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
   "../../../fixtures/epub/synthetic/no-cover.epub",
 );
+
+/** The art panel (520 px) and text column (480 px) sit side by side from here (welcome.tsx). */
+const WELCOME_COLUMNS_MIN_WIDTH = 1_000;
 
 const welcomeHeading = (page: Page) =>
   page.getByRole("heading", { level: 1, name: "Your books, read your way" });
@@ -45,6 +48,9 @@ test("the welcome shows its illustration, wordmark and tagline, and no footnote"
   await page.goto("/");
   await expect(welcomeHeading(page)).toBeVisible();
 
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Your books, read your way.", exact: true }),
+  ).toBeVisible();
   await expectDecorativeArtwork(page);
   const main = page.getByRole("main");
   await expect(main.getByText("Margin", { exact: true })).toBeVisible();
@@ -64,7 +70,7 @@ test("the welcome sets its illustration beside the text on wide windows, above i
   const artwork = await page.locator("img").boundingBox();
   const heading = await welcomeHeading(page).boundingBox();
   if (!artwork || !heading || !viewport) throw new Error("Welcome not laid out");
-  if (viewport.width >= 1_024) {
+  if (viewport.width >= WELCOME_COLUMNS_MIN_WIDTH) {
     expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
   } else {
     expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);

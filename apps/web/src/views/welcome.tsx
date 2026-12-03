@@ -8,7 +8,8 @@ import { Underline } from "./underline";
 /**
  * DesktopWelcome: shown once, on the first launch on this Device. The forest
  * panel with the illustration sits beside the text on wide windows and above it
- * on narrow ones. "I already have a library" stays hidden until Sync exists, and
+ * on narrow ones; the two flex bases (520 + 480 px) set where they wrap, and the
+ * welcome spec relies on that. "I already have a library" stays hidden until Sync exists, and
  * the body copy promises no Sync (ADR-0001).
  */
 export function WelcomeView() {
@@ -19,7 +20,7 @@ export function WelcomeView() {
 
   return (
     <div className="flex min-h-dvh flex-wrap bg-paper text-ink">
-      <div className="flex flex-[1_1_520px] items-center justify-center bg-forest px-[clamp(16px,4vw,64px)] py-14">
+      <div className="flex flex-[1_1_520px] items-center justify-center bg-forest px-[clamp(24px,4vw,64px)] py-14">
         <div className="flex aspect-[54/62] w-[min(100%,540px)] items-center justify-center rounded-sheet bg-paper p-7">
           <img
             src="/art/welcome-reader.svg"

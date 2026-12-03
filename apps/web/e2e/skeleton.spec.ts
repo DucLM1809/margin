@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artworkAnimation, expectDecorativeArtwork, holdSplash } from "./artwork";
+import { artworkAnimation, expectDecorativeArtwork, holdSplash } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 async function expectEmptyLibrary(page: Page) {
@@ -36,13 +36,10 @@ test("the splash still life rises in once, and holds still under reduced motion"
   await page.goto("/");
   await expectDecorativeArtwork(page);
 
-  expect(await artworkAnimation(page)).toBe("rise-in");
-  expect(
-    await page.locator("img").evaluate((img) => getComputedStyle(img).animationIterationCount),
-  ).toBe("1");
+  expect(await artworkAnimation(page)).toEqual({ name: "rise-in", iterations: "1" });
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(await artworkAnimation(page)).toBe("none");
+  expect((await artworkAnimation(page)).name).toBe("none");
 });
 
 test("the splash fits the window without sideways scrolling", async ({ page }) => {
