@@ -8,11 +8,23 @@ import { zipLoader } from "./zip";
 
 /**
  * The reader shows a Spread when its area is at least this wide (px), else one
- * Screen. The web app's wide layout (round turn buttons beside a framed page)
- * starts earlier, at WIDE_MIN_WIDTH (900 px window) in apps/web's reader view;
- * there the area is the page frame, so a Spread needs a window of about 1,184 px.
+ * Screen. The web app's wide layout starts earlier, at WIDE_MIN_WIDTH; there
+ * the area is the page frame, so a Spread needs a window of about 1,184 px, or
+ * about 1,484 px while the Contents side panel is open.
  */
 export const SPREAD_MIN_WIDTH = 1024;
+
+/** Width of the web app's Contents side panel on wide windows (px). */
+export const CONTENTS_PANEL_WIDTH = 300;
+
+/**
+ * Window width (px) from which the web app's reader takes its wide layout: the
+ * page framed on the backdrop with round Previous and Next buttons beside it
+ * (52 px each, 12 px gaps, 16 px padding: 160 px), Contents as a side panel and
+ * Text & theme as a popover. It is the narrowest window that holds the panel
+ * and a single Screen of at least 440 px beside it.
+ */
+export const WIDE_MIN_WIDTH = CONTENTS_PANEL_WIDTH + 160 + 440;
 
 /**
  * Book content may load nothing from the network and run no script: only the

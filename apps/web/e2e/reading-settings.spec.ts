@@ -40,7 +40,7 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "Text and theme" 
 const group = (page: Page, name: string) => page.getByRole("group", { name });
 
 async function openSheet(page: Page) {
-  await page.getByRole("button", { name: "Text and theme" }).click();
+  await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet(page)).toBeVisible();
 }
 
@@ -230,18 +230,54 @@ test("every control in the Text & theme sheet applies while the sheet is open", 
   await expect(sheet(page)).toBeVisible();
 });
 
-test("the Text & theme sheet closes with Close or Escape", async ({ page }) => {
+test("the Text & theme sheet closes with Close, Escape or its toggle", async ({ page }) => {
   await importBook(page, NUMBERED);
   await openBook(page, "Numbered Lines");
+  const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
 
   await openSheet(page);
   await page.getByRole("button", { name: "Close text and theme" }).click();
   await expect(sheet(page)).toBeHidden();
+  await expect(toggle).toBeFocused();
 
   await openSheet(page);
   await page.keyboard.press("Escape");
   await expect(sheet(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Text and theme" })).toBeFocused();
+  await expect(toggle).toBeFocused();
+
+  await openSheet(page);
+  await toggle.click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
+test("Text & theme is a popover under Aa on a wide window, a bottom sheet on a narrow one", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
+  const before = await readerArea(page).boundingBox();
+
+  await openSheet(page);
+  await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+  const viewport = page.viewportSize();
+  const box = await sheet(page).boundingBox();
+  const aa = await toggle.boundingBox();
+  if (!viewport || !box || !aa || !before) throw new Error("Reader not laid out");
+  // Either way it floats over the Book: the page keeps its size.
+  expect(await readerArea(page).boundingBox()).toEqual(before);
+  if (viewport.width >= 900) {
+    expect(Math.round(box.width)).toBe(330);
+    expect(box.y).toBeGreaterThanOrEqual(aa.y + aa.height);
+    expect(Math.abs(box.x + box.width - (aa.x + aa.width))).toBeLessThanOrEqual(1);
+    expect(Math.round(box.y + box.height)).toBeLessThan(viewport.height);
+    await expect(sheet(page)).toHaveCSS("background-color", "rgb(247, 240, 226)");
+    await expect(sheet(page)).not.toHaveCSS("box-shadow", "none");
+  } else {
+    expect(Math.round(box.y + box.height)).toBe(viewport.height);
+  }
 });
 
 test("the Screen keeps the Reading position as the text reflows, and Page labels stay", async ({

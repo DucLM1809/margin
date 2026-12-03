@@ -6,13 +6,14 @@ import {
   type ScreenPlace,
   type ScreenRange,
 } from "@margin/core";
-import { showBook, type BookStyle, type BookView } from "@margin/epub";
+import { showBook, WIDE_MIN_WIDTH, type BookStyle, type BookView } from "@margin/epub";
 import { Button, cn, IndeterminateBar } from "@margin/ui";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type PointerEvent,
   type MouseEvent,
 } from "react";
@@ -91,19 +92,13 @@ const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4
 const TURN_BUTTON =
   "flex size-[52px] shrink-0 items-center self-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
 
-/**
- * Window width from which the reader takes its wide layout: the page framed on
- * the backdrop, with round Previous and Next buttons beside it. It holds a
- * single Screen plus the buttons (or a Contents side panel); the Book's own
- * Spread starts later, at a 1,024 px reader area (SPREAD_MIN_WIDTH in
- * @margin/epub), so the page frame's width is what decides that.
- */
-const WIDE_MIN_WIDTH = 900;
-
 /** Shortest horizontal drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
 
-/** The sheet open over the Book, if any. */
+/**
+ * The sheet open with the Book, if any. On wide windows (WIDE_MIN_WIDTH in
+ * @margin/epub) Contents is a side panel and Text & theme a popover under Aa.
+ */
 type OpenSheet = "contents" | "text-and-theme" | null;
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
@@ -241,6 +236,17 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const toggleSheet = (which: Exclude<OpenSheet, null>) =>
     setSheet((open) => (open === which ? null : which));
 
+  const textAndTheme = (placement: ComponentProps<typeof TextAndThemeSheet>["placement"]) => (
+    <TextAndThemeSheet
+      id="text-and-theme"
+      placement={placement}
+      settings={readingSettings}
+      onChange={changeReadingSettings}
+      reducedMotion={reducedMotion}
+      onClose={() => setSheet(null)}
+    />
+  );
+
   const markFinished = () => {
     void library
       .markFinished(reading.book.id)
@@ -336,79 +342,83 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             <path d="M6 4h12v17l-6-4-6 4z" />
           </svg>
         </button>
-        <button
-          type="button"
-          aria-label={t("reader.textAndTheme")}
-          aria-expanded={sheet === "text-and-theme"}
-          aria-controls="text-and-theme"
-          className={cn(CHROME_BUTTON, "font-display text-lg font-extrabold")}
-          onClick={() => toggleSheet("text-and-theme")}
-        >
-          <span aria-hidden="true">Aa</span>
-        </button>
+        {/* The popover hangs from this wrapper, under Aa. */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            aria-label={t("reader.textAndTheme")}
+            aria-expanded={sheet === "text-and-theme"}
+            aria-controls="text-and-theme"
+            className={cn(CHROME_BUTTON, "font-display text-lg font-extrabold")}
+            onClick={() => toggleSheet("text-and-theme")}
+          >
+            <span aria-hidden="true">Aa</span>
+          </button>
+          {wide && sheet === "text-and-theme" ? textAndTheme("popover") : null}
+        </div>
       </header>
 
-      <main
-        aria-label={reading.book.title}
-        className={cn(
-          "flex min-h-0 flex-1 items-stretch justify-center",
-          wide && "gap-3 px-4 py-8",
-        )}
-      >
-        {wide ? <TurnButton direction="previous" onClick={prev} /> : null}
-        {/* The page frame: the Book on the page colour, framed on the backdrop when wide. */}
-        <div
+      {/*
+        The Contents side panel and the page share this row, so the page
+        narrows while the panel is open and the Book lays out again, keeping
+        the Reading position. Below the wide layout Contents is a bottom sheet.
+      */}
+      <div className="flex min-h-0 flex-1">
+        {sheet === "contents" ? (
+          <ContentsSheet
+            id="contents"
+            placement={wide ? "side" : "bottom"}
+            chapters={reading.chapters}
+            currentChapter={place?.chapter?.number ?? null}
+            bookmarks={bookmarks}
+            onGoTo={goTo}
+            onClose={() => setSheet(null)}
+          />
+        ) : null}
+        <main
+          aria-label={reading.book.title}
           className={cn(
-            "relative min-w-0 flex-1 bg-reader-page",
-            wide && "max-w-[1080px] rounded-sm shadow-reader-page",
+            "flex min-w-0 flex-1 items-stretch justify-center",
+            wide && "gap-3 px-4 py-8",
           )}
         >
-          <div ref={host} className="absolute inset-0" />
-          {/* Turn zones: left third back, right third forward, centre shows or hides the chrome. */}
+          {wide ? <TurnButton direction="previous" onClick={prev} /> : null}
+          {/* The page frame: the Book on the page colour, framed on the backdrop when wide. */}
           <div
-            className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none"
-            onPointerDown={swipe.onPointerDown}
-            onPointerUp={swipe.onPointerUp}
-            onClickCapture={swipe.onClickCapture}
+            className={cn(
+              "relative min-w-0 flex-1 bg-reader-page",
+              wide && "max-w-[1080px] rounded-sm shadow-reader-page",
+            )}
           >
-            <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
-            <button
-              type="button"
-              aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
-              aria-expanded={chromeShown}
-              aria-controls="reader-top-bar reader-footer"
-              className={TURN_ZONE}
-              onClick={() => setChromeShown((shown) => !shown)}
-            />
-            <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
+            <div ref={host} className="absolute inset-0" />
+            {/* Turn zones: left third back, right third forward, centre shows or hides the chrome. */}
+            <div
+              className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none"
+              onPointerDown={swipe.onPointerDown}
+              onPointerUp={swipe.onPointerUp}
+              onClickCapture={swipe.onClickCapture}
+            >
+              <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
+              <button
+                type="button"
+                aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
+                aria-expanded={chromeShown}
+                aria-controls="reader-top-bar reader-footer"
+                className={TURN_ZONE}
+                onClick={() => setChromeShown((shown) => !shown)}
+              />
+              <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
+            </div>
+            {atEnd ? (
+              <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
+            ) : null}
+            {place ? null : <LayingOut reading={reading} />}
           </div>
-          {atEnd ? (
-            <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
-          ) : null}
-          {place ? null : <LayingOut reading={reading} />}
-        </div>
-        {wide ? <TurnButton direction="next" onClick={next} /> : null}
-      </main>
-
-      {sheet === "text-and-theme" ? (
-        <TextAndThemeSheet
-          id="text-and-theme"
-          settings={readingSettings}
-          onChange={changeReadingSettings}
-          reducedMotion={reducedMotion}
-          onClose={() => setSheet(null)}
-        />
-      ) : null}
-      {sheet === "contents" ? (
-        <ContentsSheet
-          id="contents"
-          chapters={reading.chapters}
-          currentChapter={place?.chapter?.number ?? null}
-          bookmarks={bookmarks}
-          onGoTo={goTo}
-          onClose={() => setSheet(null)}
-        />
-      ) : null}
+          {wide ? <TurnButton direction="next" onClick={next} /> : null}
+        </main>
+      </div>
+      {/* Outside the top bar, so hiding the chrome leaves the sheet up. */}
+      {!wide && sheet === "text-and-theme" ? textAndTheme("bottom") : null}
 
       <footer
         hidden={!chromeShown}

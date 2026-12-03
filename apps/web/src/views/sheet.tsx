@@ -1,12 +1,40 @@
+import { CONTENTS_PANEL_WIDTH } from "@margin/epub";
+import { cn } from "@margin/ui";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /**
- * A reader sheet rising from the bottom edge. Non-modal, so the Book stays in
- * view behind it. On opening it focuses the first element matching
- * `initialFocus`; Escape or Close shuts it and returns focus to what opened it.
+ * Where a reader sheet sits: rising from the bottom edge (below the wide
+ * layout), as a side panel left of the page, or as a popover under its toggle.
+ */
+export type SheetPlacement = "bottom" | "side" | "popover";
+
+const PLACEMENTS: Record<SheetPlacement, { frame: string; surface: string }> = {
+  bottom: {
+    frame:
+      "fixed inset-x-0 top-auto bottom-0 z-20 mx-auto max-h-[min(78dvh,640px)] w-full max-w-[460px] rounded-t-sheet border border-b-0 shadow-reader-popover motion-safe:animate-[sheet-in_var(--motion-toast)_ease-out]",
+    surface: "bg-card",
+  },
+  // In the reader's row, so the page narrows beside it; top bar to footer.
+  side: {
+    frame: "static h-auto shrink-0 self-stretch border-0 border-r",
+    surface: "bg-reader-chrome",
+  },
+  // Anchored to the toggle's wrapper; kept clear of the footer.
+  popover: {
+    frame:
+      "absolute top-full right-0 left-auto z-20 mt-2 max-h-[calc(100dvh-152px)] w-[330px] max-w-[calc(100vw-16px)] rounded-xl border shadow-reader-popover motion-safe:animate-[popover-in_var(--motion-toast)_ease-out]",
+    surface: "bg-card",
+  },
+};
+
+/**
+ * A reader sheet. Non-modal, so the Book stays in view beside or behind it.
+ * On opening it focuses the first element matching `initialFocus`; Escape or
+ * Close shuts it and returns focus to what opened it.
  */
 export function Sheet({
   id,
+  placement,
   title,
   closeLabel,
   initialFocus,
@@ -14,6 +42,7 @@ export function Sheet({
   children,
 }: {
   id: string;
+  placement: SheetPlacement;
   title: string;
   closeLabel: string;
   /** CSS selector for what to focus on opening; the Close button when nothing matches. */
@@ -35,6 +64,7 @@ export function Sheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialFocus only matters on opening.
   }, []);
 
+  const { frame, surface } = PLACEMENTS[placement];
   return (
     <dialog
       ref={sheet}
@@ -46,9 +76,15 @@ export function Sheet({
         event.preventDefault();
         onClose();
       }}
-      className="fixed inset-x-0 top-auto bottom-0 z-20 m-0 mx-auto flex max-h-[min(78dvh,640px)] w-full max-w-[460px] flex-col overflow-y-auto rounded-t-sheet border border-b-0 border-line bg-card p-0 text-ink shadow-reader-popover motion-safe:animate-[sheet-in_var(--motion-toast)_ease-out]"
+      style={placement === "side" ? { width: CONTENTS_PANEL_WIDTH } : undefined}
+      className={cn("m-0 flex flex-col overflow-y-auto border-line p-0 text-ink", frame, surface)}
     >
-      <div className="sticky top-0 z-[1] flex items-center justify-between gap-3 bg-card px-5 pt-4 pb-2">
+      <div
+        className={cn(
+          "sticky top-0 z-[1] flex items-center justify-between gap-3 px-5 pt-4 pb-2",
+          surface,
+        )}
+      >
         <h2 id={`${id}-title`} className="m-0 font-display text-lg font-semibold">
           {title}
         </h2>
