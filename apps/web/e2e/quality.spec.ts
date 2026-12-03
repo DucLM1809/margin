@@ -222,7 +222,7 @@ for (const width of WIDTHS) {
 
     test("library with Books, its Add books panel and its empty results", async ({ page }) => {
       await importBooks(page, [TIME_MACHINE, NO_COVER]);
-      await page.getByRole("link", { name: "Go to your library" }).click();
+      await page.getByRole("link", { name: "Go to library" }).click();
       await openBook(page, "A Book Without a Cover");
       await page.keyboard.press("ArrowRight");
       await page.getByRole("link", { name: "Back to library" }).click();
@@ -246,7 +246,7 @@ for (const width of WIDTHS) {
 
     test("reader, its sheets and its last Screen", async ({ page }) => {
       await importBooks(page, [NO_COVER]);
-      await page.getByRole("link", { name: "Go to your library" }).click();
+      await page.getByRole("link", { name: "Go to library" }).click();
       await openBook(page, "A Book Without a Cover");
       await expectPassesQualityChecks(page);
 
@@ -305,7 +305,7 @@ for (const width of WIDTHS) {
 
     test("library offline", async ({ page, context }) => {
       await importBooks(page, [TIME_MACHINE]);
-      await page.getByRole("link", { name: "Go to your library" }).click();
+      await page.getByRole("link", { name: "Go to library" }).click();
       await context.setOffline(true);
       await expect(page.getByRole("status").filter({ hasText: "offline" })).toBeVisible();
       await expectPassesQualityChecks(page);

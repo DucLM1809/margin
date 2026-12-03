@@ -19,7 +19,7 @@ async function importBooks(page: Page, files: string[]) {
   await expect(page.getByRole("status").filter({ hasText: added })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("link", { name: "Go to your library" }).click();
+  await page.getByRole("link", { name: "Go to library" }).click();
   await expect(books(page).getByRole("listitem")).toHaveCount(files.length);
 }
 

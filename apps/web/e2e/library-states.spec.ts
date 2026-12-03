@@ -19,7 +19,7 @@ async function importAndOpen(page: Page, file: string) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose files" }).click();
   await (await chooser).setFiles(file);
-  await page.getByRole("link", { name: "Go to your library" }).click();
+  await page.getByRole("link", { name: "Go to library" }).click();
   await books(page).getByRole("listitem").first().getByRole("link").click();
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
   await page.getByRole("link", { name: "Back to library" }).click();

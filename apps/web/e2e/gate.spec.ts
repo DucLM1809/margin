@@ -95,7 +95,7 @@ test("after one online visit, the app imports and reads a Book with the network 
   await page.getByRole("button", { name: "Choose files" }).click();
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
-  await page.getByRole("link", { name: "Go to your library" }).click();
+  await page.getByRole("link", { name: "Go to library" }).click();
   await expect(books(page).getByRole("listitem")).toHaveCount(1);
 
   // Open it.
