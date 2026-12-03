@@ -10,7 +10,7 @@ const SECTION_TITLE = "m-0 mt-2 mb-1 px-2 text-[13px] font-bold tracking-wide te
 /**
  * The contents sheet: the Book's chapters with their start Pages, the current
  * one marked Reading, then its Bookmarks. Choosing either jumps there. A side
- * panel left of the page on wide windows, a bottom sheet below that.
+ * panel left of the page frame on wide windows, a bottom sheet below that.
  */
 export function ContentsSheet({
   id,

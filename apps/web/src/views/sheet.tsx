@@ -1,25 +1,31 @@
 import { CONTENTS_PANEL_WIDTH } from "@margin/epub";
 import { cn } from "@margin/ui";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 /**
  * Where a reader sheet sits: rising from the bottom edge (below the wide
- * layout), as a side panel left of the page, or as a popover under its toggle.
+ * layout), as a side panel left of the page frame, or as a popover under its toggle.
  */
 export type SheetPlacement = "bottom" | "side" | "popover";
 
-const PLACEMENTS: Record<SheetPlacement, { frame: string; surface: string }> = {
+const PLACEMENTS: Record<
+  SheetPlacement,
+  { frame: string; surface: string; style?: CSSProperties }
+> = {
   bottom: {
     frame:
       "fixed inset-x-0 top-auto bottom-0 z-20 mx-auto max-h-[min(78dvh,640px)] w-full max-w-[460px] rounded-t-sheet border border-b-0 shadow-reader-popover motion-safe:animate-[sheet-in_var(--motion-toast)_ease-out]",
     surface: "bg-card",
   },
-  // In the reader's row, so the page narrows beside it; top bar to footer.
+  // The Contents panel: in the reader's row, so the page frame narrows beside
+  // it (WIDE_MIN_WIDTH in @margin/epub counts its width); top bar to footer.
   side: {
     frame: "static h-auto shrink-0 self-stretch border-0 border-r",
     surface: "bg-reader-chrome",
+    style: { width: CONTENTS_PANEL_WIDTH },
   },
-  // Anchored to the toggle's wrapper; kept clear of the footer.
+  // Anchored to the toggle's wrapper. Its height leaves the top bar (64 px),
+  // the 8 px drop, the footer (up to 60 px) and 20 px of air: 152 px.
   popover: {
     frame:
       "absolute top-full right-0 left-auto z-20 mt-2 max-h-[calc(100dvh-152px)] w-[330px] max-w-[calc(100vw-16px)] rounded-xl border shadow-reader-popover motion-safe:animate-[popover-in_var(--motion-toast)_ease-out]",
@@ -29,8 +35,9 @@ const PLACEMENTS: Record<SheetPlacement, { frame: string; surface: string }> = {
 
 /**
  * A reader sheet. Non-modal, so the Book stays in view beside or behind it.
- * On opening it focuses the first element matching `initialFocus`; Escape or
- * Close shuts it and returns focus to what opened it.
+ * On opening it focuses the first element matching `initialFocus`; Escape
+ * (wherever focus is, since the reader may have moved on to the Book) or Close
+ * shuts it and returns focus to what opened it.
  */
 export function Sheet({
   id,
@@ -64,19 +71,24 @@ export function Sheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialFocus only matters on opening.
   }, []);
 
-  const { frame, surface } = PLACEMENTS[placement];
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const { frame, surface, style } = PLACEMENTS[placement];
   return (
     <dialog
       ref={sheet}
       id={id}
       open
       aria-labelledby={`${id}-title`}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClose();
-      }}
-      style={placement === "side" ? { width: CONTENTS_PANEL_WIDTH } : undefined}
+      style={style}
       className={cn("m-0 flex flex-col overflow-y-auto border-line p-0 text-ink", frame, surface)}
     >
       <div

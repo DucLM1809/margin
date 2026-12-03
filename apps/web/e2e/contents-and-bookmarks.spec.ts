@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
+import { isWide, settled } from "./reader-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
@@ -71,9 +72,6 @@ async function linesOnScreen(page: Page): Promise<number[]> {
 async function firstLineOnScreen(page: Page): Promise<number> {
   return (await linesOnScreen(page))[0] ?? 0;
 }
-
-/** Whether the window takes the reader's wide layout (WIDE_MIN_WIDTH in @margin/epub). */
-const isWide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
 
 /** Pick a Theme in the Text & theme sheet, then close it. */
 async function chooseTheme(page: Page, theme: "Day" | "Paper" | "Night") {
@@ -159,9 +157,7 @@ test("Contents is a side panel left of the page on a wide window, a bottom sheet
 
   await openContents(page);
   // A bottom sheet measured mid-rise would sit below the window's edge.
-  await contents(page).evaluate((sheet) =>
-    Promise.all(sheet.getAnimations().map((animation) => animation.finished)),
-  );
+  await settled(contents(page));
 
   const viewport = page.viewportSize();
   const panel = await contents(page).boundingBox();
@@ -281,6 +277,22 @@ test("Escape closes the contents and returns focus to the Contents button", asyn
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
 });
 
+test("Escape closes the contents with focus outside them, focus back on Contents", async ({
+  page,
+}) => {
+  await importAndOpen(page);
+  await openContents(page);
+  // Non-modal: the reader can use the top bar while the contents stay open.
+  await bookmarkToggle(page).click();
+  await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(1);
+  await expect(bookmarkToggle(page)).toBeFocused();
+
+  await page.keyboard.press("Escape");
+
+  await expect(contents(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
+});
+
 for (const theme of ["Day", "Paper", "Night"] as const) {
   for (const marked of [false, true]) {
     test(`Contents has no serious accessibility issues in ${theme}, ${marked ? "with a Bookmark" : "with no Bookmarks"}`, async ({
@@ -295,9 +307,7 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
       await openContents(page);
       await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(marked ? 1 : 0);
       // Measured mid-fade, the sheet's colours would be its background's.
-      await contents(page).evaluate((sheet) =>
-        Promise.all(sheet.getAnimations().map((animation) => animation.finished)),
-      );
+      await settled(contents(page));
 
       const { violations } = await new AxeBuilder({ page }).analyze();
       const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");

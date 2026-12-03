@@ -2,6 +2,7 @@ import { expect, test, type Frame, type Page } from "@playwright/test";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { isWide, settled } from "./reader-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -97,13 +98,6 @@ async function columnsOnScreen(page: Page): Promise<number> {
 
 function isSpread(page: Page): boolean {
   return (page.viewportSize()?.width ?? 0) >= SPREAD_MIN_WIDTH;
-}
-
-/** Window width at which the reader shows its round Previous and Next buttons. */
-const WIDE_MIN_WIDTH = 900;
-
-function isWide(page: Page): boolean {
-  return (page.viewportSize()?.width ?? 0) >= WIDE_MIN_WIDTH;
 }
 
 test("clicking a Book opens it at its first Screen with the reader chrome", async ({ page }) => {
@@ -314,7 +308,7 @@ test("the reader has no serious accessibility issues in any theme", async ({ pag
     const contents = page.getByRole("dialog", { name: "Contents" });
     await expect(contents).toBeVisible();
     // Checked once the sheet has finished rising in, not halfway faded.
-    await contents.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await settled(contents);
     await expectNoSeriousAxeIssues(page);
     await page.getByRole("button", { name: "Close contents" }).click();
   }

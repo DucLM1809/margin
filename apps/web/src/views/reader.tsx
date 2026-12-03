@@ -89,6 +89,8 @@ const CHROME_BUTTON =
   "flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-hover";
 // The focus ring sits inside the zone: the page frame's edges would clip one outside it.
 const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4";
+// WIDE_MIN_WIDTH in @margin/epub counts 160 px for these two buttons, the
+// gaps beside them and the reader area's padding (2 × 52 + 2 × 12 + 2 × 16).
 const TURN_BUTTON =
   "flex size-[52px] shrink-0 items-center self-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
 
@@ -236,16 +238,25 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const toggleSheet = (which: Exclude<OpenSheet, null>) =>
     setSheet((open) => (open === which ? null : which));
 
-  const textAndTheme = (placement: ComponentProps<typeof TextAndThemeSheet>["placement"]) => (
+  const closeSheet = useCallback(() => setSheet(null), []);
+
+  const textAndThemeSheet = (placement: ComponentProps<typeof TextAndThemeSheet>["placement"]) => (
     <TextAndThemeSheet
       id="text-and-theme"
       placement={placement}
       settings={readingSettings}
       onChange={changeReadingSettings}
       reducedMotion={reducedMotion}
-      onClose={() => setSheet(null)}
+      onClose={closeSheet}
     />
   );
+
+  const toggleChrome = () => {
+    // The popover hangs from the top bar: hiding the bar closes it, rather
+    // than leave it open unseen.
+    if (chromeShown && wide && sheet === "text-and-theme") setSheet(null);
+    setChromeShown(!chromeShown);
+  };
 
   const markFinished = () => {
     void library
@@ -354,12 +365,12 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           >
             <span aria-hidden="true">Aa</span>
           </button>
-          {wide && sheet === "text-and-theme" ? textAndTheme("popover") : null}
+          {wide && sheet === "text-and-theme" ? textAndThemeSheet("popover") : null}
         </div>
       </header>
 
       {/*
-        The Contents side panel and the page share this row, so the page
+        The Contents side panel and the page frame share this row, so the frame
         narrows while the panel is open and the Book lays out again, keeping
         the Reading position. Below the wide layout Contents is a bottom sheet.
       */}
@@ -372,7 +383,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             currentChapter={place?.chapter?.number ?? null}
             bookmarks={bookmarks}
             onGoTo={goTo}
-            onClose={() => setSheet(null)}
+            onClose={closeSheet}
           />
         ) : null}
         <main
@@ -405,7 +416,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
                 aria-expanded={chromeShown}
                 aria-controls="reader-top-bar reader-footer"
                 className={TURN_ZONE}
-                onClick={() => setChromeShown((shown) => !shown)}
+                onClick={toggleChrome}
               />
               <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
             </div>
@@ -417,8 +428,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           {wide ? <TurnButton direction="next" onClick={next} /> : null}
         </main>
       </div>
-      {/* Outside the top bar, so hiding the chrome leaves the sheet up. */}
-      {!wide && sheet === "text-and-theme" ? textAndTheme("bottom") : null}
+      {/* Outside the top bar, so hiding the chrome leaves the bottom sheet up. */}
+      {!wide && sheet === "text-and-theme" ? textAndThemeSheet("bottom") : null}
 
       <footer
         hidden={!chromeShown}
