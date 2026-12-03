@@ -6,7 +6,12 @@ import { BlobReader, ZipReader } from "foliate-js/vendor/zip.js";
 import { EpubRejection } from "./inspect";
 import { zipLoader } from "./zip";
 
-/** The reader shows a Spread when its area is at least this wide (px), else one Screen. */
+/**
+ * The reader shows a Spread when its area is at least this wide (px), else one
+ * Screen. The web app's wide layout (round turn buttons beside a framed page)
+ * starts earlier, at WIDE_MIN_WIDTH (900 px window) in apps/web's reader view;
+ * there the area is the page frame, so a Spread needs a window of about 1,184 px.
+ */
 export const SPREAD_MIN_WIDTH = 1024;
 
 /**
@@ -323,8 +328,7 @@ function startPastWhitespace(range: Range): Range {
   const start = range.cloneRange();
   start.collapse(true);
   const node = start.startContainer;
-  // Node.TEXT_NODE; the Range belongs to the Book's frame, whose Node differs from ours.
-  if (node.nodeType !== 3) return start;
+  if (node.nodeType !== node.TEXT_NODE) return start;
   const text = node.textContent ?? "";
   let offset = start.startOffset;
   while (offset < text.length && /\s/.test(text.charAt(offset))) offset++;

@@ -310,6 +310,13 @@ test("the reader has no serious accessibility issues in any theme", async ({ pag
     await page.getByRole("button", { name: "Close text and theme" }).click();
 
     await expectNoSeriousAxeIssues(page);
+    await page.getByRole("button", { name: "Contents" }).click();
+    const contents = page.getByRole("dialog", { name: "Contents" });
+    await expect(contents).toBeVisible();
+    // Checked once the sheet has finished rising in, not halfway faded.
+    await contents.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await expectNoSeriousAxeIssues(page);
+    await page.getByRole("button", { name: "Close contents" }).click();
   }
 });
 

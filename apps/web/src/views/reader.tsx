@@ -86,10 +86,10 @@ function OpenBook({ id }: { id: string }) {
 
 const CHROME_BUTTON =
   "flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-hover";
-// The focus ring sits inside the zone: the page's edges would clip one outside it.
+// The focus ring sits inside the zone: the page frame's edges would clip one outside it.
 const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4";
 const TURN_BUTTON =
-  "flex size-[52px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
+  "flex size-[52px] shrink-0 items-center self-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
 
 /**
  * Window width from which the reader takes its wide layout: the page framed on
@@ -355,10 +355,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           wide && "gap-3 px-4 py-8",
         )}
       >
-        {wide ? (
-          <TurnButton label={t("reader.previous")} direction="previous" onClick={prev} />
-        ) : null}
-        {/* The page: the Book on the page colour, framed on the backdrop when wide. */}
+        {wide ? <TurnButton direction="previous" onClick={prev} /> : null}
+        {/* The page frame: the Book on the page colour, framed on the backdrop when wide. */}
         <div
           className={cn(
             "relative min-w-0 flex-1 bg-reader-page",
@@ -389,7 +387,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           ) : null}
           {place ? null : <LayingOut reading={reading} />}
         </div>
-        {wide ? <TurnButton label={t("reader.next")} direction="next" onClick={next} /> : null}
+        {wide ? <TurnButton direction="next" onClick={next} /> : null}
       </main>
 
       {sheet === "text-and-theme" ? (
@@ -444,7 +442,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 }
 
 /**
- * A side third of the page that turns the Screen when tapped. Beside a round
+ * A side third of the page frame that turns the Screen when tapped. Beside a round
  * turn button (wide layout) it stays a pointer target only, so keyboards and
  * screen readers meet one Previous and one Next, not two of each.
  */
@@ -469,21 +467,19 @@ function TurnZone({
   );
 }
 
-/** A round Previous or Next button beside the page (wide layout), in the app document (ADR-0003). */
+/** A round Previous or Next button beside the page frame (wide layout), in the app document (ADR-0003). */
 function TurnButton({
-  label,
   direction,
   onClick,
 }: {
-  label: string;
   direction: "previous" | "next";
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      aria-label={label}
-      className={cn(TURN_BUTTON, "self-center")}
+      aria-label={t(direction === "previous" ? "reader.previous" : "reader.next")}
+      className={TURN_BUTTON}
       onClick={onClick}
     >
       <svg
