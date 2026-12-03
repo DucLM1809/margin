@@ -91,6 +91,15 @@
  * that theme: the backdrop behind the page, the page itself, its ink and
  * muted ink, the chrome bands and their lines, sheets and popovers, soft
  * fills, the accent and what sits on it, and the page and popover shadows.
+ *
+ * Each also has its own Highlight fills (Yellow, Green, Pink) and selection
+ * fill and outline, drawn behind the text: pale on the light pages, deep on
+ * Night's, so the text keeps at least 4.5:1 against them. Yellow and Green
+ * are the canvas's; Pink, which the canvas only shows on Day, follows them.
+ * They mix with the page keeping the darker of each channel (the lighter on
+ * Night), so each channel is at most the page's (at least, on Night): the
+ * fill then shows exactly as given. Night's Yellow is the canvas's #6a5418
+ * with its blue raised to the page's.
  */
 [data-reader-theme="day"] {
   --reader-backdrop: #ece4d6;
@@ -106,6 +115,11 @@
   --reader-hover: rgb(26 23 20 / 0.06);
   --reader-page-shadow: 0 1px 2px rgb(26 23 20 / 0.08), 0 16px 40px rgb(26 23 20 / 0.1);
   --reader-popover-shadow: 0 18px 44px rgb(26 23 20 / 0.18);
+  --reader-hl-yellow: #f6dd9a;
+  --reader-hl-green: #cfdcc4;
+  --reader-hl-pink: #f4cfc9;
+  --reader-selection: #f8d9c4;
+  --reader-selection-line: #e8611c;
 }
 
 [data-reader-theme="paper"] {
@@ -122,6 +136,11 @@
   --reader-hover: rgb(42 35 26 / 0.07);
   --reader-page-shadow: 0 1px 2px rgb(42 35 26 / 0.1), 0 16px 40px rgb(42 35 26 / 0.12);
   --reader-popover-shadow: 0 18px 44px rgb(42 35 26 / 0.2);
+  --reader-hl-yellow: #efc874;
+  --reader-hl-green: #c3d6bc;
+  --reader-hl-pink: #edbdb4;
+  --reader-selection: #f5d9c4;
+  --reader-selection-line: #e8611c;
 }
 
 [data-reader-theme="night"] {
@@ -138,4 +157,9 @@
   --reader-hover: rgb(232 223 207 / 0.08);
   --reader-page-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.35);
   --reader-popover-shadow: 0 18px 44px rgb(0 0 0 / 0.45);
+  --reader-hl-yellow: #6a541f;
+  --reader-hl-green: #2f5a45;
+  --reader-hl-pink: #713a3a;
+  --reader-selection: #633920;
+  --reader-selection-line: #f28a4e;
 }

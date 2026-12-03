@@ -182,17 +182,21 @@ test("the right third turns forward, the left third back", async ({ page }) => {
   expect(await lineAfterTurn(page, second)).toBe(first);
 });
 
-test("swiping turns Screens", async ({ page }) => {
+test("swiping with a touch turns Screens", async ({ page }) => {
   await importBook(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const area = await readerArea(page).boundingBox();
   if (!area) throw new Error("No reader area");
   const y = area.y + area.height / 2;
+  // Playwright's touchscreen only taps, so the swipe's pointer events are sent
+  // to the overlay over the Book, where the reader takes its input (ADR-0003).
+  const overlay = page.getByRole("button", { name: "Hide reader controls" });
   const swipe = async (from: number, to: number) => {
-    await page.mouse.move(area.x + area.width * from, y);
-    await page.mouse.down();
-    await page.mouse.move(area.x + area.width * to, y, { steps: 5 });
-    await page.mouse.up();
+    const touch = { pointerType: "touch", pointerId: 3, isPrimary: true, bubbles: true };
+    const at = (fraction: number) => ({ clientX: area.x + area.width * fraction, clientY: y });
+    await overlay.dispatchEvent("pointerdown", { ...touch, ...at(from) });
+    await overlay.dispatchEvent("pointermove", { ...touch, ...at((from + to) / 2) });
+    await overlay.dispatchEvent("pointerup", { ...touch, ...at(to) });
   };
   const first = await firstVisibleLine(page);
 

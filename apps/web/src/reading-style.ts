@@ -1,4 +1,5 @@
 import {
+  type HighlightColour,
   lineHeightOf,
   marginWidthOf,
   type ReaderTheme,
@@ -112,9 +113,49 @@ export function bookStyleOf({
     lineHeight: lineHeightOf(settings.lineSpacing),
     margin: marginWidthOf(settings.margins),
     color: tokens.getPropertyValue("--ink").trim(),
+    tone: toneOf(settings.theme),
+    selection: {
+      fill: tokens.getPropertyValue("--reader-selection").trim(),
+      outline: tokens.getPropertyValue("--reader-selection-line").trim(),
+    },
     // Under reduced motion nothing moves, whatever the Reading settings say.
     pageTurn: reducedMotion ? "none" : settings.pageTurn,
   };
+}
+
+/** Whether a reader theme's page is light with dark text, or dark with light text. */
+function toneOf(theme: ReaderTheme): BookStyle["tone"] {
+  switch (theme) {
+    case "day":
+    case "paper":
+      return "light";
+    case "night":
+      return "dark";
+    default: {
+      const _exhaustive: never = theme;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * The CSS fill of a Highlight colour on the reader theme showing (tokens.css):
+ * the Book's Highlights are drawn in the app's document, inside the themed
+ * reader, so the fill follows the theme without being drawn again.
+ */
+export function highlightFill(colour: HighlightColour): string {
+  switch (colour) {
+    case "YELLOW":
+      return "var(--reader-hl-yellow)";
+    case "GREEN":
+      return "var(--reader-hl-green)";
+    case "PINK":
+      return "var(--reader-hl-pink)";
+    default: {
+      const _exhaustive: never = colour;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Whether the user asks for reduced motion, kept up to date. */

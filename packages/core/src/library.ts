@@ -1,6 +1,7 @@
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
+import { inDrawingOrder, type Highlight, type HighlightColour } from "./highlights";
 import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
 import { parseReadingSettings, type ReadingSettings } from "./settings";
 import {
@@ -55,8 +56,8 @@ export interface Library {
   dismissImport(importId: string): void;
   /**
    * Take a Book off this Device: its file and cover are deleted and it leaves
-   * the library, but its record (Book status, Favorite), Reading position and
-   * Bookmarks are kept. Importing a file with the same content brings it back
+   * the library, but its record (Book status, Favorite), Reading position,
+   * Bookmarks and Highlights are kept. Importing a file with the same content brings it back
    * with all of them.
    */
   remove(bookId: string): Promise<void>;
@@ -78,6 +79,25 @@ export interface Library {
   addBookmark(bookmark: { bookId: string; cfi: string; text: string }): Promise<Bookmark | null>;
   /** Delete a Bookmark. */
   removeBookmark(bookmarkId: string): Promise<void>;
+  /**
+   * A Book's Highlights, the oldest first: the order they are drawn in, so
+   * where two overlap the newer is on top. Kept while the Book is removed.
+   */
+  highlights(bookId: string): Promise<Highlight[]>;
+  /**
+   * Highlight a text range (a range CFI) in a colour, keeping its text.
+   * Returns the Highlight, or null when the Book isn't in the library.
+   */
+  addHighlight(highlight: {
+    bookId: string;
+    cfi: string;
+    colour: HighlightColour;
+    text: string;
+  }): Promise<Highlight | null>;
+  /** Change a Highlight's colour; it keeps its place among the Highlights over and under it. */
+  recolourHighlight(change: { highlightId: string; colour: HighlightColour }): Promise<void>;
+  /** Delete a Highlight. */
+  deleteHighlight(highlightId: string): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
   /** Make a Book a favorite, or stop it being one. */
@@ -436,6 +456,38 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     removeBookmark(bookmarkId) {
       return write(() => db.bookmarks.delete(bookmarkId));
+    },
+    async highlights(bookId) {
+      await writes;
+      return inDrawingOrder(await db.highlights.where("bookId").equals(bookId).toArray());
+    },
+    addHighlight({ bookId, cfi, colour, text }) {
+      return write(() =>
+        db.transaction("rw", db.books, db.highlights, async () => {
+          const record = await db.books.get(bookId);
+          if (!record || record.removedAt !== null) return null;
+          const now = stamp();
+          const highlight: Highlight = {
+            id: crypto.randomUUID(),
+            bookId,
+            cfi,
+            colour,
+            text,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await db.highlights.add(highlight);
+          return highlight;
+        }),
+      );
+    },
+    recolourHighlight({ highlightId, colour }) {
+      return write(async () => {
+        await db.highlights.update(highlightId, { colour, updatedAt: Date.now() });
+      });
+    },
+    deleteHighlight(highlightId) {
+      return write(() => db.highlights.delete(highlightId));
     },
     markFinished(bookId) {
       return write(() =>

@@ -2,30 +2,38 @@ import {
   isOnScreen,
   type BookStatus,
   type Bookmark,
+  type Highlight,
+  type HighlightColour,
   type ReadingBook,
   type ScreenPlace,
   type ScreenRange,
 } from "@margin/core";
-import { showBook, WIDE_MIN_WIDTH, type BookStyle, type BookView } from "@margin/epub";
-import { Button, cn, IndeterminateBar } from "@margin/ui";
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type PointerEvent,
-  type MouseEvent,
-} from "react";
+  showBook,
+  WIDE_MIN_WIDTH,
+  type BookStyle,
+  type BookView,
+  type Box,
+  type TextSelection,
+} from "@margin/epub";
+import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
-import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
+import {
+  bookStyleOf,
+  highlightFill,
+  readerThemeProps,
+  usePrefersReducedMotion,
+} from "../reading-style";
 import { useMediaQuery } from "../use-media-query";
 import { BookError, type BookProblem } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
 import { LibraryLink } from "./library-link";
 import { Cover } from "./cover";
+import { HighlightPopover } from "./highlight-popover";
+import { useReaderGestures } from "./reader-gestures";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
 type ReaderState =
@@ -107,14 +115,23 @@ const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4
 const TURN_BUTTON =
   "flex size-[52px] shrink-0 items-center self-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
 
-/** Shortest horizontal drag that counts as a swipe (px). */
-const SWIPE_MIN_DISTANCE = 40;
-
 /**
  * The sheet open with the Book, if any. On wide windows (WIDE_MIN_WIDTH in
  * @margin/epub) Contents is a side panel and Text & theme a popover under Aa.
  */
 type OpenSheet = "contents" | "text-and-theme" | null;
+
+/**
+ * What the Highlight popover is open on, if anything: text just selected,
+ * not yet highlighted, or a Highlight that was tapped (or just made).
+ */
+type Annotating =
+  | { kind: "none" }
+  | { kind: "selection"; selection: TextSelection }
+  | { kind: "highlight"; highlight: Highlight; box: Box };
+
+/** How long a Toast stays up (ms). */
+const TOAST_DURATION = 3000;
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
@@ -124,6 +141,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const reducedMotion = usePrefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  const pageFrame = useRef<HTMLDivElement>(null);
   const view = useRef<BookView | null>(null);
   // How the text should look now; the Book is shown with it, then kept in step.
   const style = useRef<BookStyle | null>(null);
@@ -138,6 +156,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const [screens, setScreens] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  // The Highlights as the Book draws them, for a Book shown after they load.
+  const drawnHighlights = useRef<Highlight[]>([]);
+  const [annotating, setAnnotating] = useState<Annotating>({ kind: "none" });
+  const [toast, setToast] = useState<string | null>(null);
 
   // Before showing the Book below, so it opens with the Reading settings.
   useEffect(() => {
@@ -160,6 +183,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       style: initialStyle,
       onRelocate: ({ cfi, end, text, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
+        // A selection or an open Highlight belongs to the Screen it was on.
+        shown?.clearSelection();
+        setAnnotating({ kind: "none" });
         setPlace(reading.locate(cfi));
         setScreen({ start: cfi, end, text });
         setAtEnd(lastScreen);
@@ -174,6 +200,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         if (cancelled) return bookView.destroy();
         shown = bookView;
         view.current = bookView;
+        bookView.setHighlights(drawnOf(drawnHighlights.current));
         // Reading settings changed while the Book was being laid out.
         if (style.current && style.current !== initialStyle) {
           void bookView.setStyle(style.current).catch(() => {});
@@ -202,6 +229,109 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
   }, [library, reading]);
 
+  useEffect(() => {
+    let cancelled = false;
+    library
+      .highlights(reading.book.id)
+      .then((saved) => {
+        if (!cancelled) setHighlights(saved);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [library, reading]);
+
+  useEffect(() => {
+    drawnHighlights.current = highlights;
+    view.current?.setHighlights(drawnOf(highlights));
+  }, [highlights]);
+
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = window.setTimeout(() => setToast(null), TOAST_DURATION);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const closeAnnotating = useCallback(() => {
+    view.current?.clearSelection();
+    setAnnotating({ kind: "none" });
+  }, []);
+
+  const refreshHighlights = async () => {
+    setHighlights(await library.highlights(reading.book.id));
+  };
+
+  const pickColour = async (colour: HighlightColour) => {
+    try {
+      switch (annotating.kind) {
+        case "none":
+          return;
+        case "selection": {
+          const { selection } = annotating;
+          const saved = await library.addHighlight({
+            bookId: reading.book.id,
+            cfi: selection.cfi,
+            colour,
+            text: selection.text,
+          });
+          view.current?.clearSelection();
+          await refreshHighlights();
+          setAnnotating(
+            saved ? { kind: "highlight", highlight: saved, box: selection.box } : { kind: "none" },
+          );
+          return;
+        }
+        case "highlight": {
+          const { highlight, box } = annotating;
+          if (highlight.colour === colour) return;
+          await library.recolourHighlight({ highlightId: highlight.id, colour });
+          await refreshHighlights();
+          setAnnotating({ kind: "highlight", highlight: { ...highlight, colour }, box });
+          return;
+        }
+        default: {
+          const _exhaustive: never = annotating;
+          return _exhaustive;
+        }
+      }
+    } catch {
+      // Unchanged: the Book keeps showing what is saved.
+    }
+  };
+
+  const copy = async () => {
+    const text =
+      annotating.kind === "selection"
+        ? annotating.selection.text
+        : annotating.kind === "highlight"
+          ? annotating.highlight.text
+          : null;
+    if (text === null) return;
+    closeAnnotating();
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast(t("highlight.copied"));
+    } catch {
+      // The browser refused the clipboard: nothing was copied, so nothing to confirm.
+    }
+  };
+
+  const deleteHighlight = async (highlightId: string) => {
+    closeAnnotating();
+    try {
+      await library.deleteHighlight(highlightId);
+      await refreshHighlights();
+    } catch {
+      // Unchanged: the Highlight stays drawn while it stays saved.
+    }
+  };
+
+  const openHighlight = ({ id, box }: { id: string; box: Box }) => {
+    const highlight = highlights.find((saved) => saved.id === id);
+    if (highlight) setAnnotating({ kind: "highlight", highlight, box });
+  };
+
   const next = useCallback(() => void view.current?.next(), []);
   const prev = useCallback(() => void view.current?.prev(), []);
 
@@ -211,16 +341,25 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       // Arrow keys inside a control (the sheet's radio groups) belong to it.
       if (event.target instanceof Element && event.target.closest("input, select, textarea"))
         return;
-      if (event.key === "ArrowRight" || event.key === "PageDown") next();
+      if (event.key === "Escape" && annotating.kind !== "none") closeAnnotating();
+      else if (event.key === "ArrowRight" || event.key === "PageDown") next();
       else if (event.key === "ArrowLeft" || event.key === "PageUp") prev();
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [next, prev]);
+  }, [next, prev, annotating.kind, closeAnnotating]);
 
-  const swipe = useSwipe({ onForward: next, onBack: prev });
+  const gestures = useReaderGestures({
+    view,
+    open: annotating.kind !== "none",
+    onForward: next,
+    onBack: prev,
+    onSelect: (selection) => setAnnotating({ kind: "selection", selection }),
+    onOpenHighlight: openHighlight,
+    onDismiss: closeAnnotating,
+  });
 
   // The Bookmarks on the Screen showing now: the toggle removes these, or adds one.
   const onScreen = screen ? bookmarks.filter(({ cfi }) => isOnScreen({ cfi, screen })) : [];
@@ -390,18 +529,26 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           {wide ? <TurnButton direction="previous" onClick={prev} /> : null}
           {/* The page frame: the Book on the page colour, framed on the backdrop when wide. */}
           <div
+            ref={pageFrame}
             className={cn(
               "relative min-w-0 flex-1 bg-reader-page",
               wide && "max-w-[1080px] rounded-sm shadow-reader-page",
             )}
           >
             <div ref={host} className="absolute inset-0" />
-            {/* Turn zones: left third back, right third forward, centre shows or hides the chrome. */}
+            {/*
+              Turn zones: left third back, right third forward, centre shows or
+              hides the chrome. Text is selected and Highlights opened from here
+              too (ADR-0004), as the Book's frame takes no input.
+            */}
             <div
-              className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none"
-              onPointerDown={swipe.onPointerDown}
-              onPointerUp={swipe.onPointerUp}
-              onClickCapture={swipe.onClickCapture}
+              className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none [-webkit-touch-callout:none]"
+              onPointerDown={gestures.onPointerDown}
+              onPointerMove={gestures.onPointerMove}
+              onPointerUp={gestures.onPointerUp}
+              onPointerCancel={gestures.onPointerCancel}
+              onContextMenu={gestures.onContextMenu}
+              onClickCapture={gestures.onClickCapture}
             >
               <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
               <button
@@ -414,6 +561,25 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
               />
               <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
             </div>
+            {annotating.kind === "selection" ? (
+              <HighlightPopover
+                frame={pageFrame}
+                box={annotating.selection.box}
+                colour={null}
+                onPick={(colour) => void pickColour(colour)}
+                onCopy={() => void copy()}
+              />
+            ) : null}
+            {annotating.kind === "highlight" ? (
+              <HighlightPopover
+                frame={pageFrame}
+                box={annotating.box}
+                colour={annotating.highlight.colour}
+                onPick={(colour) => void pickColour(colour)}
+                onCopy={() => void copy()}
+                onDelete={() => void deleteHighlight(annotating.highlight.id)}
+              />
+            ) : null}
             {atEnd ? (
               <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
             ) : null}
@@ -447,6 +613,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           </>
         ) : null}
       </footer>
+      <Toast className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4">
+        {toast}
+      </Toast>
       <p role="status" className="sr-only">
         {place ? t("reader.page", { page: place.page, pageCount: place.pageCount }) : ""}
         {/* A changed text node makes screen readers announce the same words again. */}
@@ -561,35 +730,7 @@ function LastScreen({
   );
 }
 
-/**
- * A horizontal drag over the turn zones turns the Screen (right to left goes
- * forward) and swallows the click that would otherwise follow it.
- */
-function useSwipe({ onForward, onBack }: { onForward: () => void; onBack: () => void }) {
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const swiped = useRef(false);
-
-  return {
-    onPointerDown: (event: PointerEvent) => {
-      start.current = { x: event.clientX, y: event.clientY };
-      swiped.current = false;
-    },
-    onPointerUp: (event: PointerEvent) => {
-      const from = start.current;
-      start.current = null;
-      if (!from) return;
-      const dx = event.clientX - from.x;
-      const dy = event.clientY - from.y;
-      if (Math.abs(dx) < SWIPE_MIN_DISTANCE || Math.abs(dx) <= Math.abs(dy)) return;
-      swiped.current = true;
-      if (dx < 0) onForward();
-      else onBack();
-    },
-    onClickCapture: (event: MouseEvent) => {
-      if (!swiped.current) return;
-      swiped.current = false;
-      event.preventDefault();
-      event.stopPropagation();
-    },
-  };
+/** Highlights as the Book draws them: in drawing order, each in its colour's fill. */
+function drawnOf(highlights: readonly Highlight[]) {
+  return highlights.map(({ id, cfi, colour }) => ({ id, cfi, fill: highlightFill(colour) }));
 }
