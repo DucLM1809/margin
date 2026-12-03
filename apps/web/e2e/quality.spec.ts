@@ -220,7 +220,7 @@ for (const width of WIDTHS) {
       await expectPassesQualityChecks(page);
     });
 
-    test("library with Books, its Add books sheet and its empty results", async ({ page }) => {
+    test("library with Books, its Add books panel and its empty results", async ({ page }) => {
       await importBooks(page, [TIME_MACHINE, NO_COVER]);
       await page.getByRole("link", { name: "Go to your library" }).click();
       await openBook(page, "A Book Without a Cover");
@@ -230,15 +230,15 @@ for (const width of WIDTHS) {
       await expectPassesQualityChecks(page);
 
       await page.getByRole("button", { name: "Add books" }).click();
-      await expect(page.getByRole("dialog", { name: "Add books" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Drop .epub files here" })).toBeVisible();
       await expectPassesQualityChecks(page);
-      await page.getByRole("button", { name: "Close add books" }).click();
+      await page.getByRole("button", { name: "Add books" }).click();
 
-      await page.getByRole("searchbox", { name: "Search by title or author" }).fill("zzz");
+      await page.getByRole("searchbox", { name: "Search titles and authors" }).fill("zzz");
       await expect(page.getByText("No books match that search.")).toBeVisible();
       await expectPassesQualityChecks(page);
 
-      await page.getByRole("searchbox", { name: "Search by title or author" }).fill("");
+      await page.getByRole("searchbox", { name: "Search titles and authors" }).fill("");
       await page.getByRole("button", { name: /^Favorites/ }).click();
       await expect(page.getByText("No favorites yet.")).toBeVisible();
       await expectPassesQualityChecks(page);

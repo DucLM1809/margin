@@ -37,12 +37,19 @@ async function startReading(page: Page, title: string) {
   await expect(page).toHaveURL("/library");
 }
 
+async function expectNoSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const bookCard = (page: Page, title: string) =>
   books(page).getByRole("listitem").filter({ hasText: title });
 const filters = (page: Page) => page.getByRole("group", { name: "Filter books" });
 const chip = (page: Page, name: string) => filters(page).getByRole("button", { name });
-const search = (page: Page) => page.getByRole("searchbox", { name: "Search by title or author" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search titles and authors" });
 const shownTitles = (page: Page) => books(page).getByRole("heading").allTextContents();
 
 test("the header counts the Books and those in progress", async ({ page }) => {
@@ -52,6 +59,26 @@ test("the header counts the Books and those in progress", async ({ page }) => {
   await startReading(page, "The Time Machine");
 
   await expect(page.getByText("3 books, 1 in progress")).toBeVisible();
+});
+
+test("the header holds the title, the summary, search and an ink Add books button", async ({
+  page,
+}) => {
+  await importBooks(page, [TIME_MACHINE, AWAKENING]);
+
+  await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+  await expect(page.getByText("2 books, 0 in progress")).toBeVisible();
+  await expect(search(page)).toHaveAttribute("placeholder", "Search titles and authors");
+  await expect(page.getByRole("button", { name: "Add books" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  // Search sits in the header, above the chips, not beside them.
+  const searchBox = await search(page).boundingBox();
+  const chips = await filters(page).boundingBox();
+  expect(searchBox && chips && searchBox.y + searchBox.height <= chips.y).toBe(true);
+
+  await expectNoSidewaysScroll(page);
 });
 
 test("filter chips show live counts and narrow the grid, one at a time", async ({ page }) => {
@@ -167,8 +194,5 @@ test("the library with chips, search and hearts has no serious axe issues", asyn
   const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expectNoSidewaysScroll(page);
 });

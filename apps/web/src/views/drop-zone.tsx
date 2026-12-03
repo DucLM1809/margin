@@ -1,5 +1,5 @@
 import { EPUB_FILE_ACCEPT } from "@margin/epub";
-import { Button, cn } from "@margin/ui";
+import { Button, cn, type ButtonProps } from "@margin/ui";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { t, tPlural } from "../i18n/t";
@@ -56,11 +56,14 @@ function useImport(): (files: readonly File[]) => string[] {
 export function DropZone({
   labelledBy,
   initialLeftOut = [],
+  chooseVariant,
   className,
   children,
 }: {
   /** Id of the heading that names the drop zone. */
   labelledBy: string;
+  /** How "Choose files" is drawn: ink by default, outline beside an ink main action. */
+  chooseVariant?: ButtonProps["variant"];
   /** Files already left out by the drop that opened this view. */
   initialLeftOut?: readonly string[];
   className?: string;
@@ -127,7 +130,9 @@ export function DropZone({
             take(files);
           }}
         />
-        <Button onClick={() => input.current?.click()}>{t("import.chooseFiles")}</Button>
+        <Button variant={chooseVariant} onClick={() => input.current?.click()}>
+          {t("import.chooseFiles")}
+        </Button>
         <LeftOut names={leftOut} />
       </div>
     </section>

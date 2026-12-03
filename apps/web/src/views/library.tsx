@@ -7,7 +7,7 @@ import {
   type ShelfFilter,
 } from "@margin/core";
 import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField, Skeleton } from "@margin/ui";
-import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
@@ -16,7 +16,6 @@ import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
-import { Sheet } from "./sheet";
 import { Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
 
@@ -61,6 +60,13 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
 function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
   const [last] = recent;
   const counts = useMemo(() => shelfCounts(books), [books]);
+  const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
+  const addBooksToggle = useRef<HTMLButtonElement>(null);
+  const closeAddBooks = () => {
+    setAdding(false);
+    addBooksToggle.current?.focus();
+  };
   return (
     <>
       <LibraryHeader
@@ -68,14 +74,57 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
           { key: "library.summary", count: counts.all },
           { books: counts.all, reading: counts.reading },
         )}
-        action={<AddBooks />}
+        searchField={
+          <SearchField
+            aria-label={t("library.search")}
+            placeholder={t("library.search.placeholder")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className={cn(HEADER_SEARCH, "[&_input]:h-(--header-control)")}
+          />
+        }
+        action={
+          <Button
+            ref={addBooksToggle}
+            className={HEADER_BUTTON}
+            aria-expanded={adding}
+            aria-controls={adding ? ADD_BOOKS_PANEL : undefined}
+            onClick={() => setAdding((open) => !open)}
+            onKeyDown={(event) => {
+              if (!adding || event.key !== "Escape") return;
+              event.preventDefault();
+              closeAddBooks();
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              className="text-on-ink-2"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            {t("library.addBooks")}
+          </Button>
+        }
       />
+      {adding ? <AddBooksPanel onClose={closeAddBooks} /> : null}
       {last ? <ContinueReading book={last} /> : null}
       {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
-      <BrowseShelf books={books} counts={counts} />
+      <BrowseShelf books={books} counts={counts} search={search} />
     </>
   );
 }
+
+const ADD_BOOKS_PANEL = "add-books";
+/** The header's search field, full width on a phone and up to 360 px beside the title. */
+const HEADER_SEARCH = "min-w-[200px] grow basis-[360px] sm:grow-0";
+const HEADER_BUTTON = "h-(--header-control) pr-5 pl-4 text-[15px]";
 
 /**
  * DesktopStateLoading: the library's shape while its Books are read, so
@@ -89,7 +138,8 @@ function LibrarySkeleton() {
       </p>
       <LibraryHeader
         subtitle={<Skeleton className="h-[1.1em] w-[8em]" />}
-        action={<Skeleton className="h-11 w-[132px]" />}
+        searchField={<Skeleton className={cn("h-(--header-control)", HEADER_SEARCH)} />}
+        action={<Skeleton className="h-(--header-control) w-[138px]" />}
       />
       <ContinueBand data-testid="continue-skeleton" cover={<CoverSkeleton />}>
         <Skeleton className="h-5 w-[9em]" />
@@ -112,13 +162,10 @@ function LibrarySkeleton() {
         </div>
       </section>
       <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          <div className="flex flex-wrap gap-2">
-            {SKELETON_CHIPS.map((slot) => (
-              <Skeleton key={slot} className="h-9 w-[76px] rounded-chip" />
-            ))}
-          </div>
-          <Skeleton className="h-11 w-full sm:w-[min(100%,300px)]" />
+        <div className="flex flex-wrap gap-2">
+          {SKELETON_CHIPS.map((slot) => (
+            <Skeleton key={slot} className="h-9 w-[76px] rounded-chip" />
+          ))}
         </div>
         <div data-testid="grid-skeleton" className={SHELF_GRID}>
           {SKELETON_GRID.map((slot) => (
@@ -178,10 +225,17 @@ const FILTER_EMPTY: Record<ShelfFilter, MessageKey> = {
   favorites: "library.noFavorites",
 };
 
-/** The grid, narrowed by one filter chip and a search by title or author. */
-function BrowseShelf({ books, counts }: { books: Book[]; counts: ShelfCounts }) {
+/** The grid, narrowed by one filter chip and the header's search by title or author. */
+function BrowseShelf({
+  books,
+  counts,
+  search,
+}: {
+  books: Book[];
+  counts: ShelfCounts;
+  search: string;
+}) {
   const [filter, setFilter] = useState<ShelfFilter>("all");
-  const [search, setSearch] = useState("");
   const shown = useMemo(() => browseShelf({ books, filter, search }), [books, filter, search]);
   // No favorites at all says how to add one, even mid-search.
   const noFavorites = filter === "favorites" && counts.favorites === 0;
@@ -190,26 +244,17 @@ function BrowseShelf({ books, counts }: { books: Book[]; counts: ShelfCounts }) 
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-        <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
-          {SHELF_FILTERS.map((option) => (
-            <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
-              {t(FILTER_LABELS[option])}{" "}
-              <span
-                className={cn("tabular-nums", option === filter ? "text-on-ink-2" : "text-ink-2")}
-              >
-                {formatNumber(counts[option])}
-              </span>
-            </Chip>
-          ))}
-        </div>
-        <SearchField
-          aria-label={t("library.search")}
-          placeholder={t("library.search.placeholder")}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="w-full sm:w-[min(100%,300px)]"
-        />
+      <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
+        {SHELF_FILTERS.map((option) => (
+          <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
+            {t(FILTER_LABELS[option])}{" "}
+            <span
+              className={cn("tabular-nums", option === filter ? "text-on-ink-2" : "text-ink-2")}
+            >
+              {formatNumber(counts[option])}
+            </span>
+          </Chip>
+        ))}
       </div>
       {shown.length > 0 ? <Shelf books={shown} /> : null}
       {/* Always in the page, so screen readers hear the message when it appears. */}
@@ -288,10 +333,23 @@ function RecentBooks({ books }: { books: Book[] }) {
   );
 }
 
-function LibraryHeader({ subtitle, action }: { subtitle?: ReactNode; action?: ReactNode }) {
+/**
+ * DesktopLibrary's header: the title over a hand-lettered summary, then search
+ * and the main action, wrapping under the title on a narrow window.
+ */
+function LibraryHeader({
+  subtitle,
+  searchField,
+  action,
+}: {
+  subtitle?: ReactNode;
+  searchField?: ReactNode;
+  action?: ReactNode;
+}) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex flex-col">
+    // Search and the main action stand at one height, --header-control.
+    <header className="flex flex-wrap items-end gap-4 [--header-control:46px]">
+      <div className="mr-auto flex min-w-0 flex-col">
         <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
           {t("library.title")}
         </h1>
@@ -300,59 +358,62 @@ function LibraryHeader({ subtitle, action }: { subtitle?: ReactNode; action?: Re
         ) : null}
         <Underline width={130} />
       </div>
+      {searchField}
       {action}
     </header>
   );
 }
 
-/** "Add books": a sheet offering the import options once the library has Books. */
-function AddBooks() {
-  const [open, setOpen] = useState(false);
+/**
+ * Add books, opened under the header: drop .epub files on it or choose them.
+ * Escape closes it and hands focus back to the toggle.
+ */
+function AddBooksPanel({ onClose }: { onClose: () => void }) {
   return (
-    <>
-      <Button
-        variant="outline"
-        className="h-11"
-        aria-expanded={open}
-        aria-controls={open ? "add-books" : undefined}
-        onClick={() => setOpen(true)}
+    <div
+      id={ADD_BOOKS_PANEL}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <DropZone
+        labelledBy="add-books-drop-heading"
+        chooseVariant="outline"
+        className="gap-4 rounded-[18px] px-6 py-9"
       >
-        <svg
-          aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        >
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        {t("library.addBooks")}
-      </Button>
-      {open ? (
-        <Sheet
-          id="add-books"
-          title={t("library.addBooks")}
-          closeLabel={t("library.closeAddBooks")}
-          initialFocus="button:not([aria-label])"
-          onClose={() => setOpen(false)}
-        >
-          <DropZone labelledBy="add-books-drop-heading" className="px-5 py-7">
-            <div className="flex flex-col items-center gap-2">
-              <h3
-                id="add-books-drop-heading"
-                className="m-0 font-display text-xl font-extrabold tracking-[-0.015em]"
-              >
-                {t("import.dropTitle")}
-              </h3>
-              <p className="m-0 text-sm leading-normal text-ink-2">{t("import.dropBody")}</p>
-            </div>
-          </DropZone>
-        </Sheet>
-      ) : null}
-    </>
+        <div className="flex flex-col items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-[54px] items-center justify-center rounded-[14px] bg-hl-blush text-ink"
+          >
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            >
+              <path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z" />
+              <path d="M14 3v4h4M12 11v6M9 14l3-3 3 3" />
+            </svg>
+          </span>
+          <h2
+            id="add-books-drop-heading"
+            className="m-0 font-display text-[26px] font-extrabold tracking-[-0.015em]"
+          >
+            {t("import.dropTitle")}
+          </h2>
+          <p className="m-0 max-w-[440px] text-[15px] leading-normal text-balance text-ink-2">
+            {t("import.dropBody")}
+          </p>
+        </div>
+      </DropZone>
+    </div>
   );
 }
 
