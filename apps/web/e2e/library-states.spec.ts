@@ -213,12 +213,20 @@ test.describe("errors", () => {
     await page.getByRole("link", { name: "Open Settings" }).click();
     await expect(page).toHaveURL("/settings");
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    // Settings shows the error in place of the Reading defaults and their sample page.
     await expect(loadError(page)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reading defaults" })).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "Sample page" })).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    await expectNoSeriousAxeIssues(page);
 
     await heal(page);
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect(page.getByRole("heading", { name: "Reading defaults" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Sample page" })).toBeVisible();
     await expect(loadError(page)).toHaveCount(0);
   });
 

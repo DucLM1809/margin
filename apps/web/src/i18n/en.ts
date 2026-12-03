@@ -106,9 +106,13 @@ export const en = {
   "settings.readingDefaults": "Reading defaults",
   "settings.readingDefaults.body":
     "Every book opens with these. Change them here or from Aa while you read.",
-  "settings.sample": "Sample",
-  "settings.sample.text":
-    "It was a bright cold day in April, and the reader settled in by the window with a book and a cup of tea, the margins wide and the type just so.",
+  "settings.sample": "Sample page",
+  // The opening of Pride and Prejudice, by Jane Austen (public domain).
+  "settings.sample.heading": "Chapter 1",
+  "settings.sample.paragraph1":
+    "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.",
+  "settings.sample.paragraph2":
+    "However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters.",
   "settings.textSize": "Text size",
   "settings.textSize.option": "{size} px",
   "settings.textSize.smaller": "Smaller text",
