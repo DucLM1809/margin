@@ -13,8 +13,8 @@ export {
   type EpubRejectionCode,
   type InspectOptions,
 } from "./inspect";
-export type { Box, Point } from "./annotate";
-export { compareCfi, pageContaining } from "./positions";
+export type { Box, Point } from "./overlay";
+export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
   CONTENTS_PANEL_WIDTH,
   PAGE_TURN_STYLES,
@@ -23,6 +23,7 @@ export {
   type BookStyle,
   type BookView,
   type DrawnHighlight,
+  type HighlightHit,
   type PageTurnStyle,
   type Relocation,
   type ScreenChange,

@@ -1,4 +1,4 @@
-import type { BookView, Box, Point, TextSelection } from "@margin/epub";
+import type { BookView, HighlightHit, Point, TextSelection } from "@margin/epub";
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 
 /** Shortest horizontal touch drag that counts as a swipe (px). */
@@ -10,30 +10,35 @@ const LONG_PRESS_DELAY = 500;
 /** How far a touch may wander and still be a long press (px). */
 const LONG_PRESS_SLOP = 10;
 
+/** Where a press has got to. */
+type PressPhase =
+  /**
+   * Down, not selecting yet. A touch waits on its long-press timer, which is
+   * null for a mouse and once the touch has moved too far to be a long press.
+   */
+  | { kind: "pressing"; longPress: number | null }
+  /** Selecting, after a mouse drag or a touch held still: the selection as it stands. */
+  | { kind: "selecting"; selection: TextSelection | null };
+
 /** A press on the page frame, from pointer down to pointer up. */
 interface Press {
   pointerId: number;
   touch: boolean;
   start: Point;
-  /** Set once the press has become a selection: a mouse drag, or a touch held still. */
-  selecting: boolean;
-  /** The selection as it stands, while selecting. */
-  selection: TextSelection | null;
-  /** The long-press timer, for a touch. */
-  timer: number | null;
+  phase: PressPhase;
 }
 
 /**
  * The reader's gestures on the overlay over the Book (ADR-0004). A mouse drag
  * selects text; a touch held still selects the word under it and a drag then
  * extends it; a quick horizontal touch swipe turns the Screen (right to left
- * goes forward). A tap on a Highlight opens it. While a selection or a
- * Highlight is open, a tap anywhere dismisses it instead of turning. Every
- * other tap or click falls through to the turn zones.
+ * goes forward). A tap on a Highlight opens it. While the Highlight popover
+ * is open, a tap anywhere closes it instead of turning. Every other tap or
+ * click falls through to the turn zones.
  */
 export function useReaderGestures({
   view,
-  open,
+  popoverOpen,
   onForward,
   onBack,
   onSelect,
@@ -41,90 +46,94 @@ export function useReaderGestures({
   onDismiss,
 }: {
   view: { readonly current: BookView | null };
-  /** Whether a selection or a Highlight is open. */
-  open: boolean;
+  popoverOpen: boolean;
   onForward: () => void;
   onBack: () => void;
   /** A selection was made; it stays drawn until cleared. */
   onSelect: (selection: TextSelection) => void;
-  onOpenHighlight: (highlight: { id: string; box: Box }) => void;
+  onOpenHighlight: (hit: HighlightHit) => void;
   onDismiss: () => void;
 }) {
   const press = useRef<Press | null>(null);
   // Set when a gesture has been handled, so the click that follows it isn't.
   const handled = useRef(false);
 
-  const stopTimer = () => {
-    if (press.current?.timer != null) window.clearTimeout(press.current.timer);
-    if (press.current) press.current.timer = null;
+  const stopLongPress = () => {
+    const phase = press.current?.phase;
+    if (phase?.kind !== "pressing" || phase.longPress === null) return;
+    window.clearTimeout(phase.longPress);
+    phase.longPress = null;
   };
-  useEffect(() => () => stopTimer(), []);
+  useEffect(() => () => stopLongPress(), []);
 
-  const select = (current: Press, focus: Point) => {
-    current.selection =
-      view.current?.select({ anchor: current.start, focus, words: current.touch }) ?? null;
-  };
-
-  const startSelecting = ({ current, target }: { current: Press; target: Element }) => {
-    current.selecting = true;
-    try {
-      // Keep the pointer's moves coming here, wherever it goes.
-      target.setPointerCapture(current.pointerId);
-    } catch {
-      // A pointer the browser no longer tracks: its moves still arrive while over the frame.
+  /** Turn a press into a selection from where it started to `focus`, and keep the pointer's moves coming. */
+  const select = ({
+    current,
+    focus,
+    target,
+  }: {
+    current: Press;
+    focus: Point;
+    target: Element;
+  }) => {
+    if (current.phase.kind === "pressing") {
+      try {
+        target.setPointerCapture(current.pointerId);
+      } catch {
+        // A pointer the browser no longer tracks: its moves still arrive while over the frame.
+      }
     }
+    const selection =
+      view.current?.select({ anchor: current.start, focus, words: current.touch }) ?? null;
+    current.phase = { kind: "selecting", selection };
   };
 
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-      stopTimer();
+      stopLongPress();
       const start = { x: event.clientX, y: event.clientY };
       const touch = event.pointerType !== "mouse";
       const current: Press = {
         pointerId: event.pointerId,
         touch,
         start,
-        selecting: false,
-        selection: null,
-        timer: null,
+        phase: { kind: "pressing", longPress: null },
       };
       press.current = current;
       handled.current = false;
-      if (touch) {
-        const target = event.currentTarget;
-        current.timer = window.setTimeout(() => {
-          current.timer = null;
-          if (press.current !== current) return;
-          startSelecting({ current, target });
-          select(current, start);
-        }, LONG_PRESS_DELAY);
-      }
+      if (!touch) return;
+      const target = event.currentTarget;
+      current.phase = {
+        kind: "pressing",
+        longPress: window.setTimeout(() => {
+          if (press.current === current) select({ current, focus: start, target });
+        }, LONG_PRESS_DELAY),
+      };
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const current = press.current;
       if (current?.pointerId !== event.pointerId) return;
       const at = { x: event.clientX, y: event.clientY };
-      const distance = Math.hypot(at.x - current.start.x, at.y - current.start.y);
-      if (!current.selecting) {
+      if (current.phase.kind === "pressing") {
+        const distance = Math.hypot(at.x - current.start.x, at.y - current.start.y);
         if (current.touch) {
           // A touch that moves before it is held long enough is a swipe or a tap.
-          if (distance > LONG_PRESS_SLOP) stopTimer();
+          if (distance > LONG_PRESS_SLOP) stopLongPress();
           return;
         }
         if (distance < DRAG_MIN_DISTANCE) return;
-        startSelecting({ current, target: event.currentTarget });
       }
-      select(current, at);
+      select({ current, focus: at, target: event.currentTarget });
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       const current = press.current;
       if (current?.pointerId !== event.pointerId) return;
-      stopTimer();
+      stopLongPress();
       press.current = null;
-      if (current.selecting) {
+      if (current.phase.kind === "selecting") {
         handled.current = true;
-        if (current.selection) onSelect(current.selection);
+        if (current.phase.selection) onSelect(current.phase.selection);
         else onDismiss();
         return;
       }
@@ -137,9 +146,10 @@ export function useReaderGestures({
       else onBack();
     },
     onPointerCancel: (event: PointerEvent<HTMLElement>) => {
-      if (press.current?.pointerId !== event.pointerId) return;
-      stopTimer();
-      if (press.current.selecting) view.current?.clearSelection();
+      const current = press.current;
+      if (current?.pointerId !== event.pointerId) return;
+      stopLongPress();
+      if (current.phase.kind === "selecting") view.current?.clearSelection();
       press.current = null;
     },
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
@@ -147,26 +157,26 @@ export function useReaderGestures({
       if (press.current?.touch) event.preventDefault();
     },
     onClickCapture: (event: MouseEvent<HTMLElement>) => {
+      // A click from the keyboard (Enter or Space on a turn zone) is the zone's.
+      if (event.detail === 0) return;
       const swallow = () => {
         event.preventDefault();
         event.stopPropagation();
       };
-      // A click from the keyboard (Enter or Space on a turn zone) is the zone's.
-      if (event.detail === 0) return;
       if (handled.current) {
         handled.current = false;
         swallow();
         return;
       }
-      if (open) {
+      if (popoverOpen) {
         swallow();
         onDismiss();
         return;
       }
-      const highlight = view.current?.highlightAt({ x: event.clientX, y: event.clientY });
-      if (!highlight) return;
+      const hit = view.current?.highlightAt({ x: event.clientX, y: event.clientY });
+      if (!hit) return;
       swallow();
-      onOpenHighlight(highlight);
+      onOpenHighlight(hit);
     },
   };
 }

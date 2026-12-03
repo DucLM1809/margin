@@ -14,8 +14,9 @@ import {
   snapToWords,
   type Box,
   type Point,
-} from "./annotate";
+} from "./overlay";
 import { EpubRejection } from "./inspect";
+import { isRangeCfi, type RangeCfi } from "./positions";
 import { zipLoader } from "./zip";
 
 /**
@@ -110,8 +111,7 @@ export interface BookStyle {
 
 /** Text selected on the Screen showing. */
 export interface TextSelection {
-  /** Range CFI of the selected text: its first character to just past its last. */
-  cfi: string;
+  cfi: RangeCfi;
   /** The selected text, as plain text. */
   text: string;
   /** Where it is in the app's viewport. */
@@ -121,8 +121,14 @@ export interface TextSelection {
 /** A Highlight as the reader draws it: a range CFI filled with a CSS colour. */
 export interface DrawnHighlight {
   id: string;
-  cfi: string;
+  cfi: RangeCfi;
   fill: string;
+}
+
+/** A Highlight drawn where the reader tapped: its id, and where it is in the app's viewport. */
+export interface HighlightHit {
+  id: string;
+  box: Box;
 }
 
 /** A Book laid out in Screens inside a container element. */
@@ -154,7 +160,7 @@ export interface BookView {
    */
   setHighlights(highlights: readonly DrawnHighlight[]): void;
   /** The topmost Highlight drawn at a point in the app's viewport, and where it is, if any. */
-  highlightAt(point: Point): { id: string; box: Box } | null;
+  highlightAt(point: Point): HighlightHit | null;
   /** Remove the Book from the container and free what it holds. */
   destroy(): void;
 }
@@ -293,7 +299,7 @@ export async function showBook({
   };
 
   function relocate(event: Event) {
-    const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+    const detail = detailOf(event);
     const section = isRelocation(detail) ? book?.sections[detail.index] : undefined;
     if (!section || !isRelocation(detail)) return;
     visible = detail.range;
@@ -320,19 +326,16 @@ export async function showBook({
   let highlights: readonly DrawnHighlight[] = [];
   let selection: Range | null = null;
 
-  /** The section showing, once laid out, with its Overlayer. */
-  function shown() {
+  /**
+   * The section showing, once its Overlayer is attached: its index, document
+   * and Overlayer, and its frame's box in the app's viewport.
+   */
+  function currentSection() {
     const contents = paginator.getContents()[0];
     if (!contents?.overlayer) return null;
     const frame = contents.doc.defaultView?.frameElement;
     if (!frame) return null;
-    const { left, top, bottom } = frame.getBoundingClientRect();
-    return {
-      ...contents,
-      overlayer: contents.overlayer,
-      offset: { x: left, y: top },
-      bottom,
-    };
+    return { ...contents, overlayer: contents.overlayer, frameBox: frame.getBoundingClientRect() };
   }
 
   /** Draw the Highlights in a section, the selection over them. */
@@ -360,7 +363,7 @@ export async function showBook({
   let drawn: DrawnHighlight[] = [];
 
   /** Where a CFI points in a section's document, if it is in that section and still resolves. */
-  function rangeIn({ cfi, doc, index }: { cfi: string; doc: Document; index: number }) {
+  function rangeIn({ cfi, doc, index }: { cfi: RangeCfi; doc: Document; index: number }) {
     try {
       const resolved = book?.resolveCFI(cfi);
       if (resolved?.index !== index) return null;
@@ -373,7 +376,7 @@ export async function showBook({
   }
 
   function attachOverlayer(event: Event) {
-    const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+    const detail = detailOf(event);
     if (!isOverlayerRequest(detail)) return;
     const overlayer = new Overlayer(detail.doc);
     overlayer.element.style.mixBlendMode = blendOf(style);
@@ -442,8 +445,8 @@ export async function showBook({
     const fontFaces = await withBlobFonts(next.fontFaces);
     if (ticket !== restyles || !paginator.isConnected) return;
     style = next;
-    const overlayer = paginator.getContents()[0]?.overlayer;
-    if (overlayer) overlayer.element.style.mixBlendMode = blendOf(style);
+    const section = currentSection();
+    if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
     // foliate-js lays the section out again and goes back to the Screen
     // holding the character the last Screen started with.
     paginator.setStyles(readingCss({ style, fontFaces }));
@@ -457,20 +460,22 @@ export async function showBook({
       move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     setStyle,
     select({ anchor, focus, words }) {
-      const section = shown();
+      const section = currentSection();
       const sectionCfi = section ? book?.sections[section.index]?.cfi : undefined;
       if (!section || sectionCfi === undefined || !visible) return null;
-      const { doc, overlayer, offset, bottom } = section;
+      const { doc, overlayer, frameBox } = section;
+      const offset = { x: frameBox.left, y: frameBox.top };
       // Caret positions come only from points over the page frame, and over
       // the section's frame, which leaves out the space above and below the text.
-      const frame = container.getBoundingClientRect();
-      const top = Math.max(frame.top, offset.y);
+      const page = container.getBoundingClientRect();
+      const top = Math.max(page.top, frameBox.top);
+      const bottom = Math.min(page.bottom, frameBox.bottom);
       const caretFrom = ({ x, y }: Point) =>
         caretAt({
           doc,
           point: {
-            x: Math.min(Math.max(x, frame.left), frame.right - 1) - offset.x,
-            y: Math.min(Math.max(y, top), Math.min(frame.bottom, bottom) - 1) - offset.y,
+            x: Math.min(Math.max(x, page.left), page.right - 1) - offset.x,
+            y: Math.min(Math.max(y, top), bottom - 1) - offset.y,
           },
         });
       const start = caretFrom(anchor);
@@ -483,28 +488,26 @@ export async function showBook({
       // A selection never leaves the Screen.
       if (!clampTo({ range, bounds: visible })) return null;
       const text = range.toString();
-      if (!text.trim()) return null;
+      const cfi = joinIndir(sectionCfi, fromRange(range));
+      if (!text.trim() || !isRangeCfi(cfi)) return null;
       selection = range;
       overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
-      return {
-        cfi: joinIndir(sectionCfi, fromRange(range)),
-        text,
-        box: boxOf({ range, offset }),
-      };
+      return { cfi, text, box: boxOf({ range, offset }) };
     },
     clearSelection() {
       selection = null;
-      paginator.getContents()[0]?.overlayer?.remove(SELECTION_KEY);
+      currentSection()?.overlayer.remove(SELECTION_KEY);
     },
     setHighlights(next) {
       highlights = next;
-      const contents = paginator.getContents()[0];
-      if (contents?.overlayer) drawAll({ ...contents, overlayer: contents.overlayer });
+      const section = currentSection();
+      if (section) drawAll(section);
     },
     highlightAt(point) {
-      const section = shown();
+      const section = currentSection();
       if (!section) return null;
-      const { overlayer, offset } = section;
+      const { overlayer, frameBox } = section;
+      const offset = { x: frameBox.left, y: frameBox.top };
       const hit = overlayer.hitTest({ x: point.x - offset.x, y: point.y - offset.y });
       if (hit.length === 0) return null;
       const [key, range] = hit;
@@ -513,6 +516,11 @@ export async function showBook({
     },
     destroy,
   };
+}
+
+/** What a foliate-js CustomEvent carries, unchecked. */
+function detailOf(event: Event): unknown {
+  return event instanceof CustomEvent ? event.detail : null;
 }
 
 const HIGHLIGHT_PREFIX = "highlight:";
@@ -692,7 +700,7 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
 /** foliate-js hands each resource to this listener before turning it into a blob URL. */
 function lockDownContent(event: Event) {
-  const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+  const detail = detailOf(event);
   if (!isTransformable(detail) || !DOCUMENT_TYPES.has(detail.type)) return;
   const type = detail.type === "text/html" ? "text/html" : "application/xhtml+xml";
   detail.data = Promise.resolve(detail.data).then((markup) =>

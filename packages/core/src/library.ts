@@ -1,7 +1,15 @@
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
-import { inDrawingOrder, type Highlight, type HighlightColour } from "./highlights";
+import {
+  inDrawingOrder,
+  isHighlightId,
+  parseHighlight,
+  type Highlight,
+  type HighlightColour,
+  type HighlightId,
+  type NewHighlight,
+} from "./highlights";
 import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
 import { parseReadingSettings, type ReadingSettings } from "./settings";
 import {
@@ -88,16 +96,11 @@ export interface Library {
    * Highlight a text range (a range CFI) in a colour, keeping its text.
    * Returns the Highlight, or null when the Book isn't in the library.
    */
-  addHighlight(highlight: {
-    bookId: string;
-    cfi: string;
-    colour: HighlightColour;
-    text: string;
-  }): Promise<Highlight | null>;
+  addHighlight(highlight: NewHighlight): Promise<Highlight | null>;
   /** Change a Highlight's colour; it keeps its place among the Highlights over and under it. */
-  recolourHighlight(change: { highlightId: string; colour: HighlightColour }): Promise<void>;
+  recolourHighlight(change: { highlightId: HighlightId; colour: HighlightColour }): Promise<void>;
   /** Delete a Highlight. */
-  deleteHighlight(highlightId: string): Promise<void>;
+  deleteHighlight(highlightId: HighlightId): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
   /** Make a Book a favorite, or stop it being one. */
@@ -459,16 +462,20 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     async highlights(bookId) {
       await writes;
-      return inDrawingOrder(await db.highlights.where("bookId").equals(bookId).toArray());
+      const rows: unknown[] = await db.highlights.where("bookId").equals(bookId).toArray();
+      return inDrawingOrder(rows.flatMap((row) => parseHighlight(row) ?? []));
     },
     addHighlight({ bookId, cfi, colour, text }) {
       return write(() =>
         db.transaction("rw", db.books, db.highlights, async () => {
           const record = await db.books.get(bookId);
           if (!record || record.removedAt !== null) return null;
+          const id = crypto.randomUUID();
+          // randomUUID always makes one; the check gives it its type.
+          if (!isHighlightId(id)) return null;
           const now = stamp();
           const highlight: Highlight = {
-            id: crypto.randomUUID(),
+            id,
             bookId,
             cfi,
             colour,
@@ -483,7 +490,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     recolourHighlight({ highlightId, colour }) {
       return write(async () => {
-        await db.highlights.update(highlightId, { colour, updatedAt: Date.now() });
+        await db.highlights.update(highlightId, { colour, updatedAt: stamp() });
       });
     },
     deleteHighlight(highlightId) {

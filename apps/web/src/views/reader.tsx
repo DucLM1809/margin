@@ -13,8 +13,7 @@ import {
   WIDE_MIN_WIDTH,
   type BookStyle,
   type BookView,
-  type Box,
-  type TextSelection,
+  type HighlightHit,
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -23,7 +22,7 @@ import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import {
   bookStyleOf,
-  highlightFill,
+  HIGHLIGHT_LOOK,
   readerThemeProps,
   usePrefersReducedMotion,
 } from "../reading-style";
@@ -32,7 +31,7 @@ import { BookError, type BookProblem } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
 import { LibraryLink } from "./library-link";
 import { Cover } from "./cover";
-import { HighlightPopover } from "./highlight-popover";
+import { aboutTarget, HighlightPopover, type PopoverTarget } from "./highlight-popover";
 import { useReaderGestures } from "./reader-gestures";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
@@ -121,15 +120,6 @@ const TURN_BUTTON =
  */
 type OpenSheet = "contents" | "text-and-theme" | null;
 
-/**
- * What the Highlight popover is open on, if anything: text just selected,
- * not yet highlighted, or a Highlight that was tapped (or just made).
- */
-type Annotating =
-  | { kind: "none" }
-  | { kind: "selection"; selection: TextSelection }
-  | { kind: "highlight"; highlight: Highlight; box: Box };
-
 /** How long a Toast stays up (ms). */
 const TOAST_DURATION = 3000;
 
@@ -157,9 +147,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const [chromeShown, setChromeShown] = useState(true);
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
-  // The Highlights as the Book draws them, for a Book shown after they load.
-  const drawnHighlights = useRef<Highlight[]>([]);
-  const [annotating, setAnnotating] = useState<Annotating>({ kind: "none" });
+  // The Highlights the Book should draw, for a Book shown after they load.
+  const highlightsToDraw = useRef<Highlight[]>([]);
+  // What the Highlight popover is open on, if anything.
+  const [popover, setPopover] = useState<PopoverTarget | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Before showing the Book below, so it opens with the Reading settings.
@@ -185,7 +176,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         if (cancelled) return;
         // A selection or an open Highlight belongs to the Screen it was on.
         shown?.clearSelection();
-        setAnnotating({ kind: "none" });
+        setPopover(null);
         setPlace(reading.locate(cfi));
         setScreen({ start: cfi, end, text });
         setAtEnd(lastScreen);
@@ -200,7 +191,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         if (cancelled) return bookView.destroy();
         shown = bookView;
         view.current = bookView;
-        bookView.setHighlights(drawnOf(drawnHighlights.current));
+        bookView.setHighlights(toDrawn(highlightsToDraw.current));
         // Reading settings changed while the Book was being laid out.
         if (style.current && style.current !== initialStyle) {
           void bookView.setStyle(style.current).catch(() => {});
@@ -243,8 +234,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   }, [library, reading]);
 
   useEffect(() => {
-    drawnHighlights.current = highlights;
-    view.current?.setHighlights(drawnOf(highlights));
+    highlightsToDraw.current = highlights;
+    view.current?.setHighlights(toDrawn(highlights));
   }, [highlights]);
 
   useEffect(() => {
@@ -253,9 +244,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const closeAnnotating = useCallback(() => {
+  const closePopover = useCallback(() => {
     view.current?.clearSelection();
-    setAnnotating({ kind: "none" });
+    setPopover(null);
   }, []);
 
   const refreshHighlights = async () => {
@@ -264,11 +255,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 
   const pickColour = async (colour: HighlightColour) => {
     try {
-      switch (annotating.kind) {
-        case "none":
-          return;
+      if (!popover) return;
+      switch (popover.kind) {
         case "selection": {
-          const { selection } = annotating;
+          const { selection } = popover;
           const saved = await library.addHighlight({
             bookId: reading.book.id,
             cfi: selection.cfi,
@@ -277,21 +267,19 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           });
           view.current?.clearSelection();
           await refreshHighlights();
-          setAnnotating(
-            saved ? { kind: "highlight", highlight: saved, box: selection.box } : { kind: "none" },
-          );
+          setPopover(saved ? { kind: "highlight", highlight: saved, box: selection.box } : null);
           return;
         }
         case "highlight": {
-          const { highlight, box } = annotating;
+          const { highlight, box } = popover;
           if (highlight.colour === colour) return;
           await library.recolourHighlight({ highlightId: highlight.id, colour });
           await refreshHighlights();
-          setAnnotating({ kind: "highlight", highlight: { ...highlight, colour }, box });
+          setPopover({ kind: "highlight", highlight: { ...highlight, colour }, box });
           return;
         }
         default: {
-          const _exhaustive: never = annotating;
+          const _exhaustive: never = popover;
           return _exhaustive;
         }
       }
@@ -301,14 +289,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   const copy = async () => {
-    const text =
-      annotating.kind === "selection"
-        ? annotating.selection.text
-        : annotating.kind === "highlight"
-          ? annotating.highlight.text
-          : null;
-    if (text === null) return;
-    closeAnnotating();
+    if (!popover) return;
+    const { text } = aboutTarget(popover);
+    closePopover();
     try {
       await navigator.clipboard.writeText(text);
       setToast(t("highlight.copied"));
@@ -317,8 +300,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     }
   };
 
-  const deleteHighlight = async (highlightId: string) => {
-    closeAnnotating();
+  const deleteHighlight = async () => {
+    if (popover?.kind !== "highlight") return;
+    const highlightId = popover.highlight.id;
+    closePopover();
     try {
       await library.deleteHighlight(highlightId);
       await refreshHighlights();
@@ -327,9 +312,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     }
   };
 
-  const openHighlight = ({ id, box }: { id: string; box: Box }) => {
+  const openHighlight = ({ id, box }: HighlightHit) => {
     const highlight = highlights.find((saved) => saved.id === id);
-    if (highlight) setAnnotating({ kind: "highlight", highlight, box });
+    if (highlight) setPopover({ kind: "highlight", highlight, box });
   };
 
   const next = useCallback(() => void view.current?.next(), []);
@@ -341,7 +326,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       // Arrow keys inside a control (the sheet's radio groups) belong to it.
       if (event.target instanceof Element && event.target.closest("input, select, textarea"))
         return;
-      if (event.key === "Escape" && annotating.kind !== "none") closeAnnotating();
+      if (event.key === "Escape" && popover) closePopover();
       else if (event.key === "ArrowRight" || event.key === "PageDown") next();
       else if (event.key === "ArrowLeft" || event.key === "PageUp") prev();
       else return;
@@ -349,16 +334,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [next, prev, annotating.kind, closeAnnotating]);
+  }, [next, prev, popover, closePopover]);
 
   const gestures = useReaderGestures({
     view,
-    open: annotating.kind !== "none",
+    popoverOpen: popover !== null,
     onForward: next,
     onBack: prev,
-    onSelect: (selection) => setAnnotating({ kind: "selection", selection }),
+    onSelect: (selection) => setPopover({ kind: "selection", selection }),
     onOpenHighlight: openHighlight,
-    onDismiss: closeAnnotating,
+    onDismiss: closePopover,
   });
 
   // The Bookmarks on the Screen showing now: the toggle removes these, or adds one.
@@ -561,23 +546,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
               />
               <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
             </div>
-            {annotating.kind === "selection" ? (
+            {popover ? (
               <HighlightPopover
                 frame={pageFrame}
-                box={annotating.selection.box}
-                colour={null}
+                target={popover}
                 onPick={(colour) => void pickColour(colour)}
                 onCopy={() => void copy()}
-              />
-            ) : null}
-            {annotating.kind === "highlight" ? (
-              <HighlightPopover
-                frame={pageFrame}
-                box={annotating.box}
-                colour={annotating.highlight.colour}
-                onPick={(colour) => void pickColour(colour)}
-                onCopy={() => void copy()}
-                onDelete={() => void deleteHighlight(annotating.highlight.id)}
+                onDelete={() => void deleteHighlight()}
               />
             ) : null}
             {atEnd ? (
@@ -731,6 +706,6 @@ function LastScreen({
 }
 
 /** Highlights as the Book draws them: in drawing order, each in its colour's fill. */
-function drawnOf(highlights: readonly Highlight[]) {
-  return highlights.map(({ id, cfi, colour }) => ({ id, cfi, fill: highlightFill(colour) }));
+function toDrawn(highlights: readonly Highlight[]) {
+  return highlights.map(({ id, cfi, colour }) => ({ id, cfi, fill: HIGHLIGHT_LOOK[colour].fill }));
 }

@@ -233,22 +233,55 @@ test("a selection stays on the Screen showing", async ({ page }) => {
   await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 24");
 });
 
+/**
+ * Hold a touch on a word of a numbered line long enough to select it, then,
+ * with `to`, drag it on to other words before lifting. Playwright's
+ * touchscreen only taps, so the pointer events are sent to the overlay over
+ * the Book, where the reader takes its input (ADR-0003).
+ */
+async function longPress(
+  page: Page,
+  { line, words, to }: { line: number; words: string; to?: string },
+) {
+  const centre = async (target: string) => {
+    const box = await wordsBox(page, { line, words: target });
+    return { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+  };
+  const overlay = page.getByRole("button", { name: "Hide reader controls" });
+  const touch = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true };
+  const start = await centre(words);
+  const end = to === undefined ? start : await centre(to);
+
+  await overlay.dispatchEvent("pointerdown", { ...touch, ...start });
+  await page.waitForTimeout(700);
+  if (to !== undefined) await overlay.dispatchEvent("pointermove", { ...touch, ...end });
+  await overlay.dispatchEvent("pointerup", { ...touch, ...end });
+  await overlay.dispatchEvent("click", { ...end, detail: 1, bubbles: true });
+}
+
 test("a long press selects the word under it", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const box = await wordsBox(page, { line: 3, words: "brown" });
-  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
-  const overlay = page.getByRole("button", { name: "Hide reader controls" });
-  const touch = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true, ...at };
 
-  await overlay.dispatchEvent("pointerdown", touch);
-  await page.waitForTimeout(700);
-  await overlay.dispatchEvent("pointerup", touch);
-  await overlay.dispatchEvent("click", { ...at, detail: 1, bubbles: true });
+  await longPress(page, { line: 3, words: "brown" });
 
   await expect(selectionBar(page)).toBeVisible();
   await selectionBar(page).getByRole("button", { name: "Copy" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("brown");
   // Holding still neither turned the Screen nor hid the chrome.
+  await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 24");
+  await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+});
+
+test("a drag after a long press extends the selection by whole words", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+  await longPress(page, { line: 3, words: "brown", to: "jumps" });
+
+  await selectionBar(page).getByRole("button", { name: "Copy" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("brown fox jumps");
   await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 24");
 });
 
@@ -328,26 +361,40 @@ test("a tap while a selection is shown clears it instead of turning", async ({ p
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
 });
 
-test("Highlights are drawn at the same text after a Reading settings change and a reload", async ({
+test("Highlights are drawn at the same text after every Reading settings change, a reload and a reopen", async ({
   page,
 }) => {
   await highlight(page, { line: 2, words: "quick brown fox", colour: "Green" });
   const green = fromHex(await token(page, "--reader-hl-green"));
   const greenOver = async (words: string) =>
     distance(await fillOver(page, { line: 2, words }), green);
+  const expectDrawnAtItsText = async () => {
+    await expect.poll(() => greenOver("brown")).toBeLessThan(3);
+    await expect.poll(() => greenOver("lazy")).toBeGreaterThan(10);
+  };
 
-  await page.getByRole("button", { name: "Text and theme" }).click();
-  await choose(page, { setting: "Text size", option: "24 px" });
-  await choose(page, { setting: "Typeface", option: "Atkinson Hyperlegible" });
-  await choose(page, { setting: "Margins", option: "Wide" });
-  await page.getByRole("button", { name: "Close text and theme" }).click();
-  await expect.poll(() => greenOver("brown")).toBeLessThan(3);
-  await expect.poll(() => greenOver("lazy")).toBeGreaterThan(10);
+  // Theme is covered by the readability test below.
+  for (const [setting, option] of [
+    ["Text size", "24 px"],
+    ["Typeface", "Atkinson Hyperlegible"],
+    ["Line spacing", "Airy"],
+    ["Margins", "Wide"],
+    ["Page turn", "None"],
+  ] as const) {
+    await page.getByRole("button", { name: "Text and theme" }).click();
+    await choose(page, { setting, option });
+    await page.getByRole("button", { name: "Close text and theme" }).click();
+    await expectDrawnAtItsText();
+  }
 
   await page.reload();
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
-  await expect.poll(() => greenOver("brown")).toBeLessThan(3);
-  await expect.poll(() => greenOver("lazy")).toBeGreaterThan(10);
+  await expectDrawnAtItsText();
+
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("list", { name: "Books" }).getByRole("listitem").getByRole("link").click();
+  await expect(page.getByRole("contentinfo")).toContainText("Page ");
+  await expectDrawnAtItsText();
 });
 
 test("Highlights in every colour keep their text readable in Day, Paper and Night", async ({

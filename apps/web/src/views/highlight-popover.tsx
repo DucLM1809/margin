@@ -1,15 +1,35 @@
-import { HIGHLIGHT_COLOURS, type HighlightColour } from "@margin/core";
-import type { Box } from "@margin/epub";
+import { HIGHLIGHT_COLOURS, type Highlight, type HighlightColour } from "@margin/core";
+import type { Box, TextSelection } from "@margin/epub";
 import { cn } from "@margin/ui";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { t } from "../i18n/t";
+import { HIGHLIGHT_LOOK } from "../reading-style";
 
-/** The swatch colour of each Highlight colour (tokens.css: --sw-*), the same in every theme. */
-const SWATCH: Record<HighlightColour, string> = {
-  YELLOW: "bg-sw-butter",
-  GREEN: "bg-sw-sage",
-  PINK: "bg-sw-blush",
-};
+/**
+ * What the Highlight popover is open on: text just selected, not yet
+ * highlighted, or a Highlight that was tapped (or just made), with where it is.
+ */
+export type PopoverTarget =
+  | { kind: "selection"; selection: TextSelection }
+  | { kind: "highlight"; highlight: Highlight; box: Box };
+
+/** Where a popover's text is in the app's viewport, the text itself, and its colour if highlighted. */
+export function aboutTarget(target: PopoverTarget): {
+  box: Box;
+  text: string;
+  colour: HighlightColour | null;
+} {
+  switch (target.kind) {
+    case "selection":
+      return { box: target.selection.box, text: target.selection.text, colour: null };
+    case "highlight":
+      return { box: target.box, text: target.highlight.text, colour: target.highlight.colour };
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}
 
 /** Space kept between the popover and the text it is about, and the page frame's edges (px). */
 const GAP = 10;
@@ -25,38 +45,37 @@ const ACTION =
  */
 export function HighlightPopover({
   frame,
-  box,
-  colour,
+  target,
   onPick,
   onCopy,
   onDelete,
 }: {
   /** The page frame the popover is placed in. */
   frame: RefObject<HTMLElement | null>;
-  /** Where the text is, in the app's viewport. */
-  box: Box;
-  /** The Highlight's colour; null for a selection not yet highlighted. */
-  colour: HighlightColour | null;
+  target: PopoverTarget;
   onPick: (colour: HighlightColour) => void;
   onCopy: () => void;
-  /** Delete the Highlight; absent for a selection. */
-  onDelete?: () => void;
+  /** Delete the Highlight; offered only when the target is one. */
+  onDelete: () => void;
 }) {
   const popover = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const { box, colour } = aboutTarget(target);
 
   useLayoutEffect(() => {
-    const area = frame.current?.getBoundingClientRect();
-    const own = popover.current?.getBoundingClientRect();
-    if (!area || !own) return;
-    const above = box.top - area.top - GAP - own.height;
-    const below = box.bottom - area.top + GAP;
+    const frameRect = frame.current?.getBoundingClientRect();
+    const popoverRect = popover.current?.getBoundingClientRect();
+    if (!frameRect || !popoverRect) return;
+    const above = box.top - frameRect.top - GAP - popoverRect.height;
+    const below = box.bottom - frameRect.top + GAP;
     const top =
-      above >= GAP ? above : Math.min(below, Math.max(GAP, area.height - own.height - GAP));
-    const centre = (box.left + box.right) / 2 - area.left;
+      above >= GAP
+        ? above
+        : Math.min(below, Math.max(GAP, frameRect.height - popoverRect.height - GAP));
+    const centre = (box.left + box.right) / 2 - frameRect.left;
     const left = Math.min(
-      Math.max(centre - own.width / 2, GAP),
-      Math.max(GAP, area.width - own.width - GAP),
+      Math.max(centre - popoverRect.width / 2, GAP),
+      Math.max(GAP, frameRect.width - popoverRect.width - GAP),
     );
     setPlace({ left, top });
   }, [frame, box]);
@@ -65,7 +84,7 @@ export function HighlightPopover({
     <div
       ref={popover}
       role="toolbar"
-      aria-label={t(colour === null ? "highlight.selection" : "highlight.highlight")}
+      aria-label={t(target.kind === "selection" ? "highlight.selection" : "highlight.highlight")}
       style={place ?? undefined}
       className={cn(
         "absolute z-10 flex max-w-[calc(100%-20px)] flex-wrap items-center justify-center gap-0.5 rounded-[14px] border border-line bg-card p-1.5 text-ink shadow-reader-popover",
@@ -86,7 +105,7 @@ export function HighlightPopover({
             aria-hidden="true"
             className={cn(
               "size-[26px] rounded-full",
-              SWATCH[option],
+              HIGHLIGHT_LOOK[option].swatch,
               option === colour && "shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--ink)]",
             )}
           />
@@ -100,7 +119,7 @@ export function HighlightPopover({
       <button type="button" className={ACTION} onClick={onCopy}>
         {t("highlight.copy")}
       </button>
-      {onDelete ? (
+      {target.kind === "highlight" ? (
         <button type="button" className={ACTION} onClick={onDelete}>
           {t("highlight.delete")}
         </button>

@@ -31,7 +31,7 @@ export interface ReadingPositionRecord extends ReadingProgress {
 /** A Bookmark, stored as it is handed out. */
 export type BookmarkRecord = Bookmark;
 
-/** A Highlight, stored as it is handed out. */
+/** A Highlight, stored as it is handed out; parsed on the way out (parseHighlight). */
 export type HighlightRecord = Highlight;
 
 /** A setting stored by key. */
