@@ -249,7 +249,11 @@ export async function showBook({
       cfi: joinIndir(section.cfi, fromRange(start)),
       end: joinIndir(section.cfi, fromRange(end)),
       text: screenText(detail.range),
-      cause: moving ?? "layout",
+      // foliate-js lays out again (a resize, a restyle) by going back to its
+      // anchor. That is never the turn or jump itself, even while one is still
+      // settling: the reader's chrome hidden or shown just after a turn must not
+      // be saved as the Reading position.
+      cause: detail.reason === "anchor" ? "layout" : (moving ?? "layout"),
       atEnd: paginator.atEnd,
     });
   }
@@ -449,10 +453,15 @@ function fitLayout({
   if (paginator.getAttribute("gap") !== gap) paginator.setAttribute("gap", gap);
 }
 
-/** What foliate-js's `relocate` event carries. */
+/**
+ * What foliate-js's `relocate` event carries. `reason` says what moved the
+ * Screen: "page" a turn, "navigation" a jump or opening, "anchor" a layout
+ * going back to the Screen it showed, among others; scrolled mode sends null.
+ */
 interface FoliateRelocation {
   index: number;
   range: Range;
+  reason?: unknown;
 }
 
 function isRelocation(detail: unknown): detail is FoliateRelocation {

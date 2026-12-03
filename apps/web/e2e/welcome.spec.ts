@@ -1,12 +1,16 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { expectDecorativeArtwork, holdSplash } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
   "../../../fixtures/epub/synthetic/no-cover.epub",
 );
+
+/** The art panel (520 px) and text column (480 px) sit side by side from here (welcome.tsx). */
+const WELCOME_COLUMNS_MIN_WIDTH = 1_000;
 
 const welcomeHeading = (page: Page) =>
   page.getByRole("heading", { level: 1, name: "Your books, read your way" });
@@ -36,6 +40,60 @@ test("the first launch goes from the splash to the welcome", async ({ page }) =>
   await expect(welcomeHeading(page)).toBeVisible();
   await expect(page.getByRole("link", { name: "Add your first book" })).toBeVisible();
   await expect(page.getByText("I already have a library")).toHaveCount(0);
+});
+
+test("the welcome shows its illustration, wordmark and tagline, and no footnote", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(welcomeHeading(page)).toBeVisible();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Your books, read your way.", exact: true }),
+  ).toBeVisible();
+  await expectDecorativeArtwork(page);
+  const main = page.getByRole("main");
+  await expect(main.getByText("Margin", { exact: true })).toBeVisible();
+  await expect(main.getByText("with room in the margin")).toBeVisible();
+  await expect(main.getByText(/DRM-free EPUBs\. They stay on this device/)).toBeVisible();
+  await expect(page.getByText("Works with DRM-free EPUB 2 and EPUB 3")).toHaveCount(0);
+});
+
+test("the welcome sets its illustration beside the text on wide windows, above it on narrow", async ({
+  page,
+  viewport,
+}) => {
+  await page.goto("/");
+  await expect(welcomeHeading(page)).toBeVisible();
+  await expectDecorativeArtwork(page);
+
+  const artwork = await page.locator("img").boundingBox();
+  const heading = await welcomeHeading(page).boundingBox();
+  if (!artwork || !heading || !viewport) throw new Error("Welcome not laid out");
+  if (viewport.width >= WELCOME_COLUMNS_MIN_WIDTH) {
+    expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
+  } else {
+    expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);
+  }
+});
+
+test("the welcome and splash artwork show with the network off after one visit", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(welcomeHeading(page)).toBeVisible();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+  await context.setOffline(true);
+  await page.goto("/welcome");
+  await expect(welcomeHeading(page)).toBeVisible();
+  await expectDecorativeArtwork(page);
+
+  await holdSplash(page);
+  await page.goto("/");
+  await expect(page.getByRole("status")).toHaveText("Opening your library");
+  await expectDecorativeArtwork(page);
 });
 
 test("later launches skip the welcome and open the library", async ({ page }) => {
