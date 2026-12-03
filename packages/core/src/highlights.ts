@@ -1,4 +1,5 @@
 import { isRangeCfi, type RangeCfi } from "@margin/epub";
+import type { Book } from "./book";
 
 /** The colours a Highlight can have (see CONTEXT.md). */
 export const HIGHLIGHT_COLOURS = ["YELLOW", "GREEN", "PINK"] as const;
@@ -36,6 +37,33 @@ export interface Highlight {
 
 /** What it takes to make a Highlight; the library adds its id and times. */
 export type NewHighlight = Pick<Highlight, "bookId" | "cfi" | "colour" | "text">;
+
+/** A Highlight with where it is in its Book, for showing it without opening the Book. */
+export interface PlacedHighlight extends Highlight {
+  /** Where its text starts, or null when the Book's text record is missing, so it can't be placed. */
+  place: {
+    /** The Page its text starts on (ADR-0002). */
+    page: number;
+    /** Number of the chapter its text starts in (from 1), or null before the first chapter. */
+    chapter: number | null;
+  } | null;
+}
+
+/** One Book's Highlights, as Notes & highlights lists them. */
+export interface HighlightGroup {
+  book: Pick<Book, "id" | "title" | "author">;
+  /** Whether the Book was Removed: its Highlights stay, but its file is no longer on this Device. */
+  removed: boolean;
+  /** In the order of the Book's text; never empty. */
+  highlights: PlacedHighlight[];
+}
+
+/** Groups in the order of their most recent Highlight, the latest first. */
+export function byLatestHighlight(groups: readonly HighlightGroup[]): HighlightGroup[] {
+  const latest = (group: HighlightGroup) =>
+    Math.max(...group.highlights.map(({ createdAt }) => createdAt));
+  return [...groups].sort((a, b) => latest(b) - latest(a));
+}
 
 /** Highlights in the order they were made: the order they are drawn in, so the newest is on top. */
 export function inDrawingOrder(highlights: readonly Highlight[]): Highlight[] {

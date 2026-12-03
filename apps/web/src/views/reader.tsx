@@ -1,4 +1,5 @@
 import {
+  isHighlightId,
   isOnScreen,
   type BookStatus,
   type Bookmark,
@@ -20,7 +21,7 @@ import {
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import {
@@ -132,6 +133,20 @@ const TURN_BUTTON =
  * @margin/epub) Contents is a side panel and Text & theme a popover under Aa.
  */
 type OpenSheet = "contents" | "text-and-theme" | null;
+
+/** The search parameter naming a Highlight to open the Book at (`/read/:id?highlight=`). */
+const OPEN_AT_PARAM = "highlight";
+
+/** Where the reader opens a Book at one of its Highlights, on the Screen holding it. */
+export function readerAtHighlight({
+  bookId,
+  highlightId,
+}: {
+  bookId: string;
+  highlightId: HighlightId;
+}): string {
+  return `/read/${bookId}?${new URLSearchParams({ [OPEN_AT_PARAM]: highlightId }).toString()}`;
+}
 
 /** How long a Toast stays up (ms). */
 const TOAST_DURATION = 3000;
@@ -333,6 +348,30 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     highlightsToDraw.current = highlights;
     view.current?.setHighlights(toDrawn(highlights));
   }, [highlights]);
+
+  // Opened at a Highlight (Open in book, on Notes & highlights): once the Book
+  // is shown, jump to the Screen holding it, then drop it from the address so
+  // a reload or a return opens at the Reading position again.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openAtParam = searchParams.get(OPEN_AT_PARAM);
+  useEffect(() => {
+    if (openAtParam === null || !bookShown) return;
+    // Anything but a Highlight id finds no Highlight.
+    const openAt = isHighlightId(openAtParam) ? openAtParam : null;
+    let cancelled = false;
+    library
+      .highlights(reading.book.id)
+      .then((saved) => {
+        if (cancelled) return;
+        const target = saved.find(({ id }) => id === openAt);
+        if (target) void view.current?.goTo(target.cfi).catch(() => {});
+        setSearchParams({}, { replace: true });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [library, reading, openAtParam, bookShown, setSearchParams]);
 
   // Place the Notes after each Screen change (a turn, a jump, a layout) and Highlight change.
   useEffect(() => {

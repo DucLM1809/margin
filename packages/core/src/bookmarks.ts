@@ -37,9 +37,14 @@ export function isOnScreen({ cfi, screen }: { cfi: string; screen: ScreenRange }
   return compareCfi({ a: screen.start, b: cfi }) <= 0 && compareCfi({ a: cfi, b: screen.end }) < 0;
 }
 
-/** Bookmarks in the order their places come in the Book; the older first at the same place. */
-export function inBookOrder(bookmarks: readonly Bookmark[]): Bookmark[] {
-  return [...bookmarks].sort(
+/**
+ * Places in a Book (Bookmarks, Highlights) in the order they come in its text;
+ * the older first where two start together.
+ */
+export function inBookOrder<T extends { cfi: string; createdAt: number }>(
+  places: readonly T[],
+): T[] {
+  return [...places].sort(
     (a, b) => compareCfi({ a: a.cfi, b: b.cfi }) || a.createdAt - b.createdAt,
   );
 }

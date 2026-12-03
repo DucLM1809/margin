@@ -2,10 +2,13 @@ export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress
 export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export {
   HIGHLIGHT_COLOURS,
+  isHighlightId,
   type Highlight,
   type HighlightColour,
+  type HighlightGroup,
   type HighlightId,
   type NewHighlight,
+  type PlacedHighlight,
 } from "./highlights";
 export {
   openLibrary,

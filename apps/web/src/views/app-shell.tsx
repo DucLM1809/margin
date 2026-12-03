@@ -38,6 +38,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             </svg>
             {t("nav.library")}
           </NavLink>
+          <NavLink to="/notes" className={NAV_LINK}>
+            <svg
+              aria-hidden="true"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            >
+              <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+              <path d="M13.5 6.5l4 4" />
+            </svg>
+            {t("nav.notes")}
+          </NavLink>
           <NavLink to="/settings" className={NAV_LINK}>
             <svg
               aria-hidden="true"
