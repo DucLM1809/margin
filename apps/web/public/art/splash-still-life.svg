@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="346" height="503" viewBox="304 0 346 503" role="img" aria-labelledby="title desc">
+  <title id="title">Books, mug, and plant</title>
+  <desc id="desc">A leafy plant on four stacked books, with an orange mug in front.</desc>
+  <defs>
+    <pattern id="forest-grain" width="29" height="31" patternUnits="userSpaceOnUse">
+      <path d="M3 5h.6m4 18v1m8-11h.6m11 10h.6m-6-17v1m-7 22h1m-13-16h.3" fill="none" stroke="#bcb59a" stroke-linecap="round" opacity=".17"></path>
+      <path d="M5 15l1 .1m4-13 .7 .6m9 13h.9m3 13 .8-1m3-17h1m-16 9v1" fill="none" stroke="#101813" stroke-linecap="round" opacity=".5"></path>
+    </pattern>
+    <pattern id="paper-grain" width="23" height="25" patternUnits="userSpaceOnUse">
+      <path d="M4 5h1m-1 15 1 .5m6-8h.5m5-10h.7m1 20 .3 1m3-10h.5" fill="none" stroke="#4c3d32" stroke-linecap="round" opacity=".22"></path>
+    </pattern>
+    <path id="plant-leaves" d="M460 66c-24-32-53-23-72-6 22 1 46 21 72 6Zm30 1c-24-15-14-42 8-55-8 20 17 41-8 55Zm38 35c-26-14-31-37-29-65 29-3 43 20 29 65ZM452 84c-30-4-48 40-55 67 22-5 33-14 42-26 0 17 2 24 8 31 23-18 32-60 5-72Zm102 35c-25-14-19-46-10-56 7-9 17-5 22 3 9 16 2 36-12 53Zm17-26c-11-22-15-51-2-67 10-12 17-7 24-21 10 37-2 69-22 88Zm32-43c12-17 35-24 47-26v14c-19-3-34 10-47 12Zm3 14c12-15 31-11 44-1v70c-24-10-43-44-44-69Z"></path>
+    <path id="mug" d="M310 381c14-15 109-15 136-2l-1 104c-21 20-114 17-131 0Z"></path>
+    </defs>
+
+  <g id="books" stroke="#1d1b16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M355 331c23-11 42-15 59-12l236 25v38l-36 22-261-34c-8-4-9-34 2-39Z" fill="#899075" stroke-width="2.8"></path>
+    <path d="m615 357 35-14v39l-37 20c-5-8-4-31 2-45Z" fill="#f7edde" stroke-width="1.9"></path>
+    <path d="m619 364 30-15m-33 22 32-16m-32 23 33-16m-34 23 32-16m-32 24 30-14" fill="none" stroke="#615c4d" stroke-width="1.2"></path>
+    <path d="m357 334 258 31" fill="none" stroke="#9da285" stroke-width="1.7"></path>
+
+    <path d="M381 277c13-7 25-10 45-9l224 26v47l-41 18-228-27c-11-2-15-14-13-32 1-12 6-21 13-23Z" fill="#1c1b17" stroke-width="2.8"></path>
+    <path d="m613 312 37-19v45l-40 19c-5-7-4-33 3-45Z" fill="#f3ebdc" stroke-width="1.9"></path>
+    <path d="m616 320 34-19m-36 24 34-17m-33 24 33-18m-35 25 35-18m-36 25 35-17" fill="none" stroke="#554f43" stroke-width="1.2"></path>
+    <path d="m382 282 225 33m-223 11 215 28" fill="none" stroke="#796c5a" opacity=".64" stroke-width="1.4"></path>
+
+    <path d="M406 232c17-7 29-10 47-7l197 26v34l-41 16-204-21c-10-3-11-13-10-26 0-12 5-19 11-22Z" fill="#efacaa" stroke-width="2.6"></path>
+    <path d="m612 259 38-13v38l-41 15c-3-6-3-26 3-40Z" fill="#fbefe2" stroke-width="1.8"></path>
+    <path d="m615 264 34-13m-36 20 36-14m-37 20 37-14m-39 20 37-14m-36 20 37-14" fill="none" stroke="#5c5046" stroke-width="1.18"></path>
+    <path d="m407 238 202 21m-201 15 195 22" fill="none" stroke="#fbd6c9" stroke-width="2.1"></path>
+
+    <path d="M431 186c15-8 42-16 63-19l156 5v53l-7 29-210-19c-12-2-11-37-2-49Z" fill="#fa7020" stroke="#b75620" stroke-width="1.9"></path>
+    <path d="m430 186 64-18 156 7v20l-31 4Z" fill="#fff2db" stroke="#ed7840" stroke-width="1.65"></path>
+    <path d="m446 184 52-13 151 8m-185 5 34-9 144 7m-159 4 27-7 130 7m-83 4 86 3m-140-7 59 4m81 9 7-3v47l-8 8c-2-14-1-36 1-52Z" fill="none" stroke="#59483a" stroke-width="1.3"></path>
+    </g>
+
+  <g id="houseplant" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M550 128c-17-44-58-62-91-62m89 55c-14-18-28-38-27-63m41 71c18-43 36-67 67-86m-72 79c8-34 18-71 32-106m-63 100c-15-20-40-29-76-22m126 1c17-11 33-21 56-23" fill="none" stroke="#171b15" stroke-width="3"></path>
+    <use href="#plant-leaves" fill="#181c17"></use>
+    <use href="#plant-leaves" fill="url(#forest-grain)" opacity=".42"></use>
+    <path d="M404 61c18-8 35-5 50 2m36-2c-6-12-2-26 4-34m30 68c-1-17-9-32-18-47m-96 92c13-26 23-40 40-47m103 15c-3-15-5-28-2-39m21 13c5-29 10-52 16-64m24 47c13 9 27 34 33 55" fill="none" stroke="#374135" stroke-width="1.55"></path>
+    <path d="M516 119c8-8 65-10 90-5l-5 68c-13 12-65 13-82 3Z" fill="#faf0df" stroke="#27251d" stroke-width="2.6"></path>
+    <path d="M517 119c12-7 73-9 89-5-8 10-67 10-89 5Z" fill="#2b2a21" stroke="#f9ecda" stroke-width="2"></path>
+    <path d="M542 98c-6 11 7 30 17 42 6-11 12-23 13-34" fill="#181c17"></path>
+    <path d="m523 128 5 54m7-50 2 54m13-52 1 49m32-59-1 57m11-62-1 63m6-60-2 55" fill="none" stroke="#7a6a58" stroke-width="1.5"></path>
+    <path d="m539 128 2 50m35-58 1 63m11-63-.5 65" fill="none" stroke="#c2af95" stroke-width="1.45"></path>
+  </g>
+
+  <g id="orange-mug" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M443 405c29-13 46 3 43 26-2 24-19 46-43 48l-1-12c16-5 26-19 29-34 4-19-8-20-28-14Z" fill="#ee7725" stroke="#b45220" stroke-width="2.3"></path>
+    <path d="M449 410c18-6 26 1 29 10m-25 51c17-7 25-26 27-39" fill="none" stroke="#ffad62" stroke-width="2.2"></path>
+    <use href="#mug" fill="#f87924" stroke="#c85a20" stroke-width="2.2"></use>
+    <use href="#mug" fill="url(#paper-grain)" opacity=".9"></use>
+    <path d="M310 381c17-14 104-15 136-2-8 11-122 15-136 2Z" fill="#ff9e4c" stroke="#fdbc72" stroke-width="2.8"></path>
+    <path d="M321 381c15-8 88-11 113-2-18 6-88 8-113 2Z" fill="#382719" stroke="#ab501b" stroke-width="1.3"></path>
+    <path d="m319 393 4 69m113-66-.5 72m-9-68 .5 54" fill="none" stroke="#fcb372" stroke-width="1.55"></path>
+    <path d="M379 475c-7-12-14-1 0 9 9-10 6-18 0-9Z" fill="none" stroke="#2a1a14" stroke-width="2"></path>
+  </g>
+
+  </svg>

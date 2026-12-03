@@ -1,0 +1,28 @@
+import { expect, type Page } from "@playwright/test";
+
+/**
+ * The screen's one picture is on show and loaded, and it is decorative: an
+ * empty alt, so assistive tech passes over it.
+ */
+export async function expectDecorativeArtwork(page: Page) {
+  const artwork = page.locator("img");
+  await expect(artwork).toHaveCount(1);
+  await expect(artwork).toHaveAttribute("alt", "");
+  await expect(artwork).toBeVisible();
+  await expect
+    .poll(() => artwork.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+    .toBe(true);
+  await expect(page.getByRole("img")).toHaveCount(0);
+}
+
+/** The name of the animation the screen's picture runs, "none" when it runs none. */
+export function artworkAnimation(page: Page) {
+  return page.locator("img").evaluate((img) => getComputedStyle(img).animationName);
+}
+
+/** Hold the library's file storage open, so the splash stays on screen. */
+export async function holdSplash(page: Page) {
+  await page.addInitScript(() => {
+    navigator.storage.getDirectory = () => new Promise(() => {});
+  });
+}
