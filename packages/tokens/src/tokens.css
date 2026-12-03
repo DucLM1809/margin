@@ -58,6 +58,10 @@
   --hover-forest: rgb(243 236 224 / 0.1);
   --scrim: rgb(26 23 20 / 0.42);
 
+  /* A Book cover's spine shade plus its drop on the shelf (design canvas). */
+  --cover-shadow:
+    inset 3px 0 0 rgb(0 0 0 / 0.14), 0 1px 2px rgb(26 23 20 / 0.18), 0 8px 18px rgb(26 23 20 / 0.12);
+
   --face-display: "Literata", Georgia, serif;
   --face-ui: "Figtree", system-ui, sans-serif;
   --face-hand: "Gochi Hand", "Comic Sans MS", cursive;
@@ -65,7 +69,8 @@
   --read-source: "Source Serif 4", Georgia, serif;
   --read-atkinson: "Atkinson Hyperlegible", system-ui, sans-serif;
 
-  --shape-cover: 4px;
+  /* A book's corners: tight at the spine, rounder at the fore-edge (design canvas). */
+  --shape-cover: 3px 6px 6px 3px;
   --shape-button: 8px;
   --shape-nav: 10px;
   --shape-card: 14px;

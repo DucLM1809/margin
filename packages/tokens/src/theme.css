@@ -104,6 +104,8 @@
   --radius-chip: var(--shape-chip);
   --radius-sheet: var(--shape-sheet);
 
+  --shadow-cover: var(--cover-shadow);
+
   /* The sweep of an indeterminate bar (SRS: Indeterminate bar). */
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
 

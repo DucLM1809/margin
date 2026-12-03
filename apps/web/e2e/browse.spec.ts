@@ -6,6 +6,7 @@ const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const FRANKENSTEIN = path.join(FIXTURES, "mary-shelley_frankenstein.epub");
+const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 
 /** Import files through the picker and go back to the library once all are added. */
 async function importBooks(page: Page, files: string[]) {
@@ -98,6 +99,14 @@ test("search narrows the grid by title or author as the reader types", async ({ 
 
   await search(page).fill("");
   await expect(books(page).getByRole("listitem")).toHaveCount(3);
+});
+
+test("a Generated cover carries the Book's author under its title", async ({ page }) => {
+  await importBooks(page, [NO_COVER]);
+
+  const cover = bookCard(page, "A Book Without a Cover").getByTestId("book-cover");
+  await expect(cover).toContainText("A Book Without a Cover");
+  await expect(cover).toContainText("Margin Fixtures");
 });
 
 test("the heart adds and removes a favorite, and it is kept", async ({ page }) => {

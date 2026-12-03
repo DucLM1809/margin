@@ -1,4 +1,4 @@
-import { buttonVariants, cn } from "@margin/ui";
+import { buttonVariants } from "@margin/ui";
 import { useEffect } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
@@ -30,7 +30,10 @@ export function WelcomeView() {
             <Underline width={130} />
           </div>
           <p className="m-0 text-lg leading-normal text-ink-2">{t("welcome.body")}</p>
-          <Link to="/library" className={cn(buttonVariants(), "no-underline")}>
+          <Link
+            to="/library"
+            className={buttonVariants({ size: "hand", className: "no-underline" })}
+          >
             {t("welcome.addFirstBook")}
           </Link>
           <p className="m-0 font-hand text-[21px] leading-[1.3] text-orange-ink">
