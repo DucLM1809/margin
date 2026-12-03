@@ -4,5 +4,5 @@ Margin renders each section of a Book in an iframe sandboxed with `allow-same-or
 
 ## Consequences
 
-- Nothing inside a section receives pointer events, so text selection (needed for Highlights in Phase 2) is designed around the overlay: ADR-0004 selects from the overlay with `caretPositionFromPoint` and draws the selection and marks in the app's document.
+- Nothing inside a section receives pointer events, so text selection (needed for Highlights in Phase 2) is designed around the overlay: ADR-0004 selects from the overlay with `caretPositionFromPoint` and draws the selection, Highlights and Search matches in the app's document.
 - Upgrading foliate-js means re-applying the patch; `pnpm install` fails loudly if it no longer applies.
