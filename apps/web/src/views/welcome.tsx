@@ -9,8 +9,8 @@ import { Underline } from "./underline";
  * DesktopWelcome: shown once, on the first launch on this Device. The forest
  * panel with the illustration sits beside the text on wide windows and above it
  * on narrow ones; the two flex bases (520 + 480 px) set where they wrap, and the
- * welcome spec relies on that. "I already have a library" stays hidden until Sync exists, and
- * the body copy promises no Sync (ADR-0001).
+ * welcome spec relies on that. "I already have a library" stays hidden until
+ * Sync exists, and the body copy promises no Sync (ADR-0001).
  */
 export function WelcomeView() {
   const { markWelcomed } = useLibrary();

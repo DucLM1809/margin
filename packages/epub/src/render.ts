@@ -456,18 +456,17 @@ function fitLayout({
 /**
  * What foliate-js's `relocate` event carries. `reason` says what moved the
  * Screen: "page" a turn, "navigation" a jump or opening, "anchor" a layout
- * going back to the Screen it showed, among others.
+ * going back to the Screen it showed, among others; scrolled mode sends null.
  */
 interface FoliateRelocation {
   index: number;
   range: Range;
-  reason: string;
+  reason?: unknown;
 }
 
 function isRelocation(detail: unknown): detail is FoliateRelocation {
   if (typeof detail !== "object" || detail === null) return false;
   if (!("index" in detail) || typeof detail.index !== "number") return false;
-  if (!("reason" in detail) || typeof detail.reason !== "string") return false;
   if (!("range" in detail) || typeof detail.range !== "object" || detail.range === null)
     return false;
   // The Range belongs to the iframe's window, so `instanceof Range` would fail.
