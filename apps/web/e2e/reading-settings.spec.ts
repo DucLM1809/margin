@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Frame, type Page } from "@playwright/test";
+import { expect, test, type Frame, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
@@ -41,6 +41,13 @@ const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Text and theme" });
 const group = (page: Page, name: string) => page.getByRole("group", { name });
+/**
+ * Whether Settings sets its sample beside the controls: from Tailwind's xl
+ * breakpoint, 1,280 px, as SettingsView lays it out.
+ */
+const sideBySide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1280;
+/** Settings' sample: decorative, so one labelled image. */
+const samplePage = (page: Page) => page.getByRole("img", { name: "Sample page" });
 
 async function openSheet(page: Page) {
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();
@@ -458,8 +465,8 @@ test("/settings edits the same Reading settings as the sheet, with a live sample
   await importBook(page, NUMBERED);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL("/settings");
-  const sample = page.getByRole("figure", { name: "Sample" });
-  const sampleText = sample.locator("p");
+  const sample = samplePage(page);
+  const sampleText = sample.locator("p").first();
   await expect(sampleText).toHaveCSS("font-size", "18px");
 
   await choose(page, { setting: "Text size", option: "20 px" });
@@ -467,10 +474,7 @@ test("/settings edits the same Reading settings as the sheet, with a live sample
   await choose(page, { setting: "Theme", option: "Day" });
   await expect(sampleText).toHaveCSS("font-size", "20px");
   await expect(sampleText).toHaveCSS("font-family", /^"?Atkinson Hyperlegible/);
-  await expect(sample.locator("[data-reader-theme]")).toHaveCSS(
-    "background-color",
-    THEMES.Day.background,
-  );
+  await expect(sample).toHaveCSS("background-color", THEMES.Day.background);
 
   await page.getByRole("link", { name: "Library" }).click();
   await openBook(page, "Numbered Lines");
@@ -735,13 +739,71 @@ test("Settings uses the same controls, with 0 serious axe issues in every theme"
   await expect(value).toHaveText("18 px");
   await larger.click();
   await expect(value).toHaveText("20 px");
-  await expect(page.getByRole("figure", { name: "Sample" }).locator("p")).toHaveCSS(
-    "font-size",
-    "20px",
-  );
+  await expect(samplePage(page).locator("p").first()).toHaveCSS("font-size", "20px");
 
   for (const theme of ["Day", "Paper", "Night"] as const) {
     await choose(page, { setting: "Theme", option: theme });
     await expectNoSeriousAxeIssues(page);
   }
+});
+
+test("Settings sets Reading defaults beside a sample page, stacked on a narrow window", async ({
+  page,
+}) => {
+  await importBook(page, NUMBERED);
+  await page.goto("/settings");
+  const title = page.getByRole("heading", { level: 1, name: "Settings" });
+  const defaults = page.getByRole("heading", { level: 2, name: "Reading defaults" });
+  await expect(defaults).toHaveCSS("font-size", "30px");
+  if (sideBySide(page)) await expect(title).toHaveCSS("font-size", "60px");
+
+  // The sample page: a chapter heading and two justified paragraphs.
+  const sample = samplePage(page);
+  await expect(sample).toContainText("Chapter 1");
+  const paragraphs = sample.locator("p");
+  await expect(paragraphs).toHaveCount(2);
+  await expect(paragraphs.first()).toContainText("It is a truth universally acknowledged");
+  for (const paragraph of await paragraphs.all()) {
+    await expect(paragraph).toHaveCSS("text-align", "justify");
+  }
+
+  // The controls sit in one column under the heading; the sample beside them, or below.
+  const box = async (locator: Locator) => {
+    const rect = await locator.boundingBox();
+    if (!rect) throw new Error("Not laid out");
+    return rect;
+  };
+  const [titleBox, headingBox, themeBox, typefaceBox, sizeBox, sampleBox] = await Promise.all([
+    box(title),
+    box(defaults),
+    box(group(page, "Theme")),
+    box(group(page, "Typeface")),
+    box(group(page, "Text size")),
+    box(sample),
+  ]);
+  expect(headingBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+  expect(themeBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+  for (const control of [typefaceBox, sizeBox]) {
+    expect(Math.abs(control.x - themeBox.x)).toBeLessThanOrEqual(1);
+  }
+  const controlsBottom = Math.max(themeBox.y + themeBox.height, sizeBox.y + sizeBox.height);
+  if (sideBySide(page)) {
+    expect(sampleBox.x).toBeGreaterThanOrEqual(themeBox.x + themeBox.width);
+    expect(sampleBox.y).toBeLessThan(controlsBottom);
+  } else {
+    expect(sampleBox.y).toBeGreaterThanOrEqual(controlsBottom);
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  // A change shows on the sample at once, in the chosen theme, face and size.
+  await choose(page, { setting: "Theme", option: "Night" });
+  await choose(page, { setting: "Typeface", option: "Source Serif" });
+  await choose(page, { setting: "Text size", option: "22 px" });
+  await expect(sample).toHaveCSS("background-color", THEMES.Night.background);
+  await expect(sample).toHaveCSS("color", THEMES.Night.text);
+  await expect(paragraphs.first()).toHaveCSS("font-size", "22px");
+  await expect(paragraphs.first()).toHaveCSS("font-family", /^"?Source Serif 4/);
+  await expectNoSeriousAxeIssues(page);
 });

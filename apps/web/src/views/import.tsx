@@ -5,7 +5,7 @@ import { Link, useLocation } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
-import { AppShell } from "./app-shell";
+import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
 import { LeftOut, parseImportRouteState, useEpubDrop } from "./drop-zone";
 
@@ -28,9 +28,7 @@ export function ImportView() {
       <AppShell>
         <header className="flex flex-wrap items-end gap-4">
           <div className="mr-auto flex min-w-0 flex-col">
-            <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
-              {t("import.title")}
-            </h1>
+            <h1 className={TITLE_HEADING}>{t("import.title")}</h1>
             {/* Always in the page, so screen readers hear the summary change. */}
             <p
               role="status"

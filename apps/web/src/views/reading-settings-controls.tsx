@@ -208,14 +208,12 @@ function Tiles<T extends string>({
   );
 }
 
-/** A paragraph set the way Reading settings would set a Book's text. */
-export function ReadingSample({
-  settings,
-  children,
-}: {
-  settings: ReadingSettings;
-  children: ReactNode;
-}) {
+/**
+ * Text set the way these Reading settings would set a Book's: a chapter
+ * heading and two justified paragraphs in the chosen theme, typeface, size and
+ * line spacing. Decorative, so one labelled image to assistive technology.
+ */
+export function ReadingSample({ settings }: { settings: ReadingSettings }) {
   const style: CSSProperties = {
     fontFamily: `var(${typefaceToken(settings.typeface)})`,
     fontSize: `${settings.textSize}px`,
@@ -223,12 +221,20 @@ export function ReadingSample({
   };
   return (
     <div
+      role="img"
+      aria-label={t("settings.sample")}
       {...readerThemeProps(settings.theme)}
-      className="rounded-xl border border-line bg-reader-page px-[clamp(16px,4vw,40px)] py-6 text-ink"
+      style={style}
+      className="flex min-w-0 flex-col gap-[0.9em] rounded-sm bg-reader-page px-[clamp(20px,5vw,56px)] pt-[clamp(28px,5vw,56px)] pb-[clamp(32px,6vw,72px)] text-ink shadow-reader-page"
     >
-      <p className="m-0" style={style}>
-        {children}
-      </p>
+      <span className="block text-[1.5em] leading-tight font-bold">
+        {t("settings.sample.heading")}
+      </span>
+      {(["settings.sample.paragraph1", "settings.sample.paragraph2"] as const).map((key) => (
+        <p key={key} className="m-0 text-justify hyphens-auto">
+          {t(key)}
+        </p>
+      ))}
     </div>
   );
 }
