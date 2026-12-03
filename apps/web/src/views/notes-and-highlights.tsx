@@ -1,10 +1,16 @@
-import type { HighlightColour, HighlightGroup, PlacedHighlight } from "@margin/core";
+import {
+  highlightCount,
+  type HighlightColour,
+  type HighlightGroup,
+  type PlacedHighlight,
+} from "@margin/core";
 import { buttonVariants, Chip, cn } from "@margin/ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell, TITLE_HEADING } from "./app-shell";
+import { exportableIn, ExportNotesButton } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
 import { readerAtHighlight } from "./reader";
 import { Underline } from "./underline";
@@ -81,17 +87,20 @@ function NotesContent({ load, retry }: { load: NotesLoad; retry: () => void }) {
   }
 }
 
-/** The title, over the hand-lettered summary once there is one. */
-function NotesHeader({ summary }: { summary?: ReactNode }) {
+/** The title, over the hand-lettered summary once there is one, beside its action. */
+function NotesHeader({ summary, action }: { summary?: ReactNode; action?: ReactNode }) {
   return (
-    <header className="flex flex-col">
-      <h1 className={TITLE_HEADING}>{t("notes.title")}</h1>
-      {summary === undefined ? null : (
-        <>
-          <p className="m-0 mt-2.5 font-hand text-2xl leading-[1.1] text-orange-ink">{summary}</p>
-          <Underline width={130} />
-        </>
-      )}
+    <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+      <div className="flex flex-col">
+        <h1 className={TITLE_HEADING}>{t("notes.title")}</h1>
+        {summary === undefined ? null : (
+          <>
+            <p className="m-0 mt-2.5 font-hand text-2xl leading-[1.1] text-orange-ink">{summary}</p>
+            <Underline width={130} />
+          </>
+        )}
+      </div>
+      {action}
     </header>
   );
 }
@@ -100,10 +109,7 @@ function LoadedNotes({ groups }: { groups: HighlightGroup[] }) {
   const [searchParams, setSearchParams] = useSearchParams();
   // A Book no longer listed (or never) leaves every Book shown.
   const chosen = groups.find(({ book }) => book.id === searchParams.get(BOOK_PARAM)) ?? null;
-  const total = useMemo(
-    () => groups.reduce((count, { highlights }) => count + highlights.length, 0),
-    [groups],
-  );
+  const total = useMemo(() => highlightCount(groups), [groups]);
   const shown = chosen ? [chosen] : groups;
 
   const choose = (bookId: string | null) => {
@@ -117,6 +123,14 @@ function LoadedNotes({ groups }: { groups: HighlightGroup[] }) {
           highlights: tPlural({ key: "notes.highlights", count: total }, { count: total }),
           books: tPlural({ key: "notes.books", count: groups.length }, { count: groups.length }),
         })}
+        action={
+          // Exports what the chosen chip shows.
+          <ExportNotesButton
+            scope={chosen ? { kind: "book", bookId: chosen.book.id } : { kind: "all" }}
+            label={t("export.asMarkdown")}
+            exportable={exportableIn(shown)}
+          />
+        }
       />
       <div role="group" aria-label={t("notes.filters")} className="flex flex-wrap gap-2">
         <FilterChip
@@ -277,7 +291,17 @@ const SAMPLE_FILLS = ["bg-hl-butter", "bg-hl-sage", "bg-hl-blush"] as const;
 function EmptyNotes() {
   return (
     <>
-      <NotesHeader summary={t("notes.empty.subtitle")} />
+      <NotesHeader
+        summary={t("notes.empty.subtitle")}
+        action={
+          <ExportNotesButton
+            scope={{ kind: "all" }}
+            label={t("export.asMarkdown")}
+            exportable="none"
+            className="max-w-[300px]"
+          />
+        }
+      />
       <div className="flex flex-wrap items-start gap-x-14 gap-y-10">
         <div
           aria-hidden="true"

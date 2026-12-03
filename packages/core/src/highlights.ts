@@ -58,6 +58,11 @@ export interface HighlightGroup {
   highlights: PlacedHighlight[];
 }
 
+/** How many Highlights some groups hold together. */
+export function highlightCount(groups: readonly HighlightGroup[]): number {
+  return groups.reduce((count, { highlights }) => count + highlights.length, 0);
+}
+
 /** Groups in the order of their most recent Highlight, the latest first. */
 export function byLatestHighlight(groups: readonly HighlightGroup[]): HighlightGroup[] {
   const latest = (group: HighlightGroup) =>

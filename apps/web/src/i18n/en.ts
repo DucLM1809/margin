@@ -143,6 +143,12 @@ export const en = {
   "notes.empty.sampleSource": "Pride and Prejudice, chapter 1",
   "notes.empty.pickOne": "pick one",
   "notes.empty.openBook": "Open a book",
+  "export.asMarkdown": "Export as Markdown",
+  "export.allAsMarkdown": "Export all as Markdown",
+  "export.nothing": "Nothing to export yet. Highlight a passage in a book first.",
+  "export.saved.one": "Saved {count} highlight as a Markdown file",
+  "export.saved.other": "Saved {count} highlights as a Markdown file",
+  "export.failed": "Margin couldn’t save the file. Try again.",
   "contents.close": "Close contents",
   "contents.chapters": "Chapters",
   "contents.noChapters": "This book has no list of chapters.",
@@ -155,6 +161,9 @@ export const en = {
   "settings.readingDefaults": "Reading defaults",
   "settings.readingDefaults.body":
     "Every book opens with these. Change them here or from Aa while you read.",
+  "settings.yourNotes": "Your notes",
+  "settings.yourNotes.body":
+    "Save every highlight and note, from every book, as one Markdown file you keep.",
   "settings.sample": "Sample page",
   // The opening of Pride and Prejudice, by Jane Austen (public domain).
   "settings.sample.heading": "Chapter 1",

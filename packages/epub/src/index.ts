@@ -13,7 +13,7 @@ export {
   type EpubRejectionCode,
   type InspectOptions,
 } from "./inspect";
-export type { Box, Point } from "./overlay";
+export { textOf, type Box, type Point } from "./overlay";
 export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
   CONTENTS_PANEL_WIDTH,

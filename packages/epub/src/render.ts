@@ -12,6 +12,7 @@ import {
   drawSelection,
   rangeBetween,
   snapToWords,
+  textOf,
   toAppBox,
   wordsIn,
   type Box,
@@ -126,7 +127,7 @@ export interface BookStyle {
 /** Text selected on the Screen showing. */
 export interface TextSelection {
   cfi: RangeCfi;
-  /** The selected text, as plain text. */
+  /** The selected text, as plain text: one line per paragraph (see `textOf`). */
   text: string;
   /** Where it is in the app's viewport. */
   box: Box;
@@ -498,9 +499,9 @@ export async function showBook({
     selection = null;
     const sectionCfi = section ? book?.sections[section.index]?.cfi : undefined;
     if (!range || !section || sectionCfi === undefined) return null;
-    const text = range.toString();
+    const text = textOf(range);
     const cfi = joinIndir(sectionCfi, fromRange(range));
-    if (!text.trim() || !isRangeCfi(cfi)) return null;
+    if (text === "" || !isRangeCfi(cfi)) return null;
     selection = range;
     section.overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
     const offset = offsetOf(section.frameBox);
