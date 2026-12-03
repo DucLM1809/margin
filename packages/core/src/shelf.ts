@@ -37,6 +37,17 @@ export function browseShelf({
   return books.filter((book) => isIn({ book, filter }) && matches({ book, needle }));
 }
 
+/** How many Books the continue-reading band holds at most. */
+export const CONTINUE_LIMIT = 3;
+
+/**
+ * The Books for the continue-reading band: of the recent Books (the last
+ * opened first), the first few that aren't Finished, in that order.
+ */
+export function continueReading(recent: readonly Book[]): Book[] {
+  return recent.filter((book) => book.status !== "FINISHED").slice(0, CONTINUE_LIMIT);
+}
+
 function isIn({ book, filter }: { book: Book; filter: ShelfFilter }): boolean {
   switch (filter) {
     case "all":

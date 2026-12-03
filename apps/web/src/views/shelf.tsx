@@ -2,15 +2,13 @@ import type { Book } from "@margin/core";
 import { cn, ProgressBar } from "@margin/ui";
 import { useState } from "react";
 import { Link } from "react-router";
-import { t } from "../i18n/t";
+import { formatPercent, t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { Cover } from "./cover";
 
-const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
-
 /** The grid's columns and gaps, shared with its loading skeleton. */
 export const SHELF_GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(min(148px,42%),1fr))] gap-x-[clamp(16px,2.4vw,32px)] gap-y-9";
+  "grid grid-cols-[repeat(auto-fill,minmax(min(150px,42%),1fr))] gap-x-[clamp(16px,2.4vw,24px)] gap-y-8";
 
 /** DesktopLibrary's grid: one card per Book. */
 export function Shelf({ books }: { books: Book[] }) {
@@ -27,21 +25,22 @@ export function Shelf({ books }: { books: Book[] }) {
 
 function BookCard({ book }: { book: Book }) {
   return (
-    <div className="relative">
+    // The card's top is the cover's, so the heart sits on the cover's corner.
+    <div className="relative min-w-0">
       <Link
         to={`/read/${book.id}`}
-        className="group flex flex-col gap-3 rounded-sm text-ink no-underline"
+        className="group flex min-w-0 flex-col gap-[9px] rounded-sm text-ink no-underline"
       >
         <Cover book={book} />
-        <div className="flex flex-col gap-1">
-          <h2 className="m-0 line-clamp-2 font-display group-hover:underline text-[17px] leading-tight font-semibold tracking-[-0.01em]">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="m-0 truncate font-ui text-[15px] leading-[1.25] font-bold group-hover:underline">
             {book.title}
-          </h2>
+          </h3>
           {book.author ? (
-            <p className="m-0 line-clamp-1 text-sm leading-snug text-ink-2">{book.author}</p>
+            <p className="m-0 truncate text-sm leading-snug text-ink-2">{book.author}</p>
           ) : null}
-          <BookStatusLine book={book} />
         </div>
+        <BookStatusLine book={book} />
       </Link>
       {/* Beside the link, not in it: a button inside a link can't be reached on its own. */}
       <FavoriteButton book={book} />
@@ -64,58 +63,50 @@ function FavoriteButton({ book }: { book: Book }) {
         if (!book.favorite) setPops((count) => count + 1);
         setFavorite({ bookId: book.id, favorite: !book.favorite });
       }}
-      className="absolute top-1.5 right-1.5 flex size-9 items-center justify-center rounded-full bg-card/90 text-ink shadow-[0_1px_3px_rgb(26_23_20/0.22)] hover:bg-card"
+      // A 44 px target around a 34 px card-coloured dot on the cover's corner.
+      className={cn(
+        "group/heart absolute -top-2 -right-2 flex size-11 items-center justify-center rounded-full",
+        book.favorite ? "text-orange-ink" : "text-ink-2",
+      )}
     >
-      <svg
-        key={pops}
-        aria-hidden="true"
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill={book.favorite ? "currentColor" : "none"}
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-        className={cn(
-          book.favorite && "text-orange",
-          book.favorite &&
-            pops > 0 &&
-            "motion-safe:animate-[favorite-pop_var(--motion-favorite)_ease-out]",
-        )}
-      >
-        <path d="M12 20s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z" />
-      </svg>
+      <span className="flex size-[34px] items-center justify-center rounded-full bg-card shadow-cover transition-transform duration-(--motion-press) group-hover/heart:scale-[1.08] motion-reduce:transition-none motion-reduce:group-hover/heart:scale-100">
+        <svg
+          key={pops}
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill={book.favorite ? "currentColor" : "none"}
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+          className={cn(
+            book.favorite &&
+              pops > 0 &&
+              "motion-safe:animate-[favorite-pop_var(--motion-favorite)_ease-out]",
+          )}
+        >
+          <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
+        </svg>
+      </span>
     </button>
   );
 }
 
-/** New as a chip, Reading as a share read with a bar, Finished as a word. */
+/** Reading as a bar with the share read; New and Finished as a word. */
 function BookStatusLine({ book }: { book: Book }) {
   switch (book.status) {
     case "NEW":
       return (
-        <span className="mt-1 self-start rounded-chip bg-orange-tint px-2.5 py-0.5 text-xs font-bold text-orange-ink">
+        <span className="text-[13px] leading-normal font-bold text-orange-ink">
           {t("book.status.new")}
         </span>
       );
-    case "READING": {
-      const fraction = book.progress?.fraction ?? 0;
-      return (
-        <span className="mt-1.5 flex items-center gap-2.5">
-          <ProgressBar
-            value={fraction}
-            label={t("book.progress", { title: book.title })}
-            className="flex-1"
-          />
-          <span className="text-xs font-bold text-ink-2 tabular-nums">
-            {percent.format(fraction)}
-          </span>
-        </span>
-      );
-    }
+    case "READING":
+      return <BookProgress book={book} tone="paper" />;
     case "FINISHED":
       return (
-        <span className="mt-1 self-start text-xs font-bold text-forest">
+        <span className="text-[13px] leading-normal font-bold text-ink-2">
           {t("book.status.finished")}
         </span>
       );
@@ -124,4 +115,36 @@ function BookStatusLine({ book }: { book: Book }) {
       return _exhaustive;
     }
   }
+}
+
+/** How the share read looks on each ground: the grid's paper or the forest band. */
+const PROGRESS_TONE = {
+  paper: { row: "gap-1.5", bar: "h-[3px]", share: "text-ink-2" },
+  forest: { row: "gap-2", bar: "bg-forest-track", share: "text-on-forest-2" },
+} as const;
+
+/** A Book's progress bar with the share read beside it. */
+export function BookProgress({
+  book,
+  tone,
+  className,
+}: {
+  book: Book;
+  tone: keyof typeof PROGRESS_TONE;
+  className?: string;
+}) {
+  const fraction = book.progress?.fraction ?? 0;
+  const look = PROGRESS_TONE[tone];
+  return (
+    <span className={cn("flex items-center", look.row, className)}>
+      <ProgressBar
+        value={fraction}
+        label={t("book.progress", { title: book.title })}
+        className={cn("flex-1", look.bar)}
+      />
+      <span className={cn("text-[13px] leading-4 tabular-nums", look.share)}>
+        {formatPercent(fraction)}
+      </span>
+    </span>
+  );
 }

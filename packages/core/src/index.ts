@@ -9,8 +9,10 @@ export {
   type QueuedImport,
 } from "./library";
 export {
+  CONTINUE_LIMIT,
   SHELF_FILTERS,
   browseShelf,
+  continueReading,
   shelfCounts,
   type ShelfCounts,
   type ShelfFilter,

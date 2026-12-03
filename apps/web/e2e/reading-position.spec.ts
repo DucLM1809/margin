@@ -187,21 +187,23 @@ test("reading a Finished Book again sets it back to Reading", async ({ page }) =
   await turnToLastScreen(page);
   await page.getByRole("button", { name: "Mark as finished" }).click();
   await backToLibrary(page);
+  // A Finished Book leaves the continue-reading band.
+  await expect(continueCard(page)).toHaveCount(0);
 
   // Reopening alone keeps it Finished.
-  await continueCard(page).getByRole("link", { name: "Resume" }).click();
-  await expect(footer(page)).toContainText("Page ");
+  await openBook(page, "A Book Without a Cover");
   await backToLibrary(page);
   await expect(bookCard(page, "A Book Without a Cover")).toContainText("Finished");
+  await expect(continueCard(page)).toHaveCount(0);
 
-  await continueCard(page).getByRole("link", { name: "Resume" }).click();
-  await expect(footer(page)).toContainText("Page ");
+  await openBook(page, "A Book Without a Cover");
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByText("Finished", { exact: true })).toBeHidden();
   await backToLibrary(page);
 
   await expect(bookCard(page, "A Book Without a Cover")).not.toContainText("Finished");
   await expect(bookCard(page, "A Book Without a Cover")).toContainText("%");
+  await expect(continueCard(page)).toContainText("A Book Without a Cover");
 });
 
 test("the opening state shows the cover, chapter and Page while pages are laid out", async ({

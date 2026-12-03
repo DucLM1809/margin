@@ -1,6 +1,18 @@
 import { cn } from "./cn";
 
+/** The ground a Skeleton sits on: paper, or forest green. */
+export type SkeletonTone = "paper" | "forest";
+
+const TONE: Record<SkeletonTone, string> = {
+  paper:
+    "bg-line-soft bg-[linear-gradient(90deg,var(--line-soft)_30%,var(--paper-2)_50%,var(--line-soft)_70%)]",
+  forest:
+    "bg-forest-track bg-[linear-gradient(90deg,var(--forest-track)_30%,var(--forest-2)_50%,var(--forest-track)_70%)]",
+};
+
 export interface SkeletonProps {
+  /** Which ground it sits on; paper unless it sits on forest green. */
+  tone?: SkeletonTone;
   className?: string;
 }
 
@@ -9,13 +21,14 @@ export interface SkeletonProps {
  * light sweeping across it every 1.5 s, still under reduced motion. Hidden
  * from screen readers; say what is loading next to it.
  */
-export function Skeleton({ className }: SkeletonProps) {
+export function Skeleton({ tone = "paper", className }: SkeletonProps) {
   return (
     <div
       aria-hidden="true"
       data-skeleton=""
       className={cn(
-        "rounded-md bg-line-soft bg-[linear-gradient(90deg,var(--line-soft)_30%,var(--paper-2)_50%,var(--line-soft)_70%)] bg-size-[200%_100%] motion-safe:animate-shimmer",
+        "rounded-md bg-size-[200%_100%] motion-safe:animate-shimmer",
+        TONE[tone],
         className,
       )}
     />

@@ -47,6 +47,7 @@ export const en = {
   "library.continue.page": "Page {page} of {pageCount}",
   "library.continue.resume": "Resume",
   "library.recent": "Recent books",
+  "library.allBooks": "All books",
   "library.summary.one": "{books} book, {reading} in progress",
   "library.summary.other": "{books} books, {reading} in progress",
   "library.filters": "Filter books",

@@ -13,10 +13,16 @@ type PluralMessage = {
 
 const numbers = new Intl.NumberFormat();
 const plurals = new Intl.PluralRules("en");
+const percents = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
 /** A number written for the reader's locale, as messages show it. */
 export function formatNumber(value: number): string {
   return numbers.format(value);
+}
+
+/** A share from 0 to 1 written as a whole percentage, such as "42%". */
+export function formatPercent(fraction: number): string {
+  return percents.format(fraction);
 }
 
 /** Look up a message and fill its `{name}` placeholders. */
