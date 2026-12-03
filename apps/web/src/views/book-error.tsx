@@ -1,4 +1,4 @@
-import type { Book } from "@margin/core";
+import type { Book, OpenFailure } from "@margin/core";
 import { Button, buttonVariants, cn, Toast, ToastDetail } from "@margin/ui";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
@@ -6,19 +6,19 @@ import { t } from "../i18n/t";
 import type { MessageKey } from "../i18n/en";
 import { useLibrary } from "../library-context";
 import { Cover } from "./cover";
+import { LibraryLink } from "./library-link";
 
 /**
  * Why the reader couldn't show a Book: the Library's reasons, a file that won't
- * render, or storage that failed while opening it. When Margin knows which Book
- * it is, the Book comes with the reason.
+ * lay out, or storage that failed while opening it. When Margin knows which
+ * Book it is, the Book comes with the reason.
  */
 export type BookProblem =
-  /** No Book with that id in the library. */
-  | { reason: "not-found" }
+  | OpenFailure
+  /** The Book's file won't lay out. */
+  | { status: "failed"; reason: "damaged"; book: Book }
   /** Storage failed while opening the Book. */
-  | { reason: "unreadable" }
-  /** The Book's file is gone from this Device, or won't lay out. */
-  | { reason: "missing-file" | "damaged"; book: Book };
+  | { status: "failed"; reason: "unreadable" };
 
 const REASON: Record<BookProblem["reason"], MessageKey> = {
   "not-found": "bookError.notFound",
@@ -35,55 +35,50 @@ type Removal = "idle" | "removing" | "removed";
  * and, when the Book is known, its cover and Remove from library.
  */
 export function BookError({ problem }: { problem: BookProblem }) {
-  const book = "book" in problem ? problem.book : null;
   return (
     <div className="flex min-h-dvh flex-col bg-paper-2 text-ink">
       <header className="flex min-h-16 shrink-0 items-center border-b border-line bg-paper px-4 py-2.5">
-        <Link
-          to="/library"
-          className="flex h-11 items-center gap-1.5 rounded-full pr-3.5 pl-2 text-[15px] font-semibold text-ink no-underline hover:bg-hover"
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-          {t("reader.library")}
-        </Link>
+        <LibraryLink />
       </header>
       <main className="flex flex-1 justify-center px-[clamp(16px,4vw,56px)] py-16">
-        {book ? (
-          <KnownBookError book={book} reason={REASON[problem.reason]} />
-        ) : (
-          <div className="flex w-[min(100%,640px)] flex-col gap-3.5 self-center">
-            <ErrorAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
-            <div className="mt-5">
-              <BackToLibrary />
-            </div>
-          </div>
-        )}
+        <ProblemDetails problem={problem} />
       </main>
     </div>
   );
 }
 
+function ProblemDetails({ problem }: { problem: BookProblem }) {
+  switch (problem.reason) {
+    case "missing-file":
+    case "damaged":
+      return <KnownBookError book={problem.book} reason={REASON[problem.reason]} />;
+    case "not-found":
+    case "unreadable":
+      return (
+        <div className="flex w-[min(100%,640px)] flex-col gap-3.5 self-center">
+          <ErrorAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
+          <div className="mt-5">
+            <BackToLibrary />
+          </div>
+        </div>
+      );
+    default: {
+      const _exhaustive: never = problem;
+      return _exhaustive;
+    }
+  }
+}
+
 function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
   const { library } = useLibrary();
   const [removal, setRemoval] = useState<Removal>("idle");
-  const back = useRef<HTMLAnchorElement>(null);
+  const removed = removal === "removed";
+  const backLink = useRef<HTMLAnchorElement>(null);
 
   // Remove leaves with the Book; focus moves to the way out instead of the page's start.
   useEffect(() => {
-    if (removal === "removed") back.current?.focus();
-  }, [removal]);
+    if (removed) backLink.current?.focus();
+  }, [removed]);
 
   function remove() {
     setRemoval("removing");
@@ -92,7 +87,7 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
       .then(() => setRemoval("removed"))
       .catch((error: unknown) => {
         // Nothing was removed: Remove stays, to try again.
-        reportError(error);
+        reportError(new Error(`Removing Book ${book.id} failed`, { cause: error }));
         setRemoval("idle");
       });
   }
@@ -105,7 +100,7 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
         <div
           className={cn(
             "absolute top-[10%] left-[5.3%] w-[52.6%] -rotate-4 transition-opacity duration-(--motion-press) motion-reduce:transition-none",
-            removal === "removed" ? "opacity-35" : "opacity-70",
+            removed ? "opacity-35" : "opacity-70",
           )}
         >
           <Cover book={book} />
@@ -114,8 +109,8 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
       <div className="flex min-w-0 flex-[1_1_400px] flex-col gap-3.5">
         <ErrorAlert heading={t("bookError.namedTitle", { title: book.title })} reason={t(reason)} />
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <BackToLibrary ref={back} />
-          {removal === "removed" ? null : (
+          <BackToLibrary ref={backLink} />
+          {removed ? null : (
             <Button
               variant="danger-text"
               className="h-14"
@@ -127,7 +122,7 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
           )}
         </div>
         <Toast className="mt-2">
-          {removal === "removed" ? (
+          {removed ? (
             <>
               <span>{t("bookError.removed", { title: book.title })}</span>
               <ToastDetail>{t("bookError.removedDetail")}</ToastDetail>
