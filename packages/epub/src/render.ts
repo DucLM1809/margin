@@ -249,7 +249,11 @@ export async function showBook({
       cfi: joinIndir(section.cfi, fromRange(start)),
       end: joinIndir(section.cfi, fromRange(end)),
       text: screenText(detail.range),
-      cause: moving ?? "layout",
+      // foliate-js lays out again (a resize, a restyle) by going back to its
+      // anchor. That is never the turn or jump itself, even while one is still
+      // settling: the reader's chrome hidden or shown just after a turn must not
+      // be saved as the Reading position.
+      cause: detail.reason === "anchor" ? "layout" : (moving ?? "layout"),
       atEnd: paginator.atEnd,
     });
   }
@@ -449,15 +453,21 @@ function fitLayout({
   if (paginator.getAttribute("gap") !== gap) paginator.setAttribute("gap", gap);
 }
 
-/** What foliate-js's `relocate` event carries. */
+/**
+ * What foliate-js's `relocate` event carries. `reason` says what moved the
+ * Screen: "page" a turn, "navigation" a jump or opening, "anchor" a layout
+ * going back to the Screen it showed, among others.
+ */
 interface FoliateRelocation {
   index: number;
   range: Range;
+  reason: string;
 }
 
 function isRelocation(detail: unknown): detail is FoliateRelocation {
   if (typeof detail !== "object" || detail === null) return false;
   if (!("index" in detail) || typeof detail.index !== "number") return false;
+  if (!("reason" in detail) || typeof detail.reason !== "string") return false;
   if (!("range" in detail) || typeof detail.range !== "object" || detail.range === null)
     return false;
   // The Range belongs to the iframe's window, so `instanceof Range` would fail.
