@@ -26,6 +26,8 @@ export interface Highlight {
   colour: HighlightColour;
   /** The highlighted text as it was when highlighted, so it can be shown without the EPUB. */
   text: string;
+  /** The Highlight's one Note (see CONTEXT.md): never blank, or null when it has none. */
+  note: string | null;
   /** Milliseconds since the epoch, strictly increasing within a library: the drawing order. */
   createdAt: number;
   /** Milliseconds since the epoch. */
@@ -45,12 +47,13 @@ export function parseHighlight(stored: unknown): Highlight | null {
   if (typeof stored !== "object" || stored === null) return null;
   const field = (key: keyof Highlight): unknown =>
     key in stored ? Reflect.get(stored, key) : undefined;
-  const [id, bookId, cfi, colour, text, createdAt, updatedAt] = [
+  const [id, bookId, cfi, colour, text, note, createdAt, updatedAt] = [
     field("id"),
     field("bookId"),
     field("cfi"),
     field("colour"),
     field("text"),
+    field("note"),
     field("createdAt"),
     field("updatedAt"),
   ];
@@ -68,5 +71,12 @@ export function parseHighlight(stored: unknown): Highlight | null {
   ) {
     return null;
   }
-  return { id, bookId, cfi, colour: knownColour, text, createdAt, updatedAt };
+  // Highlights stored before Notes existed have no note field: they have no Note.
+  const knownNote = typeof note === "string" ? noteOf(note) : null;
+  return { id, bookId, cfi, colour: knownColour, text, note: knownNote, createdAt, updatedAt };
+}
+
+/** The Note a reader wrote, or null when it is blank: a Note is never blank. */
+export function noteOf(written: string): string | null {
+  return written.trim() === "" ? null : written;
 }

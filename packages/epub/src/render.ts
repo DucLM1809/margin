@@ -10,8 +10,10 @@ import {
   clampTo,
   drawFill,
   drawSelection,
+  moved,
   rangeBetween,
   snapToWords,
+  wordsIn,
   type Box,
   type Point,
 } from "./overlay";
@@ -38,6 +40,18 @@ export const CONTENTS_PANEL_WIDTH = 300;
  * and a single Screen of at least 440 px beside it.
  */
 export const WIDE_MIN_WIDTH = CONTENTS_PANEL_WIDTH + 160 + 440;
+
+/** Width of each margin column the web app's reader shows Notes in, beside a Spread (px). */
+export const MARGIN_COLUMN_WIDTH = 160;
+
+/**
+ * Width of the web app's reader area (the window, less the Contents side panel
+ * while it is open) from which each Screen of a Spread gets a margin column
+ * for its Notes: the round turn buttons and their padding (160 px, as in
+ * WIDE_MIN_WIDTH), a column on each side with a 12 px gap to the page, and a
+ * page frame wide enough for a Spread. Narrower, Notes show as markers in the text.
+ */
+export const MARGIN_NOTES_MIN_WIDTH = 160 + 2 * (MARGIN_COLUMN_WIDTH + 12) + SPREAD_MIN_WIDTH;
 
 /**
  * Book content may load nothing from the network and run no script: only the
@@ -131,6 +145,16 @@ export interface HighlightHit {
   box: Box;
 }
 
+/**
+ * Where a Highlight drawn on the Screen showing is, in the app's viewport: its
+ * first and last line there (the same box when it fits on one line).
+ */
+export interface HighlightPlace {
+  id: string;
+  first: Box;
+  last: Box;
+}
+
 /** A Book laid out in Screens inside a container element. */
 export interface BookView {
   /** Turn to the next Screen. */
@@ -152,6 +176,14 @@ export interface BookView {
    * points hold no text.
    */
   select(span: { anchor: Point; focus: Point; words: boolean }): TextSelection | null;
+  /** How many words the Screen showing holds, for selecting them by keyboard. */
+  wordsOnScreen(): number;
+  /**
+   * Select words of the Screen showing, from the `first` to the `last` (counted
+   * from 0 as wordsOnScreen counts them, both included), and draw it. Replaces
+   * any selection; null (and none drawn) when either is not on the Screen.
+   */
+  selectWords(span: { first: number; last: number }): TextSelection | null;
   /** Stop drawing the selection. */
   clearSelection(): void;
   /**
@@ -161,6 +193,8 @@ export interface BookView {
   setHighlights(highlights: readonly DrawnHighlight[]): void;
   /** The topmost Highlight drawn at a point in the app's viewport, and where it is, if any. */
   highlightAt(point: Point): HighlightHit | null;
+  /** The Highlights drawn on the Screen showing, in drawing order, and where each is. */
+  highlightPlaces(): HighlightPlace[];
   /** Remove the Book from the container and free what it holds. */
   destroy(): void;
 }
@@ -351,16 +385,16 @@ export async function showBook({
     for (const { id } of drawn) overlayer.remove(highlightKey(id));
     overlayer.remove(SELECTION_KEY);
     drawn = [];
-    for (const highlight of highlights) {
-      const range = rangeIn({ cfi: highlight.cfi, doc, index });
+    for (const { id, cfi, fill } of highlights) {
+      const range = rangeIn({ cfi, doc, index });
       if (!range) continue;
-      overlayer.add(highlightKey(highlight.id), range, drawFill, { fill: highlight.fill });
-      drawn.push(highlight);
+      overlayer.add(highlightKey(id), range, drawFill, { fill });
+      drawn.push({ id, range });
     }
     if (selection) overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
   }
-  // The Highlights drawn in the section showing.
-  let drawn: DrawnHighlight[] = [];
+  // The Highlights drawn in the section showing, in drawing order, each with its text.
+  let drawn: { id: string; range: Range }[] = [];
 
   /** Where a CFI points in a section's document, if it is in that section and still resolves. */
   function rangeIn({ cfi, doc, index }: { cfi: RangeCfi; doc: Document; index: number }) {
@@ -453,6 +487,26 @@ export async function showBook({
     fitLayout({ paginator, container, style });
   };
 
+  /**
+   * Draw a range of the Screen showing as the selection, in place of any
+   * before, and say what it is; null (and none drawn) for no range, or one
+   * holding no text.
+   */
+  const showSelection = (range: Range | null): TextSelection | null => {
+    const section = currentSection();
+    section?.overlayer.remove(SELECTION_KEY);
+    selection = null;
+    const sectionCfi = section ? book?.sections[section.index]?.cfi : undefined;
+    if (!range || !section || sectionCfi === undefined) return null;
+    const text = range.toString();
+    const cfi = joinIndir(sectionCfi, fromRange(range));
+    if (!text.trim() || !isRangeCfi(cfi)) return null;
+    selection = range;
+    section.overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
+    const offset = { x: section.frameBox.left, y: section.frameBox.top };
+    return { cfi, text, box: boxOf({ range, offset }) };
+  };
+
   return {
     next: () => turn({ go: () => paginator.next(), canTurn: () => !paginator.atEnd }),
     prev: () => turn({ go: () => paginator.prev(), canTurn: () => !paginator.atStart }),
@@ -461,9 +515,8 @@ export async function showBook({
     setStyle,
     select({ anchor, focus, words }) {
       const section = currentSection();
-      const sectionCfi = section ? book?.sections[section.index]?.cfi : undefined;
-      if (!section || sectionCfi === undefined || !visible) return null;
-      const { doc, overlayer, frameBox } = section;
+      if (!section || !visible) return showSelection(null);
+      const { doc, frameBox } = section;
       const offset = { x: frameBox.left, y: frameBox.top };
       // Caret positions come only from points over the page frame, and over
       // the section's frame, which leaves out the space above and below the text.
@@ -480,19 +533,22 @@ export async function showBook({
         });
       const start = caretFrom(anchor);
       const end = caretFrom(focus);
-      overlayer.remove(SELECTION_KEY);
-      selection = null;
-      if (!start || !end) return null;
+      if (!start || !end) return showSelection(null);
       const range = rangeBetween({ doc, anchor: start, focus: end });
       if (words) snapToWords(range);
       // A selection never leaves the Screen.
-      if (!clampTo({ range, bounds: visible })) return null;
-      const text = range.toString();
-      const cfi = joinIndir(sectionCfi, fromRange(range));
-      if (!text.trim() || !isRangeCfi(cfi)) return null;
-      selection = range;
-      overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
-      return { cfi, text, box: boxOf({ range, offset }) };
+      return showSelection(clampTo({ range, bounds: visible }) ? range : null);
+    },
+    wordsOnScreen: () => (visible ? wordsIn(visible).length : 0),
+    selectWords({ first, last }) {
+      const onScreen = visible ? wordsIn(visible) : [];
+      const from = onScreen[first];
+      const to = onScreen[last];
+      if (!from || !to || first > last) return showSelection(null);
+      const range = from.node.ownerDocument.createRange();
+      range.setStart(from.node, from.start);
+      range.setEnd(to.node, to.end);
+      return showSelection(range);
     },
     clearSelection() {
       selection = null;
@@ -502,6 +558,24 @@ export async function showBook({
       highlights = next;
       const section = currentSection();
       if (section) drawAll(section);
+    },
+    highlightPlaces() {
+      const section = currentSection();
+      if (!section) return [];
+      const offset = { x: section.frameBox.left, y: section.frameBox.top };
+      const page = container.getBoundingClientRect();
+      return drawn.flatMap(({ id, range }) => {
+        // The section's frame runs on past the Screen to its left and right: keep the lines on it.
+        const lines = [...range.getClientRects()]
+          .map((rect) => moved({ rect, offset }))
+          .filter(({ left, right, top, bottom }) => {
+            const centre = (left + right) / 2;
+            return right > left && bottom > top && centre >= page.left && centre <= page.right;
+          });
+        const [first] = lines;
+        const last = lines.at(-1);
+        return first && last ? [{ id, first, last }] : [];
+      });
     },
     highlightAt(point) {
       const section = currentSection();

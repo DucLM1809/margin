@@ -17,6 +17,8 @@ export type { Box, Point } from "./overlay";
 export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
   CONTENTS_PANEL_WIDTH,
+  MARGIN_COLUMN_WIDTH,
+  MARGIN_NOTES_MIN_WIDTH,
   PAGE_TURN_STYLES,
   showBook,
   WIDE_MIN_WIDTH,
@@ -24,6 +26,7 @@ export {
   type BookView,
   type DrawnHighlight,
   type HighlightHit,
+  type HighlightPlace,
   type PageTurnStyle,
   type Relocation,
   type ScreenChange,

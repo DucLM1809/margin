@@ -1,6 +1,6 @@
 import { CONTENTS_PANEL_WIDTH } from "@margin/epub";
 import { cn } from "@margin/ui";
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 /**
  * Where a reader sheet sits: rising from the bottom edge (below the wide
@@ -59,13 +59,19 @@ export function Sheet({
 }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
+
+  // What opened the sheet, read before anything inside it (a field) takes focus on mounting.
+  useLayoutEffect(() => {
+    opener.current = document.activeElement;
+  }, []);
 
   useEffect(() => {
-    const opener = document.activeElement;
     const target = sheet.current?.querySelector<HTMLElement>(initialFocus) ?? close.current;
     target?.focus();
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const element = opener.current;
+      if (element instanceof HTMLElement && element.isConnected) element.focus();
     };
     // Focus moves once, when the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialFocus only matters on opening.

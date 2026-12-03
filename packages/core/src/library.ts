@@ -4,6 +4,7 @@ import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import {
   inDrawingOrder,
   isHighlightId,
+  noteOf,
   parseHighlight,
   type Highlight,
   type HighlightColour,
@@ -99,8 +100,15 @@ export interface Library {
   addHighlight(highlight: NewHighlight): Promise<Highlight | null>;
   /** Change a Highlight's colour; it keeps its place among the Highlights over and under it. */
   recolourHighlight(change: { highlightId: HighlightId; colour: HighlightColour }): Promise<void>;
-  /** Delete a Highlight. */
+  /** Delete a Highlight, and its Note with it. */
   deleteHighlight(highlightId: HighlightId): Promise<void>;
+  /**
+   * Write or edit the one Note on a Highlight, replacing any it had. A Note is
+   * never blank: writing only whitespace clears it.
+   */
+  setNote(change: { highlightId: HighlightId; note: string }): Promise<void>;
+  /** Clear a Highlight's Note, keeping the Highlight. */
+  clearNote(highlightId: HighlightId): Promise<void>;
   /** File a Book as Finished; the reader offers this on its last Screen. */
   markFinished(bookId: string): Promise<void>;
   /** Make a Book a favorite, or stop it being one. */
@@ -480,6 +488,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             cfi,
             colour,
             text,
+            note: null,
             createdAt: now,
             updatedAt: now,
           };
@@ -494,7 +503,18 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       });
     },
     deleteHighlight(highlightId) {
+      // The Note lives on the Highlight's row, so it goes with it.
       return write(() => db.highlights.delete(highlightId));
+    },
+    setNote({ highlightId, note }) {
+      return write(async () => {
+        await db.highlights.update(highlightId, { note: noteOf(note), updatedAt: stamp() });
+      });
+    },
+    clearNote(highlightId) {
+      return write(async () => {
+        await db.highlights.update(highlightId, { note: null, updatedAt: stamp() });
+      });
     },
     markFinished(bookId) {
       return write(() =>
