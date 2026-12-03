@@ -62,7 +62,11 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
   const counts = useMemo(() => shelfCounts(books), [books]);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
-  const addBooks = useRef<HTMLButtonElement>(null);
+  const addBooksToggle = useRef<HTMLButtonElement>(null);
+  const closeAddBooks = () => {
+    setAdding(false);
+    addBooksToggle.current?.focus();
+  };
   return (
     <>
       <LibraryHeader
@@ -70,22 +74,27 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
           { key: "library.summary", count: counts.all },
           { books: counts.all, reading: counts.reading },
         )}
-        search={
+        searchField={
           <SearchField
             aria-label={t("library.search")}
             placeholder={t("library.search.placeholder")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className={cn(HEADER_SEARCH, HEADER_FIELD)}
+            className={cn(HEADER_SEARCH, "[&_input]:h-(--header-control)")}
           />
         }
         action={
           <Button
-            ref={addBooks}
+            ref={addBooksToggle}
             className={HEADER_BUTTON}
             aria-expanded={adding}
             aria-controls={adding ? ADD_BOOKS_PANEL : undefined}
             onClick={() => setAdding((open) => !open)}
+            onKeyDown={(event) => {
+              if (!adding || event.key !== "Escape") return;
+              event.preventDefault();
+              closeAddBooks();
+            }}
           >
             <svg
               aria-hidden="true"
@@ -104,14 +113,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
           </Button>
         }
       />
-      {adding ? (
-        <AddBooksPanel
-          onClose={() => {
-            setAdding(false);
-            addBooks.current?.focus();
-          }}
-        />
-      ) : null}
+      {adding ? <AddBooksPanel onClose={closeAddBooks} /> : null}
       {last ? <ContinueReading book={last} /> : null}
       {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
       <BrowseShelf books={books} counts={counts} search={search} />
@@ -122,9 +124,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
 const ADD_BOOKS_PANEL = "add-books";
 /** The header's search field, full width on a phone and up to 360 px beside the title. */
 const HEADER_SEARCH = "min-w-[200px] grow basis-[360px] sm:grow-0";
-/** The header's controls stand 46 px tall, the field's input as much as the button. */
-const HEADER_FIELD = "[&_input]:h-[46px]";
-const HEADER_BUTTON = "h-[46px] pr-5 pl-4 text-[15px]";
+const HEADER_BUTTON = "h-(--header-control) pr-5 pl-4 text-[15px]";
 
 /**
  * DesktopStateLoading: the library's shape while its Books are read, so
@@ -138,8 +138,8 @@ function LibrarySkeleton() {
       </p>
       <LibraryHeader
         subtitle={<Skeleton className="h-[1.1em] w-[8em]" />}
-        search={<Skeleton className={cn("h-[46px]", HEADER_SEARCH)} />}
-        action={<Skeleton className="h-[46px] w-[138px]" />}
+        searchField={<Skeleton className={cn("h-(--header-control)", HEADER_SEARCH)} />}
+        action={<Skeleton className="h-(--header-control) w-[138px]" />}
       />
       <ContinueBand data-testid="continue-skeleton" cover={<CoverSkeleton />}>
         <Skeleton className="h-5 w-[9em]" />
@@ -339,15 +339,16 @@ function RecentBooks({ books }: { books: Book[] }) {
  */
 function LibraryHeader({
   subtitle,
-  search,
+  searchField,
   action,
 }: {
   subtitle?: ReactNode;
-  search?: ReactNode;
+  searchField?: ReactNode;
   action?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-end gap-4">
+    // Search and the main action stand at one height, --header-control.
+    <header className="flex flex-wrap items-end gap-4 [--header-control:46px]">
       <div className="mr-auto flex min-w-0 flex-col">
         <h1 className="m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]">
           {t("library.title")}
@@ -357,7 +358,7 @@ function LibraryHeader({
         ) : null}
         <Underline width={130} />
       </div>
-      {search}
+      {searchField}
       {action}
     </header>
   );

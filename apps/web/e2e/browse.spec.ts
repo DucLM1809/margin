@@ -37,6 +37,13 @@ async function startReading(page: Page, title: string) {
   await expect(page).toHaveURL("/library");
 }
 
+async function expectNoSidewaysScroll(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const bookCard = (page: Page, title: string) =>
   books(page).getByRole("listitem").filter({ hasText: title });
@@ -71,10 +78,7 @@ test("the header holds the title, the summary, search and an ink Add books butto
   const chips = await filters(page).boundingBox();
   expect(searchBox && chips && searchBox.y + searchBox.height <= chips.y).toBe(true);
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expectNoSidewaysScroll(page);
 });
 
 test("filter chips show live counts and narrow the grid, one at a time", async ({ page }) => {
@@ -190,8 +194,5 @@ test("the library with chips, search and hearts has no serious axe issues", asyn
   const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expectNoSidewaysScroll(page);
 });

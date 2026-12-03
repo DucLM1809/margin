@@ -242,8 +242,16 @@ test("Add books opens a drop panel under the header; its toggle and Escape close
   await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
   await expect(addBooks(page)).toBeFocused();
 
+  // Escape straight after opening, with focus still on the toggle.
   await addBooks(page).click();
-  await dropPanel(page).getByRole("button", { name: "Choose files" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(dropPanel(page)).toHaveCount(0);
+  await expect(addBooks(page)).toBeFocused();
+
+  // And from inside the panel.
+  await addBooks(page).click();
+  await page.keyboard.press("Tab");
+  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dropPanel(page)).toHaveCount(0);
   await expect(addBooks(page)).toBeFocused();
