@@ -13,7 +13,8 @@ export {
   type EpubRejectionCode,
   type InspectOptions,
 } from "./inspect";
-export { compareCfi, pageContaining } from "./positions";
+export type { Box, Point } from "./overlay";
+export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
   CONTENTS_PANEL_WIDTH,
   PAGE_TURN_STYLES,
@@ -21,9 +22,12 @@ export {
   WIDE_MIN_WIDTH,
   type BookStyle,
   type BookView,
+  type DrawnHighlight,
+  type HighlightHit,
   type PageTurnStyle,
   type Relocation,
   type ScreenChange,
+  type TextSelection,
 } from "./render";
 
 /** What a file picker should accept: DRM-free EPUB 2 and EPUB 3 files. */

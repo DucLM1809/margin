@@ -90,8 +90,39 @@ declare module "foliate-js/epubcfi.js" {
   export function compare(a: string, b: string): number;
 }
 
+declare module "foliate-js/overlayer.js" {
+  /** One line box of a Range, in its document's viewport (CSS px). */
+  export interface OverlayRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  }
+
+  /** An SVG laid over a section, drawing shapes over Ranges in it, each under a key. */
+  export class Overlayer {
+    constructor(doc: Document);
+    readonly element: SVGSVGElement;
+    /** Draw over a Range, replacing what is drawn under the key; the newest is on top. */
+    add<T>(
+      key: string,
+      range: Range,
+      draw: (rects: OverlayRect[], options: T) => Element,
+      options: T,
+    ): void;
+    remove(key: string): void;
+    /** Draw everything again where its Range now lies. */
+    redraw(): void;
+    /** The key and Range of the topmost drawing at a point in the section's viewport, if any. */
+    hitTest(point: { x: number; y: number }): [key: string, range: Range] | [];
+  }
+}
+
 declare module "foliate-js/paginator.js" {
   import type { EPUB } from "foliate-js/epub.js";
+  import type { Overlayer } from "foliate-js/overlayer.js";
 
   /** The `<foliate-paginator>` element: lays out one section at a time in CSS columns. */
   export class Paginator extends HTMLElement {
@@ -106,6 +137,8 @@ declare module "foliate-js/paginator.js" {
     readonly atStart: boolean;
     next(): Promise<void>;
     prev(): Promise<void>;
+    /** The section showing: its index in the spine, its document and its Overlayer, once attached. */
+    getContents(): { index: number; doc: Document; overlayer?: Overlayer }[];
     /** Stylesheets for each section: one before the book's own CSS, one after. */
     setStyles(styles: [before: string, after: string]): void;
     destroy(): void;

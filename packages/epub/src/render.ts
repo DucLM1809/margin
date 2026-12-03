@@ -1,9 +1,22 @@
 import { EPUB } from "foliate-js/epub.js";
 import { fromRange, joinIndir } from "foliate-js/epubcfi.js";
+import { Overlayer } from "foliate-js/overlayer.js";
 import "foliate-js/paginator.js";
 import type { Paginator } from "foliate-js/paginator.js";
 import { BlobReader, ZipReader } from "foliate-js/vendor/zip.js";
+import {
+  boxOf,
+  caretAt,
+  clampTo,
+  drawFill,
+  drawSelection,
+  rangeBetween,
+  snapToWords,
+  type Box,
+  type Point,
+} from "./overlay";
 import { EpubRejection } from "./inspect";
+import { isRangeCfi, type RangeCfi } from "./positions";
 import { zipLoader } from "./zip";
 
 /**
@@ -85,7 +98,37 @@ export interface BookStyle {
   margin: number;
   /** CSS colour of the text; the background is the container's. */
   color: string;
+  /**
+   * Whether the page is light with darker text, or dark with lighter text.
+   * Highlights and the selection are drawn behind the text either way: their
+   * fills never paint over a letter.
+   */
+  tone: "light" | "dark";
+  /** CSS colours of the selection's fill and outline. */
+  selection: { fill: string; outline: string };
   pageTurn: PageTurnStyle;
+}
+
+/** Text selected on the Screen showing. */
+export interface TextSelection {
+  cfi: RangeCfi;
+  /** The selected text, as plain text. */
+  text: string;
+  /** Where it is in the app's viewport. */
+  box: Box;
+}
+
+/** A Highlight as the reader draws it: a range CFI filled with a CSS colour. */
+export interface DrawnHighlight {
+  id: string;
+  cfi: RangeCfi;
+  fill: string;
+}
+
+/** A Highlight drawn where the reader tapped: its id, and where it is in the app's viewport. */
+export interface HighlightHit {
+  id: string;
+  box: Box;
 }
 
 /** A Book laid out in Screens inside a container element. */
@@ -102,6 +145,22 @@ export interface BookView {
    * Resolves once the new style is in place.
    */
   setStyle(style: BookStyle): Promise<void>;
+  /**
+   * Select the text between two points in the app's viewport, as far as it
+   * lies on the Screen showing, and draw it; with `words`, its ends widen to
+   * whole words. Replaces any selection; null (and none drawn) where the
+   * points hold no text.
+   */
+  select(span: { anchor: Point; focus: Point; words: boolean }): TextSelection | null;
+  /** Stop drawing the selection. */
+  clearSelection(): void;
+  /**
+   * Draw these Highlights, in this order (the last on top), wherever they are
+   * shown from now on, in place of those drawn before.
+   */
+  setHighlights(highlights: readonly DrawnHighlight[]): void;
+  /** The topmost Highlight drawn at a point in the app's viewport, and where it is, if any. */
+  highlightAt(point: Point): HighlightHit | null;
   /** Remove the Book from the container and free what it holds. */
   destroy(): void;
 }
@@ -230,6 +289,7 @@ export async function showBook({
   const destroy = () => {
     resize.disconnect();
     paginator.removeEventListener("relocate", relocate);
+    paginator.removeEventListener("create-overlayer", attachOverlayer);
     if (paginator.isConnected) {
       paginator.destroy();
       paginator.remove();
@@ -239,9 +299,10 @@ export async function showBook({
   };
 
   function relocate(event: Event) {
-    const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+    const detail = detailOf(event);
     const section = isRelocation(detail) ? book?.sections[detail.index] : undefined;
     if (!section || !isRelocation(detail)) return;
+    visible = detail.range;
     const start = startPastWhitespace(detail.range);
     const end = detail.range.cloneRange();
     end.collapse(false);
@@ -260,6 +321,71 @@ export async function showBook({
   // Set while a Page turn or jump is under way: the Screen changes it causes are that.
   let moving: Exclude<ScreenChange, "layout"> | null = null;
 
+  // The text on the Screen showing, in the section's document.
+  let visible: Range | null = null;
+  let highlights: readonly DrawnHighlight[] = [];
+  let selection: Range | null = null;
+
+  /**
+   * The section showing, once its Overlayer is attached: its index, document
+   * and Overlayer, and its frame's box in the app's viewport.
+   */
+  function currentSection() {
+    const contents = paginator.getContents()[0];
+    if (!contents?.overlayer) return null;
+    const frame = contents.doc.defaultView?.frameElement;
+    if (!frame) return null;
+    return { ...contents, overlayer: contents.overlayer, frameBox: frame.getBoundingClientRect() };
+  }
+
+  /** Draw the Highlights in a section, the selection over them. */
+  function drawAll({
+    overlayer,
+    doc,
+    index,
+  }: {
+    overlayer: Overlayer;
+    doc: Document;
+    index: number;
+  }) {
+    for (const { id } of drawn) overlayer.remove(highlightKey(id));
+    overlayer.remove(SELECTION_KEY);
+    drawn = [];
+    for (const highlight of highlights) {
+      const range = rangeIn({ cfi: highlight.cfi, doc, index });
+      if (!range) continue;
+      overlayer.add(highlightKey(highlight.id), range, drawFill, { fill: highlight.fill });
+      drawn.push(highlight);
+    }
+    if (selection) overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
+  }
+  // The Highlights drawn in the section showing.
+  let drawn: DrawnHighlight[] = [];
+
+  /** Where a CFI points in a section's document, if it is in that section and still resolves. */
+  function rangeIn({ cfi, doc, index }: { cfi: RangeCfi; doc: Document; index: number }) {
+    try {
+      const resolved = book?.resolveCFI(cfi);
+      if (resolved?.index !== index) return null;
+      const range = resolved.anchor(doc);
+      return range && "getClientRects" in range ? range : null;
+    } catch {
+      // A malformed CFI, or one that no longer finds its text: not drawn.
+      return null;
+    }
+  }
+
+  function attachOverlayer(event: Event) {
+    const detail = detailOf(event);
+    if (!isOverlayerRequest(detail)) return;
+    const overlayer = new Overlayer(detail.doc);
+    overlayer.element.style.mixBlendMode = blendOf(style);
+    detail.attach(overlayer);
+    selection = null;
+    drawn = [];
+    drawAll({ overlayer, doc: detail.doc, index: detail.index });
+  }
+
   try {
     book = await new EPUB(await zipLoader(zip)).init();
     book.transformTarget.addEventListener("data", lockDownContent);
@@ -267,6 +393,7 @@ export async function showBook({
     paginator.setAttribute("margin", `${BLOCK_MARGIN}px`);
     fitLayout({ paginator, container, style });
     paginator.addEventListener("relocate", relocate);
+    paginator.addEventListener("create-overlayer", attachOverlayer);
     container.append(paginator);
     paginator.open(book);
     paginator.setStyles(readingCss({ style, fontFaces: await withBlobFonts(style.fontFaces) }));
@@ -318,6 +445,8 @@ export async function showBook({
     const fontFaces = await withBlobFonts(next.fontFaces);
     if (ticket !== restyles || !paginator.isConnected) return;
     style = next;
+    const section = currentSection();
+    if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
     // foliate-js lays the section out again and goes back to the Screen
     // holding the character the last Screen started with.
     paginator.setStyles(readingCss({ style, fontFaces }));
@@ -330,8 +459,101 @@ export async function showBook({
     goTo: (cfi) =>
       move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     setStyle,
+    select({ anchor, focus, words }) {
+      const section = currentSection();
+      const sectionCfi = section ? book?.sections[section.index]?.cfi : undefined;
+      if (!section || sectionCfi === undefined || !visible) return null;
+      const { doc, overlayer, frameBox } = section;
+      const offset = { x: frameBox.left, y: frameBox.top };
+      // Caret positions come only from points over the page frame, and over
+      // the section's frame, which leaves out the space above and below the text.
+      const page = container.getBoundingClientRect();
+      const top = Math.max(page.top, frameBox.top);
+      const bottom = Math.min(page.bottom, frameBox.bottom);
+      const caretFrom = ({ x, y }: Point) =>
+        caretAt({
+          doc,
+          point: {
+            x: Math.min(Math.max(x, page.left), page.right - 1) - offset.x,
+            y: Math.min(Math.max(y, top), bottom - 1) - offset.y,
+          },
+        });
+      const start = caretFrom(anchor);
+      const end = caretFrom(focus);
+      overlayer.remove(SELECTION_KEY);
+      selection = null;
+      if (!start || !end) return null;
+      const range = rangeBetween({ doc, anchor: start, focus: end });
+      if (words) snapToWords(range);
+      // A selection never leaves the Screen.
+      if (!clampTo({ range, bounds: visible })) return null;
+      const text = range.toString();
+      const cfi = joinIndir(sectionCfi, fromRange(range));
+      if (!text.trim() || !isRangeCfi(cfi)) return null;
+      selection = range;
+      overlayer.add(SELECTION_KEY, range, drawSelection, style.selection);
+      return { cfi, text, box: boxOf({ range, offset }) };
+    },
+    clearSelection() {
+      selection = null;
+      currentSection()?.overlayer.remove(SELECTION_KEY);
+    },
+    setHighlights(next) {
+      highlights = next;
+      const section = currentSection();
+      if (section) drawAll(section);
+    },
+    highlightAt(point) {
+      const section = currentSection();
+      if (!section) return null;
+      const { overlayer, frameBox } = section;
+      const offset = { x: frameBox.left, y: frameBox.top };
+      const hit = overlayer.hitTest({ x: point.x - offset.x, y: point.y - offset.y });
+      if (hit.length === 0) return null;
+      const [key, range] = hit;
+      if (!key.startsWith(HIGHLIGHT_PREFIX)) return null;
+      return { id: key.slice(HIGHLIGHT_PREFIX.length), box: boxOf({ range, offset }) };
+    },
     destroy,
   };
+}
+
+/** What a foliate-js CustomEvent carries, unchecked. */
+function detailOf(event: Event): unknown {
+  return event instanceof CustomEvent ? event.detail : null;
+}
+
+const HIGHLIGHT_PREFIX = "highlight:";
+const SELECTION_KEY = "selection";
+const highlightKey = (id: string) => `${HIGHLIGHT_PREFIX}${id}`;
+
+/**
+ * How Highlights and the selection mix with the text under them: on a light
+ * page each pixel keeps the darker of the fill and the text, on a dark page
+ * the lighter, so the page takes the fill and every letter keeps its colour.
+ */
+function blendOf(style: BookStyle): "darken" | "lighten" {
+  return style.tone === "light" ? "darken" : "lighten";
+}
+
+/** What foliate-js's `create-overlayer` event carries: a section's document and how to attach one. */
+interface OverlayerRequest {
+  doc: Document;
+  index: number;
+  attach: (overlayer: Overlayer) => void;
+}
+
+function isOverlayerRequest(detail: unknown): detail is OverlayerRequest {
+  if (typeof detail !== "object" || detail === null) return false;
+  if (!("index" in detail) || typeof detail.index !== "number") return false;
+  if (!("attach" in detail) || typeof detail.attach !== "function") return false;
+  // The document belongs to the iframe's window, so `instanceof Document` would fail.
+  return (
+    "doc" in detail &&
+    typeof detail.doc === "object" &&
+    detail.doc !== null &&
+    "createRange" in detail.doc
+  );
 }
 
 /**
@@ -478,7 +700,7 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
 /** foliate-js hands each resource to this listener before turning it into a blob URL. */
 function lockDownContent(event: Event) {
-  const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+  const detail = detailOf(event);
   if (!isTransformable(detail) || !DOCUMENT_TYPES.has(detail.type)) return;
   const type = detail.type === "text/html" ? "text/html" : "application/xhtml+xml";
   detail.data = Promise.resolve(detail.data).then((markup) =>

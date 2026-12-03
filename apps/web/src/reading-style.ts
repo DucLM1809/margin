@@ -1,4 +1,5 @@
 import {
+  type HighlightColour,
   lineHeightOf,
   marginWidthOf,
   type ReaderTheme,
@@ -112,10 +113,43 @@ export function bookStyleOf({
     lineHeight: lineHeightOf(settings.lineSpacing),
     margin: marginWidthOf(settings.margins),
     color: tokens.getPropertyValue("--ink").trim(),
+    tone: toneOf(settings.theme),
+    selection: {
+      fill: tokens.getPropertyValue("--reader-selection").trim(),
+      outline: tokens.getPropertyValue("--reader-selection-line").trim(),
+    },
     // Under reduced motion nothing moves, whatever the Reading settings say.
     pageTurn: reducedMotion ? "none" : settings.pageTurn,
   };
 }
+
+/** Whether a reader theme's page is light with dark text, or dark with light text. */
+function toneOf(theme: ReaderTheme): BookStyle["tone"] {
+  switch (theme) {
+    case "day":
+    case "paper":
+      return "light";
+    case "night":
+      return "dark";
+    default: {
+      const _exhaustive: never = theme;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * How each Highlight colour looks. `fill` is its CSS fill on the reader theme
+ * showing (tokens.css): the Book's Highlights are drawn in the app's document,
+ * inside the themed reader, so the fill follows the theme without being drawn
+ * again. `swatch` is the class of its swatch in the Highlight popover, the
+ * same in every theme.
+ */
+export const HIGHLIGHT_LOOK: Record<HighlightColour, { fill: string; swatch: string }> = {
+  YELLOW: { fill: "var(--reader-hl-yellow)", swatch: "bg-sw-butter" },
+  GREEN: { fill: "var(--reader-hl-green)", swatch: "bg-sw-sage" },
+  PINK: { fill: "var(--reader-hl-pink)", swatch: "bg-sw-blush" },
+};
 
 /** Whether the user asks for reduced motion, kept up to date. */
 export function usePrefersReducedMotion(): boolean {

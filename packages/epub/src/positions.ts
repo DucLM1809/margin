@@ -175,3 +175,15 @@ function cfiAt(doc: Document, node: Node, offset: number, sectionCfi: string): s
   range.collapse(true);
   return joinIndir(sectionCfi, fromRange(range));
 }
+
+/**
+ * A CFI of a range of text, from its first character to just past its last:
+ * `epubcfi(parent,start,end)`, as a selection or a Highlight is kept. A point
+ * CFI (a Reading position, a Bookmark) is not one.
+ */
+export type RangeCfi = string & { readonly __brand: "RangeCfi" };
+
+/** Whether a string is a range CFI: a parent path, then the start and the end. */
+export function isRangeCfi(value: string): value is RangeCfi {
+  return /^epubcfi\([^,]+,[^,]+,[^,]+\)$/.test(value);
+}

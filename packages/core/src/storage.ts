@@ -2,6 +2,7 @@ import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
+import type { Highlight } from "./highlights";
 
 export interface BookRecord extends Omit<Book, "progress"> {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -30,6 +31,9 @@ export interface ReadingPositionRecord extends ReadingProgress {
 /** A Bookmark, stored as it is handed out. */
 export type BookmarkRecord = Bookmark;
 
+/** A Highlight, stored as it is handed out; parsed on the way out (parseHighlight). */
+export type HighlightRecord = Highlight;
+
 /** A setting stored by key. */
 export type SettingRecord =
   /** The Reading settings; the value is parsed on the way out, as an older version may have saved it. */
@@ -43,6 +47,7 @@ export type MarginDatabase = Dexie & {
   readingPositions: EntityTable<ReadingPositionRecord, "bookId">;
   settings: EntityTable<SettingRecord, "key">;
   bookmarks: EntityTable<BookmarkRecord, "id">;
+  highlights: EntityTable<HighlightRecord, "id">;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -72,6 +77,9 @@ export function openDatabase(name: string): MarginDatabase {
         .toCollection()
         .modify((text: unknown) => addChapterStarts(text)),
     );
+  db.version(6).stores({
+    highlights: "id, bookId",
+  });
   return db;
 }
 
