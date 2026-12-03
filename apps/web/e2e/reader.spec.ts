@@ -28,7 +28,8 @@ async function openBook(page: Page, title: string) {
 }
 
 const footer = (page: Page) => page.getByRole("contentinfo");
-const backButton = (page: Page) => page.getByRole("link", { name: "Back to library" });
+const libraryLink = (page: Page) => page.getByRole("link", { name: "Library", exact: true });
+const topBar = (page: Page) => page.getByRole("banner");
 const readerArea = (page: Page) => page.getByRole("main");
 
 /** The iframe holding the Book's current section. */
@@ -98,6 +99,13 @@ function isSpread(page: Page): boolean {
   return (page.viewportSize()?.width ?? 0) >= SPREAD_MIN_WIDTH;
 }
 
+/** Window width at which the reader shows its round Previous and Next buttons. */
+const WIDE_MIN_WIDTH = 900;
+
+function isWide(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 0) >= WIDE_MIN_WIDTH;
+}
+
 test("clicking a Book opens it at its first Screen with the reader chrome", async ({ page }) => {
   await importBook(page, TIME_MACHINE);
 
@@ -106,18 +114,20 @@ test("clicking a Book opens it at its first Screen with the reader chrome", asyn
   await expect(footer(page)).toContainText("Page 1 of 178");
   await expect(footer(page)).toContainText("1 of 1 in chapter");
   await expect(footer(page)).toContainText("0% of book");
-  await expect(backButton(page)).toBeVisible();
+  await expect(libraryLink(page)).toBeVisible();
+  await expect(topBar(page)).toContainText("The Time Machine");
+  await expect(topBar(page)).toContainText("H. G. Wells");
   await expect(page.getByRole("button", { name: "Contents" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Text and theme" })).toBeVisible();
   await expect(page.getByRole("button", { name: /search|highlight|sound/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /search|highlight|sound/i })).toHaveCount(0);
 });
 
-test("Back to library returns to the shelf", async ({ page }) => {
+test("the Library link returns to the shelf", async ({ page }) => {
   await importBook(page, TIME_MACHINE);
   await openBook(page, "The Time Machine");
 
-  await backButton(page).click();
+  await libraryLink(page).click();
 
   await expect(page).toHaveURL("/library");
   await expect(page.getByRole("list", { name: "Books" })).toBeVisible();
@@ -134,6 +144,31 @@ test("arrow keys turn to the next and previous Screen", async ({ page }) => {
   expect(second).toBeGreaterThan(first);
 
   await page.keyboard.press("ArrowLeft");
+  expect(await lineAfterTurn(page, second)).toBe(first);
+});
+
+test("the Previous screen and Next screen buttons turn Screens", async ({ page }) => {
+  await importBook(page, NUMBERED);
+  await openBook(page, "Numbered Lines");
+  const nextButton = page.getByRole("button", { name: "Next screen" });
+  const previousButton = page.getByRole("button", { name: "Previous screen" });
+  const first = await firstVisibleLine(page);
+  if (isWide(page)) {
+    // Round buttons beside the page, not over the Book's text.
+    const next = await nextButton.boundingBox();
+    const previous = await previousButton.boundingBox();
+    if (!next || !previous) throw new Error("No turn buttons");
+    for (const { x } of await visibleLines(page)) {
+      expect(x).toBeGreaterThan(previous.x + previous.width);
+      expect(x).toBeLessThan(next.x);
+    }
+  }
+
+  await nextButton.click();
+  const second = await lineAfterTurn(page, first);
+  expect(second).toBeGreaterThan(first);
+
+  await previousButton.click();
   expect(await lineAfterTurn(page, second)).toBe(first);
 });
 
@@ -176,19 +211,25 @@ test("swiping turns Screens", async ({ page }) => {
   expect(await lineAfterTurn(page, second)).toBe(first);
 });
 
-test("tapping the centre hides and shows the chrome", async ({ page }) => {
+test("tapping the centre hides and shows the top bar and footer", async ({ page }) => {
   await importBook(page, NUMBERED);
   await openBook(page, "Numbered Lines");
-  const area = await readerArea(page).boundingBox();
-  if (!area) throw new Error("No reader area");
   const first = await firstVisibleLine(page);
+  const tapCentre = async () => {
+    const area = await readerArea(page).boundingBox();
+    if (!area) throw new Error("No reader area");
+    await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
+  };
 
-  await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
-  await expect(backButton(page)).toBeHidden();
+  await tapCentre();
+  await expect(libraryLink(page)).toBeHidden();
+  await expect(footer(page)).toBeHidden();
+  await expect.poll(() => firstVisibleLine(page)).toBe(first);
 
-  await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
-  await expect(backButton(page)).toBeVisible();
-  expect(await firstVisibleLine(page)).toBe(first);
+  await tapCentre();
+  await expect(libraryLink(page)).toBeVisible();
+  await expect(footer(page)).toContainText("Page 1 of 24");
+  await expect.poll(() => firstVisibleLine(page)).toBe(first);
 });
 
 test("shows a Spread at 1,024 px and wider, a single Screen below", async ({ page }) => {
@@ -255,11 +296,28 @@ test("Page turns are announced to screen readers", async ({ page }) => {
   await expect(announcer).toHaveText(/Page [2-9] of 24/);
 });
 
-test("the reader has no serious accessibility issues", async ({ page }) => {
+test("the reader has no serious accessibility issues in any theme", async ({ page }) => {
   await importBook(page, NUMBERED);
   await openBook(page, "Numbered Lines");
 
-  await expectNoSeriousAxeIssues(page);
+  for (const theme of ["Day", "Paper", "Night"]) {
+    await page.getByRole("button", { name: "Text and theme" }).click();
+    const theTheme = page
+      .getByRole("group", { name: "Theme" })
+      .getByRole("radio", { name: theme, exact: true });
+    await theTheme.check();
+    await expect(theTheme).toBeChecked();
+    await page.getByRole("button", { name: "Close text and theme" }).click();
+
+    await expectNoSeriousAxeIssues(page);
+    await page.getByRole("button", { name: "Contents" }).click();
+    const contents = page.getByRole("dialog", { name: "Contents" });
+    await expect(contents).toBeVisible();
+    // Checked once the sheet has finished rising in, not halfway faded.
+    await contents.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await expectNoSeriousAxeIssues(page);
+    await page.getByRole("button", { name: "Close contents" }).click();
+  }
 });
 
 test("book content runs no script and makes no network request", async ({ page }) => {
@@ -307,7 +365,7 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
   await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
   await expect(page.getByText("Its file is no longer on this device")).toBeVisible();
   await expectNoSeriousAxeIssues(page);
-  await backButton(page).click();
+  await page.getByRole("link", { name: "Back to library" }).click();
   await expect(page).toHaveURL("/library");
 });
 
@@ -331,7 +389,7 @@ test("a Book whose file won't render shows it is damaged", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
   await expect(page.getByText("Its file is damaged")).toBeVisible();
-  await expect(backButton(page)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to library" })).toBeVisible();
 });
 
 test("an unknown Book shows the book-error state", async ({ page }) => {
@@ -339,7 +397,7 @@ test("an unknown Book shows the book-error state", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
   await expect(page.getByText("It isn’t in your library")).toBeVisible();
-  await expect(backButton(page)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to library" })).toBeVisible();
 });
 
 // NFR-02 over the whole real fixture set, the 1 MB Conrad included.

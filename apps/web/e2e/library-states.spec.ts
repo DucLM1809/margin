@@ -22,7 +22,7 @@ async function importAndOpen(page: Page, file: string) {
   await page.getByRole("link", { name: "Go to library" }).click();
   await books(page).getByRole("listitem").first().getByRole("link").click();
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(continueCard(page)).toBeVisible();
 }
 

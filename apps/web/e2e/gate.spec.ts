@@ -125,7 +125,7 @@ test("after one online visit, the app imports and reads a Book with the network 
   await expect.poll(async () => (leftText = await firstTextOnScreen(page))).not.toBe("");
 
   // Close the Book, then reopen it at the same Reading position.
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/library");
   await page
     .getByRole("region", { name: "Continue reading" })

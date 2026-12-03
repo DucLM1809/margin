@@ -20,6 +20,7 @@ import { Link, useParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { bookStyleOf, readerThemeProps, usePrefersReducedMotion } from "../reading-style";
+import { useMediaQuery } from "../use-media-query";
 import { BookError, type BookErrorReason } from "./book-error";
 import { ContentsSheet } from "./contents-sheet";
 import { Cover } from "./cover";
@@ -66,7 +67,7 @@ function OpenBook({ id }: { id: string }) {
   switch (state.kind) {
     case "opening":
       return (
-        <div {...readerThemeProps(readingSettings.theme)} className="min-h-dvh bg-(--reader-bg)">
+        <div {...readerThemeProps(readingSettings.theme)} className="min-h-dvh bg-reader-backdrop">
           <p role="status" className="sr-only">
             {t("reader.opening")}
           </p>
@@ -83,9 +84,21 @@ function OpenBook({ id }: { id: string }) {
   }
 }
 
-const CHROME_BUTTON = "flex size-11 items-center justify-center rounded-lg text-ink hover:bg-hover";
-// The focus ring sits inside the zone: the reader's edges would clip one outside it.
+const CHROME_BUTTON =
+  "flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-hover";
+// The focus ring sits inside the zone: the page frame's edges would clip one outside it.
 const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4";
+const TURN_BUTTON =
+  "flex size-[52px] shrink-0 items-center self-center justify-center rounded-full border-[1.5px] border-line bg-reader-chrome text-ink transition-transform duration-(--motion-press) hover:bg-hover active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
+
+/**
+ * Window width from which the reader takes its wide layout: the page framed on
+ * the backdrop, with round Previous and Next buttons beside it. It holds a
+ * single Screen plus the buttons (or a Contents side panel); the Book's own
+ * Spread starts later, at a 1,024 px reader area (SPREAD_MIN_WIDTH in
+ * @margin/epub), so the page frame's width is what decides that.
+ */
+const WIDE_MIN_WIDTH = 900;
 
 /** Shortest horizontal drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
@@ -114,6 +127,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
   const [screens, setScreens] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
+  const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
 
   // Before showing the Book below, so it opens with the Reading settings.
   useEffect(() => {
@@ -238,31 +252,47 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     <div
       ref={root}
       {...readerThemeProps(readingSettings.theme)}
-      className="relative grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden bg-(--reader-bg) text-ink"
+      className="relative flex h-dvh flex-col overflow-hidden bg-reader-backdrop text-ink"
     >
+      {/*
+        The top bar and footer keep fixed heights: a band that grew or shrank
+        as its text changed would lay the Book out again on a Page turn.
+      */}
       <header
         hidden={!chromeShown}
-        id="reader-chrome"
-        className="absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-2 px-[clamp(8px,2vw,24px)]"
+        id="reader-top-bar"
+        className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]"
       >
-        <Link to="/library" aria-label={t("reader.back")} className={CHROME_BUTTON}>
+        <Link
+          to="/library"
+          className="flex h-11 shrink-0 items-center gap-1.5 rounded-full pr-3.5 pl-2 text-[15px] font-semibold text-ink no-underline hover:bg-hover max-[479px]:pr-2"
+        >
           <svg
             aria-hidden="true"
-            width="22"
-            height="22"
+            width="20"
+            height="20"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
             <path d="M15 5l-7 7 7 7" />
           </svg>
+          {/* Icon only on a phone, still named Library. */}
+          <span className="max-[479px]:sr-only">{t("reader.library")}</span>
         </Link>
-        <p className="m-0 min-w-0 flex-1 truncate text-center font-display text-[15px] font-semibold">
-          {reading.book.title}
-        </p>
+        <div className="flex min-w-0 flex-1 items-baseline justify-center gap-x-2.5 overflow-hidden whitespace-nowrap max-[599px]:flex-col max-[599px]:items-center">
+          <p className="m-0 max-w-full min-w-0 truncate font-display text-lg leading-6 font-extrabold tracking-[-0.01em]">
+            {reading.book.title}
+          </p>
+          {reading.book.author ? (
+            <p className="m-0 max-w-full min-w-0 truncate text-sm leading-5 text-ink-2">
+              {reading.book.author}
+            </p>
+          ) : null}
+        </div>
         <button
           type="button"
           aria-label={t("reader.contents")}
@@ -273,15 +303,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         >
           <svg
             aria-hidden="true"
-            width="22"
-            height="22"
+            width="21"
+            height="21"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
             strokeLinecap="round"
           >
-            <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+            <path d="M9 6h11M9 12h11M9 18h11" />
+            <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth="2.8" />
           </svg>
         </button>
         <button
@@ -294,15 +325,15 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         >
           <svg
             aria-hidden="true"
-            width="22"
-            height="22"
+            width="20"
+            height="20"
             viewBox="0 0 24 24"
             fill={onScreen.length > 0 ? "currentColor" : "none"}
             stroke="currentColor"
             strokeWidth="2"
             strokeLinejoin="round"
           >
-            <path d="M6 3h12v18l-6-4.5L6 21z" />
+            <path d="M6 4h12v17l-6-4-6 4z" />
           </svg>
         </button>
         <button
@@ -310,47 +341,53 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           aria-label={t("reader.textAndTheme")}
           aria-expanded={sheet === "text-and-theme"}
           aria-controls="text-and-theme"
-          className={cn(CHROME_BUTTON, "font-display text-lg font-semibold")}
+          className={cn(CHROME_BUTTON, "font-display text-lg font-extrabold")}
           onClick={() => toggleSheet("text-and-theme")}
         >
           <span aria-hidden="true">Aa</span>
         </button>
       </header>
 
-      <main aria-label={reading.book.title} className="relative min-h-0">
-        <div ref={host} className="absolute inset-0" />
-        {/* Turn zones: left third back, right third forward, centre shows or hides the chrome. */}
+      <main
+        aria-label={reading.book.title}
+        className={cn(
+          "flex min-h-0 flex-1 items-stretch justify-center",
+          wide && "gap-3 px-4 py-8",
+        )}
+      >
+        {wide ? <TurnButton direction="previous" onClick={prev} /> : null}
+        {/* The page frame: the Book on the page colour, framed on the backdrop when wide. */}
         <div
-          className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none"
-          onPointerDown={swipe.onPointerDown}
-          onPointerUp={swipe.onPointerUp}
-          onClickCapture={swipe.onClickCapture}
+          className={cn(
+            "relative min-w-0 flex-1 bg-reader-page",
+            wide && "max-w-[1080px] rounded-sm shadow-reader-page",
+          )}
         >
-          <button
-            type="button"
-            aria-label={t("reader.previous")}
-            className={TURN_ZONE}
-            onClick={prev}
-          />
-          <button
-            type="button"
-            aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
-            aria-expanded={chromeShown}
-            aria-controls="reader-chrome"
-            className={TURN_ZONE}
-            onClick={() => setChromeShown((shown) => !shown)}
-          />
-          <button
-            type="button"
-            aria-label={t("reader.next")}
-            className={TURN_ZONE}
-            onClick={next}
-          />
+          <div ref={host} className="absolute inset-0" />
+          {/* Turn zones: left third back, right third forward, centre shows or hides the chrome. */}
+          <div
+            className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none"
+            onPointerDown={swipe.onPointerDown}
+            onPointerUp={swipe.onPointerUp}
+            onClickCapture={swipe.onClickCapture}
+          >
+            <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
+            <button
+              type="button"
+              aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
+              aria-expanded={chromeShown}
+              aria-controls="reader-top-bar reader-footer"
+              className={TURN_ZONE}
+              onClick={() => setChromeShown((shown) => !shown)}
+            />
+            <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
+          </div>
+          {atEnd ? (
+            <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
+          ) : null}
+          {place ? null : <LayingOut reading={reading} />}
         </div>
-        {atEnd ? (
-          <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
-        ) : null}
-        {place ? null : <LayingOut reading={reading} />}
+        {wide ? <TurnButton direction="next" onClick={next} /> : null}
       </main>
 
       {sheet === "text-and-theme" ? (
@@ -373,10 +410,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         />
       ) : null}
 
-      <footer className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-[clamp(16px,3vw,40px)] pb-3 text-[13px] text-ink-2 tabular-nums">
+      <footer
+        hidden={!chromeShown}
+        id="reader-footer"
+        className="flex h-14 shrink-0 flex-wrap content-center items-center gap-x-6 gap-y-1 border-t border-line bg-reader-chrome px-[clamp(16px,3vw,24px)] text-sm leading-5 text-ink-2 tabular-nums max-[479px]:h-[60px] max-[479px]:gap-x-4"
+      >
         {place ? (
           <>
-            <span>{t("reader.page", { page: place.page, pageCount: place.pageCount })}</span>
+            <span className="max-[479px]:basis-full">
+              {t("reader.page", { page: place.page, pageCount: place.pageCount })}
+            </span>
             {place.chapter ? (
               <span>
                 {t("reader.chapterPage", {
@@ -398,11 +441,69 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   );
 }
 
+/**
+ * A side third of the page frame that turns the Screen when tapped. Beside a round
+ * turn button (wide layout) it stays a pointer target only, so keyboards and
+ * screen readers meet one Previous and one Next, not two of each.
+ */
+function TurnZone({
+  label,
+  besideButton,
+  onClick,
+}: {
+  label: string;
+  besideButton: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-hidden={besideButton || undefined}
+      tabIndex={besideButton ? -1 : undefined}
+      className={TURN_ZONE}
+      onClick={onClick}
+    />
+  );
+}
+
+/** A round Previous or Next button beside the page frame (wide layout), in the app document (ADR-0003). */
+function TurnButton({
+  direction,
+  onClick,
+}: {
+  direction: "previous" | "next";
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={t(direction === "previous" ? "reader.previous" : "reader.next")}
+      className={TURN_BUTTON}
+      onClick={onClick}
+    >
+      <svg
+        aria-hidden="true"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={direction === "previous" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
+      </svg>
+    </button>
+  );
+}
+
 /** The opening state: the cover and where the Book opens, while its pages are laid out. */
 function LayingOut({ reading }: { reading: ReadingBook }) {
   const { chapter, page } = reading.opening;
   return (
-    <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-5 bg-(--reader-bg) px-6 text-center">
+    <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-5 bg-reader-page px-6 text-center">
       <div className="w-[clamp(96px,22vw,150px)]">
         <Cover book={reading.book} />
       </div>
@@ -433,7 +534,7 @@ function LastScreen({
       className="pointer-events-none absolute inset-x-0 bottom-3 z-[5] flex justify-center"
     >
       {finished ? (
-        <p className="m-0 rounded-chip bg-forest px-4 py-2 text-sm font-bold text-on-forest">
+        <p className="m-0 rounded-chip bg-reader-accent px-4 py-2 text-sm font-bold text-reader-on-accent">
           {t("reader.finished")}
         </p>
       ) : (
