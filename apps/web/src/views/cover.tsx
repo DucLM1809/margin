@@ -12,6 +12,7 @@ export function Cover({ book }: { book: Book }) {
       kind="generated"
       background={book.cover.background}
       foreground={book.cover.foreground}
+      author={book.author}
       title={book.title}
     />
   );

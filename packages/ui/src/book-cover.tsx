@@ -29,22 +29,34 @@ export type BookCoverProps = { title: string } & (
       /** Object or asset URL of the cover image; null while it loads. */
       src: string | null;
     }
-  | { kind: "generated"; background: CoverColour; foreground: CoverColour }
+  | {
+      kind: "generated";
+      background: CoverColour;
+      foreground: CoverColour;
+      /** Printed under the title; null when the EPUB names no author. */
+      author: string | null;
+    }
 );
 
 /**
- * A Book's cover at 2:3: its own image, or a Generated cover (colour plus
- * hand-lettered title). Decorative: the Book's title is always shown beside it.
+ * A Book's cover at 2:3: its own image, or a Generated cover (colour,
+ * hand-lettered title and the author when known). Decorative: the Book's title
+ * is always shown beside it.
  */
 export function BookCover(props: BookCoverProps) {
+  // The spine shade and drop shadow come from the cover-shadow token.
   const frame =
-    "@container relative aspect-[2/3] w-full overflow-hidden rounded-sm shadow-[0_1px_2px_rgb(26_23_20/0.12),0_6px_16px_-6px_rgb(26_23_20/0.28)]";
+    "@container relative aspect-[2/3] w-full overflow-hidden rounded-cover shadow-cover";
 
   if (props.kind === "image") {
     return (
-      <div className={cn(frame, "bg-paper-2")}>
+      <div data-testid="book-cover" className={cn(frame, "bg-paper-2")}>
         {props.src ? (
-          <img src={props.src} alt="" className="size-full object-cover" draggable={false} />
+          <>
+            <img src={props.src} alt="" className="size-full object-cover" draggable={false} />
+            {/* The image hides the frame's inset spine shade, so draw it again on top. */}
+            <span className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-cover" />
+          </>
         ) : null}
       </div>
     );
@@ -53,23 +65,19 @@ export function BookCover(props: BookCoverProps) {
   return (
     <div
       aria-hidden="true"
+      data-testid="book-cover"
       className={cn(frame, BACKGROUND[props.background], FOREGROUND[props.foreground])}
     >
       {/* Sized in cqw, so it sits inside the frame (the query container), not on it. */}
-      <div className="absolute inset-0 flex flex-col justify-between py-[11cqw] pr-[9cqw] pl-[13cqw]">
-        {/* The spine fold a hardback has near its left edge. */}
-        <span className="absolute inset-y-0 left-[5cqw] w-px bg-current opacity-25" />
-        <span className="line-clamp-5 font-hand text-[13.5cqw] leading-[1.08] [overflow-wrap:break-word] hyphens-auto">
+      <div className="absolute inset-0 flex flex-col justify-between gap-[4cqw] pt-[9cqw] pr-[8cqw] pb-[7cqw] pl-[10cqw]">
+        <span className="line-clamp-5 font-hand text-[14cqw] leading-[1.02] [overflow-wrap:break-word] hyphens-auto">
           {props.title}
         </span>
-        <svg viewBox="0 0 60 8" className="w-[38cqw] opacity-80" fill="none">
-          <path
-            d="M2 5 C 18 1.5, 38 1.5, 58 4"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
+        {props.author ? (
+          <span className="line-clamp-2 font-ui text-[6.7cqw] leading-[1.3] font-semibold [overflow-wrap:break-word]">
+            {props.author}
+          </span>
+        ) : null}
       </div>
     </div>
   );

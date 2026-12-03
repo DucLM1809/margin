@@ -141,7 +141,7 @@ const SKELETON_CHIPS = [0, 1, 2, 3, 4];
 const SKELETON_GRID = [0, 1, 2, 3, 4, 5, 6, 7];
 
 function CoverSkeleton() {
-  return <Skeleton className="aspect-[2/3] w-full rounded-sm" />;
+  return <Skeleton className="aspect-[2/3] w-full rounded-cover" />;
 }
 
 /** The continue-reading band's frame: a cover beside a column, as a Book or its skeleton. */
@@ -397,7 +397,7 @@ function EmptyShelf() {
         slot === ADD_SLOT ? (
           <div
             key={slot}
-            className="flex aspect-[2/3] items-center justify-center rounded-sm border-2 border-dashed border-orange text-orange-ink"
+            className="flex aspect-[2/3] items-center justify-center rounded-cover border-2 border-dashed border-orange text-orange-ink"
           >
             <svg
               width="30"
@@ -414,7 +414,7 @@ function EmptyShelf() {
         ) : (
           <div
             key={slot}
-            className="aspect-[2/3] rounded-sm border-2 border-dashed border-line-drop"
+            className="aspect-[2/3] rounded-cover border-2 border-dashed border-line-drop"
           />
         ),
       )}

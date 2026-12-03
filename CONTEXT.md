@@ -25,7 +25,7 @@ Taking a Book off this Device: its file is deleted, but its Highlights, Notes, B
 _Avoid_: Delete
 
 **Generated cover**:
-A typographic cover (colour plus hand-lettered title) made for a Book whose EPUB has no cover image.
+A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for a Book whose EPUB has no cover image.
 _Avoid_: Placeholder cover
 
 ## Reading
