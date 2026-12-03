@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { browseShelf, shelfCounts, type Book, type Library } from "../src/index";
+import { browseShelf, continueReading, shelfCounts, type Book, type Library } from "../src/index";
 import { buildEpub, cfiAt, text } from "./epub-builder";
-import { freshLibrary, importOne } from "./library-helper";
+import { freshLibrary, importOne, openOne } from "./library-helper";
 
 /** A two-chapter Book, so a Page turn past the opening Screen is possible. */
 function book(metadata: { title: string; author?: string }): File {
@@ -208,5 +208,47 @@ describe("browsing the shelf", () => {
     expect(browseShelf({ books: await library.books(), filter: "favorites", search: "" })).toEqual(
       [],
     );
+  });
+});
+
+describe("continue reading", () => {
+  it("holds no Book before any is opened", async () => {
+    const library = await freshLibrary();
+    await importOne(library, book({ title: "Unopened" }));
+
+    expect(continueReading(await library.recent())).toEqual([]);
+  });
+
+  it("is the three Books opened last that aren't Finished, the last opened first", async () => {
+    const library = await freshLibrary();
+    const opened = [];
+    for (const title of ["One", "Two", "Three", "Four", "Five"]) {
+      const imported = await importOne(library, book({ title }));
+      await openOne(library, imported.id);
+      opened.push(imported);
+    }
+    const four = opened[3];
+    if (!four) throw new Error("Four was not imported");
+    await library.markFinished(four.id);
+
+    expect(titles(continueReading(await library.recent()))).toEqual(["Five", "Three", "Two"]);
+  });
+
+  it("leaves out a Book once it is Finished, whatever its place", async () => {
+    const { library, books } = await mixedLibrary();
+
+    const shown = continueReading(await library.recent());
+
+    expect(titles(shown)).toEqual(["Walden", "Middlemarch", "Dracula"]);
+    expect(shown.map((one) => one.id)).not.toContain(books.ulysses.id);
+  });
+
+  it("holds no Book when every Book opened is Finished", async () => {
+    const library = await freshLibrary();
+    const only = await importOne(library, book({ title: "Only" }));
+    await openOne(library, only.id);
+    await library.markFinished(only.id);
+
+    expect(continueReading(await library.recent())).toEqual([]);
   });
 });

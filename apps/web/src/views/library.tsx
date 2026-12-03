@@ -1,5 +1,7 @@
 import {
   browseShelf,
+  CONTINUE_LIMIT,
+  continueReading,
   SHELF_FILTERS,
   shelfCounts,
   type Book,
@@ -10,7 +12,7 @@ import { Button, buttonVariants, Chip, cn, ProgressBar, SearchField, Skeleton } 
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { MessageKey } from "../i18n/en";
-import { formatNumber, t, tPlural } from "../i18n/t";
+import { formatNumber, formatPercent, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
@@ -58,7 +60,7 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
 }
 
 function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
-  const [last] = recent;
+  const inProgress = useMemo(() => continueReading(recent), [recent]);
   const counts = useMemo(() => shelfCounts(books), [books]);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
@@ -114,7 +116,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
         }
       />
       {adding ? <AddBooksPanel onClose={closeAddBooks} /> : null}
-      {last ? <ContinueReading book={last} /> : null}
+      {inProgress.length > 0 ? <ContinueReading books={inProgress} /> : null}
       {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
       <BrowseShelf books={books} counts={counts} search={search} />
     </>
@@ -141,14 +143,26 @@ function LibrarySkeleton() {
         searchField={<Skeleton className={cn("h-(--header-control)", HEADER_SEARCH)} />}
         action={<Skeleton className="h-(--header-control) w-[138px]" />}
       />
-      <ContinueBand data-testid="continue-skeleton" cover={<CoverSkeleton />}>
-        <Skeleton className="h-5 w-[9em]" />
-        <div className="text-[clamp(20px,2.6vw,28px)] leading-tight">
-          <Skeleton className="h-[1.25em] w-[min(100%,12em)]" />
-        </div>
-        <Skeleton className="h-5 w-[min(100%,15em)]" />
-        <Skeleton className="h-1 max-w-[360px]" />
-        <Skeleton className="mt-2 h-11 w-[108px]" />
+      <ContinueBand data-testid="continue-skeleton" aria-hidden="true">
+        {SKELETON_CONTINUE.map((slot) => (
+          <li
+            key={slot}
+            className={cn(
+              CONTINUE_ITEM,
+              // One row of placeholders: as many as the band's grid fits side by side.
+              slot === 1 && "hidden @min-[632px]:flex",
+              slot === 2 && "hidden @min-[964px]:flex",
+            )}
+          >
+            <Skeleton tone="forest" className={cn(CONTINUE_COVER, "rounded-cover")} />
+            <div className={CONTINUE_TEXT}>
+              <Skeleton tone="forest" className="h-[18px] w-4/5" />
+              <Skeleton tone="forest" className="h-3 w-1/2" />
+              <Skeleton tone="forest" className="mt-2 h-1.5" />
+              <Skeleton tone="forest" className={cn(CONTINUE_RESUME, "w-[110px]")} />
+            </div>
+          </li>
+        ))}
       </ContinueBand>
       <section aria-hidden="true" className="hidden flex-col gap-4 md:flex">
         <Skeleton className="h-7 w-[8em]" />
@@ -161,28 +175,31 @@ function LibrarySkeleton() {
           ))}
         </div>
       </section>
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap gap-2">
-          {SKELETON_CHIPS.map((slot) => (
-            <Skeleton key={slot} className="h-9 w-[76px] rounded-chip" />
-          ))}
-        </div>
+      <AllBooks
+        aria-hidden="true"
+        filters={
+          <div data-testid="chips-skeleton" className="flex flex-wrap gap-2">
+            {SKELETON_CHIPS.map((slot) => (
+              <Skeleton key={slot} className="h-10 w-[84px] rounded-chip" />
+            ))}
+          </div>
+        }
+      >
         <div data-testid="grid-skeleton" className={SHELF_GRID}>
           {SKELETON_GRID.map((slot) => (
-            <div key={slot} className="flex flex-col gap-3">
+            <div key={slot} className="flex flex-col gap-[9px]">
               <CoverSkeleton />
-              <div className="flex flex-col gap-1.5">
-                <Skeleton className="h-[21px] w-4/5" />
-                <Skeleton className="h-5 w-3/5" />
-              </div>
+              <Skeleton className="h-[19px] w-[85%]" />
+              <Skeleton className="h-[19px] w-[55%]" />
             </div>
           ))}
         </div>
-      </div>
+      </AllBooks>
     </>
   );
 }
 
+const SKELETON_CONTINUE = Array.from({ length: CONTINUE_LIMIT }, (_, slot) => slot);
 const SKELETON_RECENT = Array.from({ length: RECENT_LIMIT }, (_, slot) => slot);
 const SKELETON_CHIPS = [0, 1, 2, 3, 4];
 const SKELETON_GRID = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -191,19 +208,59 @@ function CoverSkeleton() {
   return <Skeleton className="aspect-[2/3] w-full rounded-cover" />;
 }
 
-/** The continue-reading band's frame: a cover beside a column, as a Book or its skeleton. */
-function ContinueBand({
-  cover,
-  children,
-  ...props
-}: ComponentProps<"section"> & { cover: ReactNode }) {
+/**
+ * DesktopLibrary's forest band headed Continue reading: a list of Books in
+ * progress, or their skeletons. Its grid fits as many side by side as there is
+ * room for, so it is a size container for the skeleton's placeholders.
+ */
+function ContinueBand({ children, ...props }: ComponentProps<"section">) {
   return (
     <section
       {...props}
-      className="flex items-center gap-[clamp(16px,3vw,32px)] rounded-xl border border-line bg-card p-[clamp(16px,2.5vw,28px)]"
+      className="on-forest flex flex-col gap-6 rounded-[24px] bg-forest px-[clamp(20px,3vw,32px)] pt-[clamp(22px,2.6vw,30px)] pb-[clamp(24px,3vw,32px)] text-on-forest"
     >
-      <div className="w-[clamp(84px,14vw,120px)] shrink-0">{cover}</div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+      <h2
+        id="continue-heading"
+        className="m-0 font-display text-[clamp(28px,3.4vw,34px)] leading-[1.05] font-extrabold tracking-[-0.02em]"
+      >
+        {t("library.continue")}
+      </h2>
+      <div className="@container">
+        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-x-8 gap-y-7 p-0">
+          {children}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/** One Book in the band: its cover beside the text, the same box loaded or as a skeleton. */
+const CONTINUE_ITEM = "flex min-w-0 gap-[18px]";
+/** 96 × 144 px: the text column beside it is never taller, so every item is one height. */
+const CONTINUE_COVER = "aspect-[2/3] w-24 shrink-0";
+const CONTINUE_TEXT = "flex min-w-0 flex-1 flex-col gap-1";
+const CONTINUE_RESUME = "mt-auto h-11 self-start";
+/** A slight turn for each cover in the band, as if set down by hand. */
+const CONTINUE_TILTS = ["-rotate-4", "rotate-3", "-rotate-2"] as const;
+
+/** DesktopLibrary's All books: the heading with the filter chips beside it, over the grid. */
+function AllBooks({
+  filters,
+  children,
+  ...props
+}: ComponentProps<"section"> & { filters: ReactNode }) {
+  return (
+    <section {...props} aria-labelledby="all-books-heading" className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2
+          id="all-books-heading"
+          className="m-0 mr-auto font-display text-[clamp(28px,3.4vw,34px)] leading-[1.05] font-extrabold tracking-[-0.02em]"
+        >
+          {t("library.allBooks")}
+        </h2>
+        {filters}
+      </div>
+      {children}
     </section>
   );
 }
@@ -243,64 +300,99 @@ function BrowseShelf({
     search.trim() === "" || noFavorites ? FILTER_EMPTY[filter] : "library.noMatch";
 
   return (
-    <div className="flex flex-col gap-6">
-      <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
-        {SHELF_FILTERS.map((option) => (
-          <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
-            {t(FILTER_LABELS[option])}{" "}
-            <span
-              className={cn("tabular-nums", option === filter ? "text-on-ink-2" : "text-ink-2")}
-            >
-              {formatNumber(counts[option])}
-            </span>
-          </Chip>
-        ))}
-      </div>
+    <AllBooks
+      filters={
+        <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
+          {SHELF_FILTERS.map((option) => (
+            <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
+              {t(FILTER_LABELS[option])}{" "}
+              <span
+                className={cn(
+                  "text-[13px] font-medium tabular-nums",
+                  option === filter ? "text-on-ink-2" : "text-ink-2",
+                )}
+              >
+                {formatNumber(counts[option])}
+              </span>
+            </Chip>
+          ))}
+        </div>
+      }
+    >
       {shown.length > 0 ? <Shelf books={shown} /> : null}
       {/* Always in the page, so screen readers hear the message when it appears. */}
       <div role="status">
         {shown.length === 0 ? (
-          <p className="m-0 py-10 text-center font-hand text-[21px] leading-[1.3] text-orange-ink">
-            {t(empty)}
-          </p>
+          <p className="my-7 text-center font-hand text-2xl leading-[1.3] text-ink-2">{t(empty)}</p>
         ) : null}
       </div>
-    </div>
+    </AllBooks>
   );
 }
 
-/** The last-opened Book, where its reader left it, one click from reading on. */
-function ContinueReading({ book }: { book: Book }) {
+/** The Books opened last and not Finished, each where its reader left it, one click from reading on. */
+function ContinueReading({ books }: { books: Book[] }) {
+  return (
+    <ContinueBand aria-labelledby="continue-heading">
+      {books.map((book, index) => (
+        <ContinueItem
+          key={book.id}
+          book={book}
+          tilt={CONTINUE_TILTS[index % CONTINUE_TILTS.length]}
+        />
+      ))}
+    </ContinueBand>
+  );
+}
+
+function ContinueItem({ book, tilt }: { book: Book; tilt: string | undefined }) {
   const page = book.progress?.page ?? 1;
   const chapter = book.progress?.chapter ?? null;
+  const fraction = book.progress?.fraction ?? 0;
+  const titleId = `continue-${book.id}`;
   return (
-    <ContinueBand aria-labelledby="continue-heading" cover={<Cover book={book} />}>
-      <h2
-        id="continue-heading"
-        className="m-0 font-hand text-xl leading-none font-normal text-orange-ink"
-      >
-        {t("library.continue")}
-      </h2>
-      <p className="m-0 line-clamp-2 font-display text-[clamp(20px,2.6vw,28px)] leading-tight font-extrabold tracking-[-0.02em]">
-        {book.title}
-      </p>
-      <p className="m-0 text-sm text-ink-2 tabular-nums">
-        {chapter === null
-          ? t("library.continue.page", { page, pageCount: book.pageCount })
-          : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
-      </p>
-      <ProgressBar
-        value={book.progress?.fraction ?? 0}
-        label={t("book.progress", { title: book.title })}
-        className="max-w-[360px]"
-      />
-      <Link
-        to={`/read/${book.id}`}
-        className={cn(buttonVariants(), "mt-2 h-11 self-start no-underline")}
-      >
-        {t("library.continue.resume")}
-      </Link>
-    </ContinueBand>
+    <li className={CONTINUE_ITEM}>
+      <div className={cn(CONTINUE_COVER, tilt)}>
+        <Cover book={book} />
+      </div>
+      <div className={CONTINUE_TEXT}>
+        <p
+          id={titleId}
+          className="m-0 truncate font-display text-xl leading-[1.15] font-extrabold tracking-[-0.01em]"
+        >
+          {book.title}
+        </p>
+        {book.author ? (
+          <p className="m-0 truncate text-sm leading-5 text-on-forest-2">{book.author}</p>
+        ) : null}
+        <div className="mt-1 flex items-center gap-2">
+          <ProgressBar
+            value={fraction}
+            label={t("book.progress", { title: book.title })}
+            className="flex-1 bg-forest-track"
+          />
+          <span className="text-[13px] leading-4 text-on-forest-2 tabular-nums">
+            {formatPercent(fraction)}
+          </span>
+        </div>
+        <p className="m-0 truncate text-[13px] leading-4 text-on-forest-2 tabular-nums">
+          {chapter === null
+            ? t("library.continue.page", { page, pageCount: book.pageCount })
+            : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
+        </p>
+        <Link
+          to={`/read/${book.id}`}
+          aria-describedby={titleId}
+          className={cn(
+            buttonVariants({ variant: "cream" }),
+            CONTINUE_RESUME,
+            "px-[22px] font-hand text-[21px] font-normal no-underline",
+          )}
+        >
+          {t("library.continue.resume")}
+        </Link>
+      </div>
+    </li>
   );
 }
 

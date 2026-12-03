@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { expectNoSeriousAxeIssues } from "./axe";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -51,6 +52,10 @@ const filters = (page: Page) => page.getByRole("group", { name: "Filter books" }
 const chip = (page: Page, name: string) => filters(page).getByRole("button", { name });
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search titles and authors" });
 const shownTitles = (page: Page) => books(page).getByRole("heading").allTextContents();
+const band = (page: Page) => page.getByRole("region", { name: "Continue reading" });
+const bandItem = (page: Page, title: string) =>
+  band(page).getByRole("listitem").filter({ hasText: title });
+const isWide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024;
 
 test("the header counts the Books and those in progress", async ({ page }) => {
   await importBooks(page, [TIME_MACHINE, AWAKENING, FRANKENSTEIN]);
@@ -78,6 +83,128 @@ test("the header holds the title, the summary, search and an ink Add books butto
   const chips = await filters(page).boundingBox();
   expect(searchBox && chips && searchBox.y + searchBox.height <= chips.y).toBe(true);
 
+  await expectNoSidewaysScroll(page);
+});
+
+test("the band holds the three unfinished Books opened last, and each Resume picks up where it was left", async ({
+  page,
+}) => {
+  await importBooks(page, [TIME_MACHINE, AWAKENING, FRANKENSTEIN, NO_COVER]);
+  await expect(band(page)).toHaveCount(0);
+
+  for (const title of [
+    "The Time Machine",
+    "The Awakening",
+    "Frankenstein",
+    "A Book Without a Cover",
+  ]) {
+    await startReading(page, title);
+  }
+
+  const items = band(page).getByRole("listitem");
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toContainText("A Book Without a Cover");
+  await expect(items.nth(1)).toContainText("Frankenstein");
+  await expect(items.nth(2)).toContainText("The Awakening");
+  await expect(band(page)).not.toContainText("The Time Machine");
+
+  const frankenstein = bandItem(page, "Frankenstein");
+  await expect(frankenstein).toContainText(/Shelley/);
+  await expect(frankenstein).toContainText(/\d+%/);
+  await expect(frankenstein.getByRole("progressbar")).toBeVisible();
+  const where = (await frankenstein.getByText(/page \d+ of \d+/i).textContent()) ?? "";
+  const [, pageNumber, pageCount] = /page (\d+) of (\d+)/i.exec(where) ?? [];
+  if (isWide(page)) {
+    // Side by side on a wide window.
+    const tops = await Promise.all(
+      [0, 1, 2].map(async (index) => (await items.nth(index).boundingBox())?.y),
+    );
+    expect(new Set(tops).size).toBe(1);
+  }
+  await expectNoSidewaysScroll(page);
+
+  await frankenstein.getByRole("link", { name: "Resume" }).click();
+
+  await expect(page.getByRole("contentinfo")).toContainText(`Page ${pageNumber} of ${pageCount}`);
+});
+
+test("All books heads the grid, with the filter chips beside it", async ({ page }) => {
+  await importBooks(page, [TIME_MACHINE, AWAKENING]);
+
+  const heading = page.getByRole("heading", { level: 2, name: "All books" });
+  await expect(heading).toBeVisible();
+  const chipBox = await chip(page, "All 2").boundingBox();
+  expect(chipBox?.height).toBe(40);
+  if (isWide(page)) {
+    const headingBox = await heading.boundingBox();
+    const filtersBox = await filters(page).boundingBox();
+    expect(headingBox && filtersBox && filtersBox.x > headingBox.x + headingBox.width).toBe(true);
+    // Beside it: the chips' row is centred on the heading.
+    expect(
+      Math.abs(
+        (headingBox?.y ?? 0) +
+          (headingBox?.height ?? 0) / 2 -
+          ((filtersBox?.y ?? 0) + (filtersBox?.height ?? 0) / 2),
+      ),
+    ).toBeLessThanOrEqual(1);
+  }
+  await expectNoSidewaysScroll(page);
+});
+
+test("a grid card shows its title on one line, the author and the status, with the heart on the cover's corner", async ({
+  page,
+}) => {
+  await importBooks(page, [TIME_MACHINE, AWAKENING]);
+  const card = bookCard(page, "The Time Machine");
+
+  const title = card.getByRole("heading", { name: "The Time Machine" });
+  expect(
+    await title.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        whiteSpace: style.whiteSpace,
+        textOverflow: style.textOverflow,
+        fontWeight: style.fontWeight,
+      };
+    }),
+  ).toEqual({ whiteSpace: "nowrap", textOverflow: "ellipsis", fontWeight: "700" });
+  await expect(card).toContainText(/Wells/);
+  await expect(card).toContainText("New");
+
+  const heart = card.getByRole("button", { name: "Add The Time Machine to favorites" });
+  const heartBox = await heart.boundingBox();
+  const coverBox = await card.getByTestId("book-cover").boundingBox();
+  expect(heartBox?.width).toBe(44);
+  expect(heartBox?.height).toBe(44);
+  // Centred 14 px in from the cover's top-right corner.
+  expect((heartBox?.x ?? 0) + 22).toBeCloseTo((coverBox?.x ?? 0) + (coverBox?.width ?? 0) - 14, 0);
+  expect((heartBox?.y ?? 0) + 22).toBeCloseTo((coverBox?.y ?? 0) + 14, 0);
+
+  // Reached from the card's link by keyboard, and pressed with Enter.
+  await card.getByRole("link").focus();
+  await page.keyboard.press("Tab");
+  await expect(heart).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    card.getByRole("button", { name: "Remove The Time Machine from favorites" }),
+  ).toBeVisible();
+  await expect(chip(page, "Favorites 1")).toBeVisible();
+});
+
+test("empty results read as a hand-lettered note in muted ink", async ({ page }) => {
+  await importBooks(page, [TIME_MACHINE]);
+
+  await search(page).fill("tolstoy");
+
+  const note = page.getByText("No books match that search.");
+  await expect(note).toBeVisible();
+  expect(
+    await note.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { font: style.fontFamily.split(",")[0], size: style.fontSize, color: style.color };
+    }),
+  ).toEqual({ font: '"Gochi Hand"', size: "24px", color: "rgb(92, 83, 72)" });
+  await expectNoSeriousAxeIssues(page);
   await expectNoSidewaysScroll(page);
 });
 

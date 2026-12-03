@@ -114,6 +114,8 @@ test.describe("loading", () => {
     await expect(libraryHeading(page)).toBeVisible();
     const skeleton = page.getByTestId("continue-skeleton");
     await expect(skeleton).toBeVisible();
+    await expect(skeleton.locator("[data-skeleton]").first()).toBeVisible();
+    await expect(page.getByTestId("chips-skeleton").locator("[data-skeleton]")).toHaveCount(5);
     await expect(page.getByTestId("grid-skeleton")).toBeVisible();
     expect((await libraryHeading(page).boundingBox())?.y).toBe(loaded.headingTop);
     expect(await skeleton.boundingBox()).toEqual(loaded.band);
