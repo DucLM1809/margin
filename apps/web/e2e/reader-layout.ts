@@ -8,6 +8,12 @@ import type { Locator, Page } from "@playwright/test";
  */
 export const WIDE_MIN_WIDTH = 900;
 
+/**
+ * Reader area width from which Notes sit in margin columns beside a Spread,
+ * rather than as markers in the text. Mirrors MARGIN_NOTES_MIN_WIDTH in @margin/epub.
+ */
+export const MARGIN_NOTES_MIN_WIDTH = 1528;
+
 /** Whether the page's window takes the reader's wide layout. */
 export function isWide(page: Page): boolean {
   return (page.viewportSize()?.width ?? 0) >= WIDE_MIN_WIDTH;

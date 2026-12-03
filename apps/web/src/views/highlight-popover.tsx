@@ -1,7 +1,7 @@
 import { HIGHLIGHT_COLOURS, type Highlight, type HighlightColour } from "@margin/core";
 import type { Box, TextSelection } from "@margin/epub";
 import { cn } from "@margin/ui";
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { t } from "../i18n/t";
 import { HIGHLIGHT_LOOK } from "../reading-style";
 
@@ -39,28 +39,42 @@ const ACTION =
 
 /**
  * DesktopReaderSelect's popover over selected text or a tapped Highlight: the
- * Yellow, Green and Pink swatches, then Note, Copy and, for a Highlight,
- * Delete. It sits above the text, or below when there is no room above, kept
- * inside the page frame.
+ * Yellow, Green and Pink swatches, then Note (Edit note on a Highlight with
+ * one), Copy and, for a Highlight, Delete. It sits above the text, or below
+ * when there is no room above, kept inside the page frame.
  */
 export function HighlightPopover({
   frame,
   target,
+  takeFocus,
   onPick,
+  onNote,
   onCopy,
   onDelete,
 }: {
   /** The page frame the popover is placed in. */
   frame: RefObject<HTMLElement | null>;
   target: PopoverTarget;
+  /** Focus the first swatch: the text was selected with the keyboard. */
+  takeFocus: boolean;
   onPick: (colour: HighlightColour) => void;
+  /** Open the note field: on the Highlight, or on a Yellow one made from the selection. */
+  onNote: () => void;
   onCopy: () => void;
   /** Delete the Highlight; offered only when the target is one. */
   onDelete: () => void;
 }) {
   const popover = useRef<HTMLDivElement>(null);
+  const firstSwatch = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const { box, colour } = aboutTarget(target);
+  const hasNote = target.kind === "highlight" && target.highlight.note !== null;
+
+  const placed = place !== null;
+  useEffect(() => {
+    // Once placed: until then it is invisible, and can't take focus.
+    if (takeFocus && placed) firstSwatch.current?.focus();
+  }, [takeFocus, placed]);
 
   useLayoutEffect(() => {
     const frameRect = frame.current?.getBoundingClientRect();
@@ -92,9 +106,10 @@ export function HighlightPopover({
         !place && "invisible",
       )}
     >
-      {HIGHLIGHT_COLOURS.map((option) => (
+      {HIGHLIGHT_COLOURS.map((option, index) => (
         <button
           key={option}
+          ref={index === 0 ? firstSwatch : undefined}
           type="button"
           aria-label={t(`highlight.${option}`)}
           aria-pressed={option === colour}
@@ -112,9 +127,8 @@ export function HighlightPopover({
         </button>
       ))}
       <span aria-hidden="true" className="mx-1.5 h-[26px] w-px shrink-0 bg-line" />
-      {/* Note in the margin comes with #47. */}
-      <button type="button" disabled className={ACTION}>
-        {t("highlight.note")}
+      <button type="button" className={ACTION} onClick={onNote}>
+        {t(hasNote ? "highlight.editNote" : "highlight.note")}
       </button>
       <button type="button" className={ACTION} onClick={onCopy}>
         {t("highlight.copy")}

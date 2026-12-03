@@ -87,6 +87,39 @@ function wordAround({
   return { start: segment.index, end: segment.index + segment.segment.length };
 }
 
+/** A word in a text node: the node, and the offsets of its first character and just past its last. */
+export interface Word {
+  node: Text;
+  start: number;
+  end: number;
+}
+
+/** The words lying wholly inside a range, in document order. */
+export function wordsIn(range: Range): Word[] {
+  const root = range.commonAncestorContainer;
+  const nodes: Text[] = [];
+  if (isText(root)) nodes.push(root);
+  else if (root.ownerDocument) {
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (isText(node) && range.intersectsNode(node)) nodes.push(node);
+    }
+  }
+  return nodes.flatMap((node) => {
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.length;
+    return [...words.segment(node.data)].flatMap(({ index, segment, isWordLike }) => {
+      const end = index + segment.length;
+      return isWordLike && index >= from && end <= to ? [{ node, start: index, end }] : [];
+    });
+  });
+}
+
+/** Whether a node is a text node (in any window: `instanceof Text` would fail across frames). */
+function isText(node: Node): node is Text {
+  return node.nodeType === Node.TEXT_NODE;
+}
+
 /** Narrow a range to lie within `bounds`; false when nothing of it does. */
 export function clampTo({ range, bounds }: { range: Range; bounds: Range }): boolean {
   if (range.compareBoundaryPoints(Range.START_TO_START, bounds) < 0) {
@@ -105,7 +138,11 @@ export function clampTo({ range, bounds }: { range: Range; bounds: Range }): boo
 
 /** A Range's bounding box, from its document's viewport moved into the app's by `offset`. */
 export function boxOf({ range, offset }: { range: Range; offset: Point }): Box {
-  const rect = range.getBoundingClientRect();
+  return toAppBox({ rect: range.getBoundingClientRect(), offset });
+}
+
+/** A rect in a document's viewport, moved into the app's by `offset`. */
+export function toAppBox({ rect, offset }: { rect: DOMRectReadOnly; offset: Point }): Box {
   return {
     left: rect.left + offset.x,
     top: rect.top + offset.y,

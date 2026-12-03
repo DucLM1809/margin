@@ -222,3 +222,183 @@ describe("Remove", () => {
     expect(await library.highlights(book.id)).toEqual(saved);
   });
 });
+
+describe("Notes", () => {
+  it("are none on a new Highlight", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "x",
+    });
+
+    expect(highlight.note).toBeNull();
+  });
+
+  it("can be written on a Highlight, then edited", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "GREEN",
+      text: "x",
+    });
+
+    await library.setNote({ highlightId: highlight.id, note: "First thought." });
+    expect(await library.highlights(book.id)).toMatchObject([
+      { id: highlight.id, colour: "GREEN", note: "First thought." },
+    ]);
+
+    await library.setNote({ highlightId: highlight.id, note: "Second thought.\n\nLonger." });
+    expect(await library.highlights(book.id)).toMatchObject([
+      { id: highlight.id, note: "Second thought.\n\nLonger." },
+    ]);
+  });
+
+  it("belong to one Highlight only", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const noted = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "a",
+    });
+    const plain = await addOne(library, {
+      bookId: book.id,
+      cfi: INSIDE,
+      colour: "PINK",
+      text: "b",
+    });
+
+    await library.setNote({ highlightId: noted.id, note: "Only here." });
+
+    expect(await library.highlights(book.id)).toMatchObject([
+      { id: noted.id, note: "Only here." },
+      { id: plain.id, note: null },
+    ]);
+  });
+
+  it("can be cleared, keeping the Highlight", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "PINK",
+      text: "x",
+    });
+    await library.setNote({ highlightId: highlight.id, note: "Gone soon." });
+
+    await library.clearNote(highlight.id);
+
+    expect(await library.highlights(book.id)).toMatchObject([
+      { id: highlight.id, colour: "PINK", note: null },
+    ]);
+  });
+
+  it("are never blank: writing one with only whitespace clears it", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "PINK",
+      text: "x",
+    });
+    await library.setNote({ highlightId: highlight.id, note: "Kept until blanked." });
+
+    await library.setNote({ highlightId: highlight.id, note: "  \n " });
+
+    expect(await library.highlights(book.id)).toMatchObject([{ id: highlight.id, note: null }]);
+  });
+
+  it("go with their Highlight when it is deleted", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "x",
+    });
+    await library.setNote({ highlightId: highlight.id, note: "Goes with it." });
+
+    await library.deleteHighlight(highlight.id);
+
+    expect(await library.highlights(book.id)).toEqual([]);
+    // Highlighting the same text again starts without a Note.
+    const again = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "x",
+    });
+    expect(again.note).toBeNull();
+  });
+
+  it("change a Highlight's last update but not its place among the others", async () => {
+    const library = await freshLibrary();
+    const book = await bookIn(library);
+    const outer = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "a",
+    });
+    const inner = await addOne(library, {
+      bookId: book.id,
+      cfi: INSIDE,
+      colour: "GREEN",
+      text: "b",
+    });
+
+    await library.setNote({ highlightId: outer.id, note: "Later thought." });
+
+    const [noted, other] = await library.highlights(book.id);
+    expect([noted?.id, other?.id]).toEqual([outer.id, inner.id]);
+    expect(noted?.updatedAt).toBeGreaterThan(inner.createdAt);
+    expect(noted?.createdAt).toBe(outer.createdAt);
+  });
+
+  it("are read as none from a Highlight stored before Notes existed", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    const book = await bookIn(library);
+    const kept = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "PINK",
+      text: "x",
+    });
+    const db = new Dexie(name);
+    await db.open();
+    const { note: _note, ...older } = kept;
+    await db.table("highlights").put(older);
+    db.close();
+
+    expect(await library.highlights(book.id)).toEqual([{ ...kept, note: null }]);
+  });
+
+  it("survive Remove and come back with the Book", async () => {
+    const library = await freshLibrary();
+    const file = buildEpub(TWO_CHAPTERS);
+    const book = await importOne(library, file);
+    const highlight = await addOne(library, {
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "x",
+    });
+    await library.setNote({ highlightId: highlight.id, note: "Still here." });
+
+    await library.remove(book.id);
+    await importOne(library, file);
+
+    expect(await library.highlights(book.id)).toMatchObject([{ note: "Still here." }]);
+  });
+});
