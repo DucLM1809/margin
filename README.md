@@ -81,6 +81,10 @@ The full guide, with the recommended workflow and a skill cheat sheet, is in [`d
 - [`docs/adr/`](./docs/adr): architecture decision records
   - [0001 EPUB files stay on the device](./docs/adr/0001-epub-files-stay-on-device.md)
   - [0002 Pages are fixed character positions](./docs/adr/0002-pages-are-fixed-character-positions.md)
+  - [0003 Book content runs no script](./docs/adr/0003-book-content-runs-no-script.md)
+  - [0004 Select text from the overlay](./docs/adr/0004-select-text-from-the-overlay.md)
+  - [0005 Phones use the PWA](./docs/adr/0005-phones-use-the-pwa.md)
+  - [0006 Sync backend on Vercel without Redis](./docs/adr/0006-sync-backend-on-vercel-without-redis.md)
 - [`docs/agents/claude-code.md`](./docs/agents/claude-code.md): Claude Code setup, skills and workflow
 - [`docs/agents/issue-tracker.md`](./docs/agents/issue-tracker.md): how agents use GitHub Issues
 - [`docs/agents/triage-labels.md`](./docs/agents/triage-labels.md): triage label vocabulary

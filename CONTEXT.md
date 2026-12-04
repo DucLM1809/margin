@@ -24,6 +24,10 @@ _Avoid_: Upload, add (as a noun)
 Taking a Book off this Device: its file is deleted, but its Highlights, Notes, Bookmarks and Reading position are kept, and importing the same file again brings the Book back with them.
 _Avoid_: Delete
 
+**Not on this Device**:
+A Book whose record is here but whose file is not, because it was Removed here or imported only on another Device; it can't be read until its file is imported here. This sits beside Book status, not within it.
+_Avoid_: Missing, cloud, ghost, unavailable
+
 **Generated cover**:
 A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for a Book whose EPUB has no cover image.
 _Avoid_: Placeholder cover
@@ -53,7 +57,7 @@ _Avoid_: Progress (for the location itself), last page
 EPUB Canonical Fragment Identifier: a stable pointer to a location or range inside a Book.
 
 **Reading settings**:
-The user's one set of theme, typeface, text size, line spacing, margins and page-turn style, applied to every Book.
+The user's theme, typeface, text size, line spacing, margins and page-turn style, applied to every Book. Theme, typeface and page-turn style are one set across Devices; text size, line spacing and margins belong to each Device.
 _Avoid_: Book settings, preferences
 
 **Search match**:
@@ -82,8 +86,12 @@ _Avoid_: Backup, download
 
 ## Sync
 
+**Account**:
+The user's identity for Sync, signed in with a link sent to their email; Margin works fully without one.
+_Avoid_: Profile, login (as a noun)
+
 **Device**:
-One phone, tablet or computer signed in to the user's account.
+One phone, tablet or computer running Margin; once signed in to the Account, it takes part in Sync.
 
 **Sync**:
 Moving Book metadata, Reading positions, Bookmarks, Highlights, Collections and settings between the user's Devices; the EPUB file itself never leaves the Device.
