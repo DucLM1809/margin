@@ -38,15 +38,18 @@ export interface Highlight {
 /** What it takes to make a Highlight; the library adds its id and times. */
 export type NewHighlight = Pick<Highlight, "bookId" | "cfi" | "colour" | "text">;
 
+/** Where a Highlight's text starts in its Book: the same on every Device (ADR-0002). */
+export interface HighlightPlace {
+  /** The Page its text starts on (ADR-0002). */
+  page: number;
+  /** Number of the chapter its text starts in (from 1), or null before the first chapter. */
+  chapter: number | null;
+}
+
 /** A Highlight with where it is in its Book, for showing it without opening the Book. */
 export interface PlacedHighlight extends Highlight {
-  /** Where its text starts, or null when the Book's text record is missing, so it can't be placed. */
-  place: {
-    /** The Page its text starts on (ADR-0002). */
-    page: number;
-    /** Number of the chapter its text starts in (from 1), or null before the first chapter. */
-    chapter: number | null;
-  } | null;
+  /** Where its text starts, or null when it was never placed and the Book's text isn't here. */
+  place: HighlightPlace | null;
 }
 
 /** One Book's Highlights, as Notes & highlights lists them. */
@@ -107,6 +110,23 @@ export function parseHighlight(stored: unknown): Highlight | null {
   // Highlights stored before Notes existed have no note field: they have no Note.
   const knownNote = typeof note === "string" ? noteOf(note) : null;
   return { id, bookId, cfi, colour: knownColour, text, note: knownNote, createdAt, updatedAt };
+}
+
+/**
+ * The place kept on a stored Highlight row, taken when it was made; undefined
+ * when the row keeps none (rows from before places were kept), null when the
+ * Highlight couldn't be placed.
+ */
+export function storedPlace(stored: unknown): HighlightPlace | null | undefined {
+  if (typeof stored !== "object" || stored === null || !("place" in stored)) return undefined;
+  const place: unknown = stored.place;
+  if (place === null) return null;
+  if (typeof place !== "object" || !("page" in place) || !("chapter" in place)) return undefined;
+  const { page, chapter } = place;
+  if (typeof page !== "number" || (chapter !== null && typeof chapter !== "number")) {
+    return undefined;
+  }
+  return { page, chapter };
 }
 
 /** The Note a reader wrote, or null when it is blank: a Note is never blank. */

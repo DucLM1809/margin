@@ -36,6 +36,40 @@ async function detailOf(library: Library, bookId: string) {
 }
 
 describe("Book detail", () => {
+  it("leave out deleted Highlights, here, on the Finished screen and in Export", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, buildEpub(THREE_CHAPTERS));
+    const kept = await addOne(library, {
+      bookId: book.id,
+      cfi: rangeAt({ spine: 0, start: 10, end: 60 }),
+      colour: "YELLOW",
+      text: "kept",
+    });
+    const deleted = await addOne(library, {
+      bookId: book.id,
+      cfi: rangeAt({ spine: 1, start: 5, end: 25 }),
+      colour: "GREEN",
+      text: "deleted",
+    });
+    await library.setNote({ highlightId: deleted.id, note: "A long note that would be featured" });
+    await library.markFinished(book.id);
+
+    await library.deleteHighlight(deleted.id);
+
+    const detail = await library.bookDetail(book.id);
+    expect(detail?.highlightCount).toBe(1);
+    expect(detail?.latestHighlights.map(({ id }) => id)).toEqual([kept.id]);
+    const finished = await library.finishedBook(book.id);
+    expect(finished).toMatchObject({ highlightCount: 1, noteCount: 0 });
+    expect(finished?.featuredNote?.id).toBe(kept.id);
+    const exported = await library.exportNotes({
+      scope: { kind: "all" },
+      date: new Date(2026, 11, 4),
+    });
+    expect(exported?.markdown).toContain("kept");
+    expect(exported?.markdown).not.toContain("deleted");
+  });
+
   it("holds the Book's facts, status and its contents with each chapter's start Page", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));

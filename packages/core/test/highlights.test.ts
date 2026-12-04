@@ -18,7 +18,7 @@ const TWO_CHAPTERS = {
  * `spine` (0-based) of a Book made by buildEpub (see cfiAt).
  */
 function rangeAt({ spine, start, end }: { spine: number; start: number; end: number }): RangeCfi {
-  const cfi = `epubcfi(/6/${2 * spine + 2}!/4/2/1,:${start},:${end})`;
+  const cfi = `epubcfi(/6/${2 * spine + 2}!/4/2,/1:${start},/1:${end})`;
   if (!isRangeCfi(cfi)) throw new Error(`Not a range CFI: ${cfi}`);
   return cfi;
 }

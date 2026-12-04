@@ -22,6 +22,7 @@ export {
   type OpenLibraryOptions,
   type QueuedImport,
 } from "./library";
+export type { PendingChange } from "./pending-changes";
 export {
   CONTINUE_LIMIT,
   SHELF_FILTERS,
