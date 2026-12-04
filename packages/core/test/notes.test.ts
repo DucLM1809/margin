@@ -1,4 +1,5 @@
 import { isRangeCfi, type RangeCfi } from "@margin/epub";
+import { Dexie } from "dexie";
 import { describe, expect, it } from "vitest";
 import type { Highlight, Library, NewHighlight } from "../src/index";
 import { buildEpub, text } from "./epub-builder";
@@ -78,6 +79,26 @@ describe("Highlights by Book", () => {
 
     expect(group?.highlights.map(({ text, place }) => ({ text, place }))).toEqual([
       { text: "a", place: { page: 1, chapter: 1 } },
+      { text: "b", place: { page: 2, chapter: 1 } },
+      { text: "c", place: { page: 4, chapter: 2 } },
+    ]);
+  });
+
+  it("keep each Highlight's Page and chapter when the Book's text isn't on this Device", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    const book = await bookIn(library, { title: "Elsewhere" });
+    await addOne(library, { bookId: book.id, cfi: PAGE_TWO, colour: "YELLOW", text: "b" });
+    await addOne(library, { bookId: book.id, cfi: CHAPTER_TWO, colour: "YELLOW", text: "c" });
+    // As for a Book known only from another Device: its record, no text.
+    const db = new Dexie(name);
+    await db.open();
+    await db.table("bookTexts").delete(book.id);
+    db.close();
+
+    const [group] = await library.highlightsByBook();
+
+    expect(group?.highlights.map(({ text, place }) => ({ text, place }))).toEqual([
       { text: "b", place: { page: 2, chapter: 1 } },
       { text: "c", place: { page: 4, chapter: 2 } },
     ]);

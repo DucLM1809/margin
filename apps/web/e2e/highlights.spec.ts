@@ -27,7 +27,7 @@ interface Saved {
   cfi: unknown;
 }
 
-/** The Highlights saved in the library, oldest first, read straight from its storage. */
+/** The Highlights saved in the library and not deleted, oldest first, read straight from its storage. */
 async function savedHighlights(page: Page): Promise<Saved[]> {
   const records = await page.evaluate(
     () =>
@@ -40,7 +40,17 @@ async function savedHighlights(page: Page): Promise<Saved[]> {
           all.onerror = () => reject(new Error("Couldn't read Highlights"));
           all.onsuccess = () => {
             db.close();
-            const records: unknown[] = all.result;
+            const stored: unknown[] = all.result;
+            // A deleted Highlight stays stored, marked deleted, until Sync tells other Devices.
+            const records = stored.filter(
+              (record) =>
+                !(
+                  typeof record === "object" &&
+                  record !== null &&
+                  "deletedAt" in record &&
+                  typeof record.deletedAt === "number"
+                ),
+            );
             resolve(
               records.map((record) =>
                 typeof record === "object" && record !== null

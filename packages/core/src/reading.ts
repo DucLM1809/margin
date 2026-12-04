@@ -9,6 +9,7 @@ import {
 
 export type { ScreenChange };
 import type { Book, Chapter, ReadingProgress } from "./book";
+import type { HighlightPlace } from "./highlights";
 
 /** One place Search in book found the query: its text with context, chapter and Page. */
 export interface SearchHit extends TextHit {
@@ -119,6 +120,16 @@ export function readingBook({
 /** The part of a Screen's place kept as the Book's progress. */
 export function progressAt({ chapter, page, fraction }: ScreenPlace): ReadingProgress {
   return { chapter: chapter?.number ?? null, page, fraction };
+}
+
+/** Where a Highlight's text, starting at a CFI, is in a Book (see HighlightPlace). */
+export function highlightPlace(book: {
+  chapters: readonly Chapter[];
+  positions: readonly string[];
+  cfi: string;
+}): HighlightPlace {
+  const { page, chapter } = placeOf(book);
+  return { page, chapter: chapter?.number ?? null };
 }
 
 /** Where the Screen starting at a CFI is in a Book, from the Book's chapters and Page starts. */

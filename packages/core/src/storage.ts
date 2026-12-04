@@ -2,7 +2,9 @@ import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
-import type { Highlight } from "./highlights";
+import type { Highlight, HighlightPlace } from "./highlights";
+import type { PendingChange } from "./pending-changes";
+import { highlightPlace } from "./reading";
 
 export interface BookRecord extends Omit<Book, "progress"> {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -10,6 +12,11 @@ export interface BookRecord extends Omit<Book, "progress"> {
   lastOpenedAt: number | null;
   finishedAt: number | null;
   updatedAt: number;
+  /**
+   * When each field that syncs field by field last changed (ms since the
+   * epoch), so Sync can keep the newest change to each.
+   */
+  fieldTimes: { favorite: number; status: number };
   removedAt: number | null;
 }
 
@@ -28,11 +35,36 @@ export interface ReadingPositionRecord extends ReadingProgress {
   updatedAt: number;
 }
 
-/** A Bookmark, stored as it is handed out. */
-export type BookmarkRecord = Bookmark;
+/** A Bookmark, stored as it is handed out, plus when it was deleted. */
+export type BookmarkRecord = Bookmark & Tombstoned;
 
-/** A Highlight, stored as it is handed out; parsed on the way out (parseHighlight). */
-export type HighlightRecord = Highlight;
+/**
+ * A record that syncs is never removed: deleting it marks when (ms since the
+ * epoch), so Sync can tell other Devices. Reads leave deleted records out.
+ */
+export interface Tombstoned {
+  deletedAt: number | null;
+}
+
+/** Whether a stored record has been deleted (see Tombstoned). */
+export function isDeleted(record: unknown): boolean {
+  return isObject(record) && typeof record.deletedAt === "number";
+}
+
+/**
+ * A Highlight, stored as it is handed out, plus when it was deleted and when
+ * each field that syncs field by field last changed; parsed on the way out
+ * (parseHighlight).
+ */
+export type HighlightRecord = Highlight &
+  Tombstoned & {
+    fieldTimes: { colour: number; note: number };
+    /**
+     * Where it was when made, so it can be shown without the Book's text;
+     * absent when its Book's text wasn't here to place it.
+     */
+    place?: HighlightPlace;
+  };
 
 /** A setting stored by key. */
 export type SettingRecord =
@@ -41,7 +73,11 @@ export type SettingRecord =
   /** Present once the welcome has been shown on this Device. */
   | { key: "welcomed"; value: true };
 
+/** A change waiting to sync, in the order made (`seq`). */
+export type OutboxRecord = PendingChange & { seq: number };
+
 export type MarginDatabase = Dexie & {
+  outbox: EntityTable<OutboxRecord, "seq">;
   books: EntityTable<BookRecord, "id">;
   bookTexts: EntityTable<BookTextRecord, "bookId">;
   readingPositions: EntityTable<ReadingPositionRecord, "bookId">;
@@ -80,6 +116,39 @@ export function openDatabase(name: string): MarginDatabase {
   db.version(6).stores({
     highlights: "id, bookId",
   });
+  db.version(7)
+    .stores({
+      outbox: "++seq",
+    })
+    // Records that sync gain tombstones and per-field times; Highlights keep
+    // their place, so they stay placed on a Device without the Book's text.
+    .upgrade(async (tx) => {
+      const texts: unknown[] = await tx.table("bookTexts").toArray();
+      const textOf = new Map(
+        texts.flatMap((text) => {
+          const parsed = parseBookText(text);
+          return parsed ? [[parsed.bookId, parsed] as const] : [];
+        }),
+      );
+      await Promise.all([
+        tx
+          .table("books")
+          .toCollection()
+          .modify((book: unknown) => addFieldTimes({ record: book, fields: BOOK_FIELD_TIMES })),
+        tx
+          .table("bookmarks")
+          .toCollection()
+          .modify((bookmark: unknown) => addTombstone(bookmark)),
+        tx
+          .table("highlights")
+          .toCollection()
+          .modify((highlight: unknown) => {
+            addTombstone(highlight);
+            addFieldTimes({ record: highlight, fields: HIGHLIGHT_FIELD_TIMES });
+            addPlace({ highlight, textOf });
+          }),
+      ]);
+    });
   return db;
 }
 
@@ -93,6 +162,73 @@ function addChapterStarts(text: unknown): void {
     const start = positions[page - 1] ?? positions[0];
     chapter.start = typeof start === "string" ? start : "";
   }
+}
+
+/** Mark a stored record not deleted, as every record was before tombstones. */
+function addTombstone(record: unknown): void {
+  if (isObject(record) && !("deletedAt" in record)) record.deletedAt = null;
+}
+
+// The fields each record times on its own (see fieldTimes on BookRecord and HighlightRecord).
+const BOOK_FIELD_TIMES = [
+  "favorite",
+  "status",
+] as const satisfies readonly (keyof BookRecord["fieldTimes"])[];
+const HIGHLIGHT_FIELD_TIMES = [
+  "colour",
+  "note",
+] as const satisfies readonly (keyof HighlightRecord["fieldTimes"])[];
+
+/** Give a stored record's fields the record's last update as their change times. */
+function addFieldTimes({
+  record,
+  fields,
+}: {
+  record: unknown;
+  fields: typeof BOOK_FIELD_TIMES | typeof HIGHLIGHT_FIELD_TIMES;
+}): void {
+  if (!isObject(record) || "fieldTimes" in record) return;
+  const at = typeof record.updatedAt === "number" ? record.updatedAt : 0;
+  record.fieldTimes = Object.fromEntries(fields.map((field) => [field, at]));
+}
+
+/** Keep where a stored Highlight is, from its Book's text, when the text is here. */
+function addPlace({
+  highlight,
+  textOf,
+}: {
+  highlight: unknown;
+  textOf: ReadonlyMap<string, BookTextRecord>;
+}): void {
+  if (!isObject(highlight) || "place" in highlight) return;
+  const { bookId, cfi } = highlight;
+  const text = typeof bookId === "string" ? textOf.get(bookId) : undefined;
+  if (!text || typeof cfi !== "string") return;
+  try {
+    highlight.place = highlightPlace({ ...text, cfi });
+  } catch {
+    // Left without a place: it is worked out from the text when shown.
+  }
+}
+
+/** A stored BookTextRecord, or null when the row isn't a whole one. */
+function parseBookText(stored: unknown): BookTextRecord | null {
+  if (!isObject(stored) || typeof stored.bookId !== "string") return null;
+  const { chapters, positions } = stored;
+  if (!Array.isArray(chapters) || !Array.isArray(positions)) return null;
+  const pages = positions.filter((position) => typeof position === "string");
+  const parsed = chapters.flatMap((chapter: unknown) => {
+    if (!isObject(chapter)) return [];
+    const { title, depth, page, start } = chapter;
+    return typeof title === "string" &&
+      typeof depth === "number" &&
+      typeof page === "number" &&
+      typeof start === "string"
+      ? [{ title, depth, page, start }]
+      : [];
+  });
+  if (pages.length !== positions.length || parsed.length !== chapters.length) return null;
+  return { bookId: stored.bookId, chapters: parsed, positions: pages };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
