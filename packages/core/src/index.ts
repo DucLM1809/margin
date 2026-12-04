@@ -2,6 +2,7 @@ export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress
 export { LATEST_HIGHLIGHTS, type BookDetail } from "./book-detail";
 export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export type { ExportScope, NotesExport } from "./export";
+export { SOMETHING_NEW_LIMIT, type FinishedBook } from "./finished";
 export {
   HIGHLIGHT_COLOURS,
   highlightCount,

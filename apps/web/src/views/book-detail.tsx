@@ -1,6 +1,6 @@
 import type { Book, BookDetail, BookStatus, OpenAt } from "@margin/core";
 import { Button, buttonVariants, cn } from "@margin/ui";
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
@@ -8,6 +8,7 @@ import { useLibrary } from "../library-context";
 import { removedBookState } from "../removed-book";
 import { AppShell } from "./app-shell";
 import { Cover } from "./cover";
+import { finishedScreen } from "./finished";
 import { LibraryLoadError } from "./library-load-error";
 import { HighlightCard, notesOfBook } from "./notes-and-highlights";
 import { readerAt } from "./reader";
@@ -105,27 +106,19 @@ const SECTION_HEADING =
 /** `onChange` reads the Book detail again after the page changed the Book. */
 function BookDetailPage({ detail, onChange }: { detail: BookDetail; onChange: () => void }) {
   const { library } = useLibrary();
+  const navigate = useNavigate();
   const { book, chapters, highlightCount, latestHighlights } = detail;
-  const mainAction = useRef<HTMLAnchorElement>(null);
-  // Mark as finished leaves with its button; the focus moves to the main button once Finished shows.
-  const finishing = useRef(false);
-
-  useEffect(() => {
-    if (!finishing.current || book.status !== "FINISHED") return;
-    finishing.current = false;
-    mainAction.current?.focus();
-  }, [book.status]);
 
   const markFinished = () => {
-    finishing.current = true;
-    // Until the Finished screen arrives (#52), Book detail shows the Book Finished.
     library
       .markFinished(book.id)
-      .then(onChange)
-      .catch((error: unknown) => {
-        finishing.current = false;
-        reportError(new Error(`Marking Book ${book.id} finished failed`, { cause: error }));
-      });
+      .then(() => {
+        const { to, state } = finishedScreen(book.id);
+        return navigate(to, { state });
+      })
+      .catch((error: unknown) =>
+        reportError(new Error(`Marking Book ${book.id} finished failed`, { cause: error })),
+      );
   };
 
   const setFavorite = (favorite: boolean) => {
@@ -140,7 +133,7 @@ function BookDetailPage({ detail, onChange }: { detail: BookDetail; onChange: ()
 
   return (
     <>
-      <BookBand book={book} mainActionRef={mainAction} onFavorite={setFavorite} />
+      <BookBand book={book} onFavorite={setFavorite} />
       <BookCounts
         chapterCount={chapters.length}
         pageCount={book.pageCount}
@@ -190,15 +183,7 @@ function BookDetailPage({ detail, onChange }: { detail: BookDetail; onChange: ()
  * The forest band: the cover with its heart, title, author, where the reader
  * is, progress and the hand-lettered main button.
  */
-function BookBand({
-  book,
-  mainActionRef,
-  onFavorite,
-}: {
-  book: Book;
-  mainActionRef: Ref<HTMLAnchorElement>;
-  onFavorite: (favorite: boolean) => void;
-}) {
+function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boolean) => void }) {
   const page = book.progress?.page ?? 1;
   const chapter = book.progress?.chapter ?? null;
   const main = MAIN_ACTION[book.status];
@@ -231,7 +216,6 @@ function BookBand({
         </p>
         <BookProgress book={book} tone="forest" className="max-w-[440px]" />
         <Link
-          ref={mainActionRef}
           to={readerAt({ bookId: book.id, at: main.at })}
           className={cn(
             buttonVariants({ variant: "cream", size: "hand" }),

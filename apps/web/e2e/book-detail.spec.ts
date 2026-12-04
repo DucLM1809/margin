@@ -97,8 +97,10 @@ test("the main button follows Book status, and Read again starts over until a Pa
 
   await page.getByRole("button", { name: "Mark as finished" }).click();
 
+  // The Finished screen shows; going back finds the Book Finished.
+  await expect(page).toHaveURL(/\/book\/[\w-]+\/finished$/);
+  await page.goBack();
   await expect(mainAction(page)).toHaveText("Read again");
-  await expect(mainAction(page)).toBeFocused();
   await expect(page.getByRole("button", { name: "Mark as finished" })).toHaveCount(0);
 
   await mainAction(page).click();

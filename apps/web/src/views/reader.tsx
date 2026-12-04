@@ -39,6 +39,7 @@ import { useToast } from "../use-toast";
 import { BookError, type BookProblem } from "./book-error";
 import { BookSearch } from "./book-search";
 import { ContentsSheet } from "./contents-sheet";
+import { finishedScreen } from "./finished";
 import { LibraryLink } from "./library-link";
 import {
   MarginColumn,
@@ -867,10 +868,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     ) : null;
 
   const markFinished = () => {
-    void library
+    library
       .markFinished(reading.book.id)
-      .then(() => setStatus("FINISHED"))
-      .catch(() => {});
+      .then(() => {
+        setStatus("FINISHED");
+        const { to, state } = finishedScreen(reading.book.id);
+        return navigate(to, { state });
+      })
+      .catch((error: unknown) =>
+        reportError(new Error(`Marking Book ${reading.book.id} finished failed`, { cause: error })),
+      );
   };
 
   return (
