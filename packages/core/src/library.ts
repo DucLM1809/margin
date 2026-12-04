@@ -3,6 +3,7 @@ import { generatedCover, type Book, type BookStatus, type Chapter } from "./book
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
+import { featuredNote, somethingNew, type FinishedBook } from "./finished";
 import {
   byLatestHighlight,
   inDrawingOrder,
@@ -91,6 +92,12 @@ export interface Library {
    * Removed or isn't in the library.
    */
   bookDetail(bookId: string): Promise<BookDetail | null>;
+  /**
+   * Everything the Finished screen shows about a Book: its facts, Highlight
+   * and Note counts, Featured note and New Books to start next. Null when it is
+   * Removed or isn't in the library.
+   */
+  finishedBook(bookId: string): Promise<FinishedBook | null>;
   /**
    * Everything the reader needs to show a Book, or why it can't be opened.
    * Records it as last opened. Opened at its Reading position unless `at` says
@@ -328,7 +335,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   }
 
   async function addBook({ file, facts }: { file: File; facts: BookFacts }): Promise<Book> {
-    const now = Date.now();
+    // Strictly increasing, so the order Books were added in is never a tie.
+    const now = stamp();
     const record: BookRecord = {
       id: crypto.randomUUID(),
       contentHash: facts.contentHash,
@@ -507,6 +515,27 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         latestHighlights: latestHighlights(
           highlights.map((highlight) => placeHighlight({ highlight, text })),
         ),
+      };
+    },
+    async finishedBook(bookId) {
+      await writes;
+      const [books, text, rows] = await Promise.all([
+        listBooks(),
+        db.bookTexts.get(bookId),
+        db.highlights.where("bookId").equals(bookId).toArray(),
+      ]);
+      const book = books.find(({ record }) => record.id === bookId)?.book;
+      if (!book) return null;
+      const highlights = rows.flatMap((row: unknown) => parseHighlight(row) ?? []);
+      const featured = featuredNote(
+        highlights.map((highlight) => placeHighlight({ highlight, text })),
+      );
+      return {
+        book,
+        highlightCount: highlights.length,
+        noteCount: highlights.filter(({ note }) => note !== null).length,
+        featuredNote: featured,
+        somethingNew: somethingNew(books.map((listed) => listed.book)),
       };
     },
     async open(bookId, at = { kind: "reading-position" }) {

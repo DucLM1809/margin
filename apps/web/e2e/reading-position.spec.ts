@@ -221,6 +221,10 @@ test("the last Screen offers Mark as finished, which files the Book as Finished"
 
   await page.getByRole("button", { name: "Mark as finished" }).click();
 
+  await expect(page).toHaveURL(/\/book\/[\w-]+\/finished$/);
+  // Back on the last Screen, it says Finished instead of offering the button.
+  await page.goBack();
+  await expect(footer(page)).toContainText("Page ");
   await expect(page.getByRole("button", { name: "Mark as finished" })).toBeHidden();
   await expect(page.getByText("Finished", { exact: true })).toBeVisible();
   await backToLibrary(page);
@@ -232,6 +236,7 @@ test("reading a Finished Book again sets it back to Reading", async ({ page }) =
   await openBook(page, "A Book Without a Cover");
   await turnToLastScreen(page);
   await page.getByRole("button", { name: "Mark as finished" }).click();
+  await expect(page).toHaveURL(/\/book\/[\w-]+\/finished$/);
   await backToLibrary(page);
   // A Finished Book leaves the continue-reading band.
   await expect(continueCard(page)).toHaveCount(0);

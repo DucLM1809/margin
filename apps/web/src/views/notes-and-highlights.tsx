@@ -214,7 +214,7 @@ function BookHighlights({ group }: { group: HighlightGroup }) {
 }
 
 /** How a Highlight's colour shows on a card: its swatch and its fill on the page. */
-const COLOUR_LOOK: Record<HighlightColour, { swatch: string; tint: string }> = {
+export const COLOUR_LOOK: Record<HighlightColour, { swatch: string; tint: string }> = {
   YELLOW: { swatch: "bg-sw-butter", tint: "bg-hl-butter" },
   GREEN: { swatch: "bg-sw-sage", tint: "bg-hl-sage" },
   PINK: { swatch: "bg-sw-blush", tint: "bg-hl-blush" },
@@ -286,7 +286,7 @@ export function HighlightCard({
 }
 
 /** "Chapter 2, page 8", or "Page 3" before the first chapter. */
-function placeLabel({ page, chapter }: NonNullable<PlacedHighlight["place"]>): string {
+export function placeLabel({ page, chapter }: NonNullable<PlacedHighlight["place"]>): string {
   return chapter === null ? t("notes.page", { page }) : t("notes.chapterPage", { chapter, page });
 }
 
