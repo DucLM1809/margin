@@ -22,6 +22,10 @@ export default async function vercelHandler(
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
-  handler ??= start();
+  // A failed start is forgotten, so the next request tries again.
+  handler ??= start().catch((error: unknown) => {
+    handler = undefined;
+    throw error;
+  });
   (await handler)(request, response);
 }

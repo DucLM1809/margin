@@ -61,10 +61,21 @@ jobs:
             migrate_url=$(node -e "process.loadEnvFile('.vercel/.env.production.local'); process.stdout.write(process.env.DATABASE_URL_UNPOOLED ?? '')")
             runtime_url=""
           else
-            $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1 ||
+            created=false
+            if ! $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1; then
+              # Schema-only: no production rows reach a preview.
               $NEONCTL branches create --name "$PREVIEW_BRANCH" --schema-only > /dev/null
+              created=true
+            fi
             migrate_url=$($NEONCTL connection-string "$PREVIEW_BRANCH")
             runtime_url=$($NEONCTL connection-string "$PREVIEW_BRANCH" --pooled)
+            # A schema-only copy has production's tables but an empty
+            # _prisma_migrations, so start it from an empty schema and let
+            # `migrate deploy` build it from every migration.
+            if [ "$created" = true ]; then
+              echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" |
+                DATABASE_URL="$migrate_url" pnpm --filter @margin/api exec prisma db execute --stdin
+            fi
           fi
           if [ -z "$migrate_url" ]; then echo "No database URL for $VERCEL_ENV" >&2; exit 1; fi
           echo "::add-mask::$migrate_url"

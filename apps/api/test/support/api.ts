@@ -1,3 +1,4 @@
+import { API_BASE_PATH } from "@margin/core/api";
 import { inject, onTestFinished } from "vitest";
 import { createApi } from "../../src/app";
 import type { Env } from "../../src/env";
@@ -16,5 +17,5 @@ export async function startTestApi(
   await app.listen({ port: 0, host: "127.0.0.1" });
   onTestFinished(() => app.close());
   const base = await app.getUrl();
-  return { fetch: (path, init) => fetch(`${base}/api/v1${path}`, init) };
+  return { fetch: (path, init) => fetch(`${base}${API_BASE_PATH}${path}`, init) };
 }

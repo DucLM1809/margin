@@ -62,6 +62,12 @@ function argsOf(value: unknown): Args {
  * the scope's Account (and, unless included, only rows that aren't
  * tombstones). Throws for an operation it doesn't know how to scope, such as
  * a raw query.
+ *
+ * Only the top-level model is scoped: nested reads (`include`, relation
+ * `select`) and nested writes are not, so an Account's queries must not use
+ * them across Account-owned relations until this handles them. An upsert
+ * that matches a tombstone tries to create and fails on the unique key: a
+ * deletion wins.
  */
 export function scopedArgs({
   operation,
@@ -91,12 +97,14 @@ export function scopedArgs({
     case "count":
     case "aggregate":
     case "groupBy":
-    case "update":
-    case "updateMany":
-    case "updateManyAndReturn":
     case "delete":
     case "deleteMany":
       return { ...given, where };
+    case "update":
+    case "updateMany":
+    case "updateManyAndReturn":
+      // An update can't move a row to another Account.
+      return { ...given, where, data: owned(given["data"]) };
     case "create":
       return { ...given, data: owned(given["data"]) };
     case "createMany":
@@ -105,7 +113,12 @@ export function scopedArgs({
       return { ...given, data: Array.isArray(data) ? data.map(owned) : owned(data) };
     }
     case "upsert":
-      return { ...given, where, create: owned(given["create"]) };
+      return {
+        ...given,
+        where,
+        create: owned(given["create"]),
+        update: owned(given["update"]),
+      };
     default: {
       const _exhaustive: never = operation;
       return _exhaustive;

@@ -1,6 +1,5 @@
 import { Logger } from "@nestjs/common";
-import { createApi } from "../../src/app";
-import { parseEnv, ServerEnv } from "../../src/env";
+import { serveApi } from "../../src/app";
 import { startTestDatabase } from "./postgres";
 
 // A real API process on its own migrated Postgres, for tests outside this
@@ -9,9 +8,10 @@ import { startTestDatabase } from "./postgres";
 
 const logger = new Logger("test-api");
 const database = await startTestDatabase();
-const env = parseEnv({ schema: ServerEnv, source: { ...process.env, DATABASE_URL: database.url } });
-const app = await createApi({ env, logger: ["error", "warn"] });
-await app.listen({ port: env.PORT, host: "127.0.0.1" });
+const app = await serveApi({
+  source: { ...process.env, DATABASE_URL: database.url },
+  logger: ["error", "warn"],
+});
 logger.log({ message: "listening", url: await app.getUrl() });
 
 process.once("SIGTERM", () => {

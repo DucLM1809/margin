@@ -3,7 +3,9 @@
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
     "typecheck": { "dependsOn": ["^typecheck"] },
-    "test": {},
+    "test": {
+      "passThroughEnv": ["TEST_DATABASE_URL", "DOCKER_HOST"]
+    },
     "e2e": { "dependsOn": ["build"] }
   }
 }
