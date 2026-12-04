@@ -3,3 +3,13 @@ packages:
   - "packages/*"
 patchedDependencies:
   foliate-js@1.0.1: patches/foliate-js@1.0.1.patch
+# Dependencies whose install scripts may run. Prisma's download the engines
+# `migrate deploy` needs; esbuild's checks its native binary. The rest are
+# optional native speed-ups of Testcontainers' Docker client, not needed.
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

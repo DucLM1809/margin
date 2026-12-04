@@ -1,0 +1,13 @@
+// Server data for Sync (#85). Models arrive with the slices that use them;
+// every Account-owned model is listed in ACCOUNT_SCOPED_MODELS
+// (src/account-scope.ts) so its queries are scoped to one Account.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -3,9 +3,18 @@ name: Deploy
 # Deploys through the Vercel CLI with the project owner's token instead of
 # Vercel's Git integration, so collaborators don't need a paid Vercel seat.
 # Pull requests get a preview deployment; pushes to main go to production.
+#
+# The API (apps/api) deploys with the web app as a Vercel Function on the same
+# origin (ADR-0006). Its Postgres is Neon from the Vercel Marketplace: the
+# Production DATABASE_URL and DATABASE_URL_UNPOOLED come from the Vercel
+# project; each pull request gets its own schema-only Neon branch, deleted
+# when the PR closes. `prisma migrate deploy` runs before every deploy.
+#
+# Needs secrets NEON_API_KEY and NEON_PROJECT_ID besides the Vercel ones.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   push:
     branches: [main]
 
@@ -18,11 +27,17 @@ env:
   VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
   VERCEL_ENV: ${{ github.event_name == 'push' && 'production' || 'preview' }}
   PROD_FLAG: ${{ github.event_name == 'push' && '--prod' || '' }}
+  NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+  NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+  NEONCTL: npx --yes neonctl@9.7.2
+  PREVIEW_BRANCH: preview/pr-${{ github.event.pull_request.number }}
 
 jobs:
   deploy:
     # PRs from forks get no secrets, so skip them instead of failing.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -38,6 +53,30 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
+      # DATABASE_URL (pooled) is what the API runs with; MIGRATE_DATABASE_URL
+      # (direct) is what migrations need.
+      - name: Database for this deployment
+        run: |
+          if [ "$VERCEL_ENV" = production ]; then
+            migrate_url=$(node -e "process.loadEnvFile('.vercel/.env.production.local'); process.stdout.write(process.env.DATABASE_URL_UNPOOLED ?? '')")
+            runtime_url=""
+          else
+            $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1 ||
+              $NEONCTL branches create --name "$PREVIEW_BRANCH" --schema-only > /dev/null
+            migrate_url=$($NEONCTL connection-string "$PREVIEW_BRANCH")
+            runtime_url=$($NEONCTL connection-string "$PREVIEW_BRANCH" --pooled)
+          fi
+          if [ -z "$migrate_url" ]; then echo "No database URL for $VERCEL_ENV" >&2; exit 1; fi
+          echo "::add-mask::$migrate_url"
+          [ -n "$runtime_url" ] && echo "::add-mask::$runtime_url"
+          echo "MIGRATE_DATABASE_URL=$migrate_url" >> "$GITHUB_ENV"
+          echo "PREVIEW_DATABASE_URL=$runtime_url" >> "$GITHUB_ENV"
+
+      - name: Migrate the database
+        run: pnpm --filter @margin/api exec prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ env.MIGRATE_DATABASE_URL }}
+
       - name: Build
         run: vercel build $PROD_FLAG --token="$VERCEL_TOKEN"
         env:
@@ -46,7 +85,13 @@ jobs:
       - name: Deploy
         id: deploy
         run: |
-          url=$(vercel deploy --prebuilt $PROD_FLAG --token="$VERCEL_TOKEN")
+          # A preview runs on its PR's database branch; production keeps the
+          # project's DATABASE_URL.
+          if [ -n "$PREVIEW_DATABASE_URL" ]; then
+            url=$(vercel deploy --prebuilt --env DATABASE_URL="$PREVIEW_DATABASE_URL" --token="$VERCEL_TOKEN")
+          else
+            url=$(vercel deploy --prebuilt $PROD_FLAG --token="$VERCEL_TOKEN")
+          fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"
         env:
@@ -71,3 +116,17 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
+
+  # A closed PR's preview database branch goes with it.
+  delete-preview-database:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Delete the PR's database branch
+        run: |
+          if $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1; then
+            $NEONCTL branches delete "$PREVIEW_BRANCH"
+          fi

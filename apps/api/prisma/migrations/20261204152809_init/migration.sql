@@ -1,0 +1,2 @@
+-- Baseline: the schema has no models yet (#88). Applying it records the
+-- migration history, so every later migration is applied by `migrate deploy`.

@@ -17,8 +17,12 @@ export default tseslint.config(
       "**/.turbo/**",
       "**/.vitest/**",
       "**/node_modules/**",
+      // `vercel build` output.
+      "**/.vercel/**",
       "**/test-results/**",
       "**/playwright-report/**",
+      // Prisma's generated client (apps/api, `prisma generate`).
+      "**/src/generated/**",
       // Vendored upstream skill; see .claude/skills/security-audit/UPSTREAM.md
       ".claude/skills/security-audit/**",
     ],
