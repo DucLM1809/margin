@@ -1,5 +1,6 @@
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
+import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
 import {
@@ -13,8 +14,16 @@ import {
   type HighlightGroup,
   type HighlightId,
   type NewHighlight,
+  type PlacedHighlight,
 } from "./highlights";
-import { placeOf, progressAt, readingBook, type OpenOutcome, type ScreenChange } from "./reading";
+import {
+  placeOf,
+  progressAt,
+  readingBook,
+  type OpenAt,
+  type OpenOutcome,
+  type ScreenChange,
+} from "./reading";
 import { parseReadingSettings, type ReadingSettings } from "./settings";
 import {
   bookFileKey,
@@ -23,6 +32,7 @@ import {
   keepStorage,
   openDatabase,
   type BookRecord,
+  type BookTextRecord,
   type ReadingPositionRecord,
 } from "./storage";
 
@@ -75,8 +85,20 @@ export interface Library {
   remove(bookId: string): Promise<void>;
   /** A Book's table of contents with each chapter's start Page; none once it is removed. */
   chapters(bookId: string): Promise<Chapter[]>;
-  /** Everything the reader needs to show a Book, or why it can't be opened. Records it as last opened. */
-  open(bookId: string): Promise<OpenOutcome>;
+  /**
+   * Everything the Book detail page shows about a Book: its facts, Book status,
+   * progress, contents, Highlight count and latest Highlights. Null when it is
+   * Removed or isn't in the library.
+   */
+  bookDetail(bookId: string): Promise<BookDetail | null>;
+  /**
+   * Everything the reader needs to show a Book, or why it can't be opened.
+   * Records it as last opened. Opened at its Reading position unless `at` says
+   * otherwise: at a chapter, whose start becomes the Reading position, or at
+   * the first Screen, which forgets the Reading position so the reader saves
+   * the first Screen it shows. Neither changes Book status.
+   */
+  open(bookId: string, at?: OpenAt): Promise<OpenOutcome>;
   /**
    * Save where the reader is in a Book: the CFI of the Screen's first character,
    * and whether a Page turn brought it there.
@@ -342,6 +364,41 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return toBook({ record, position: undefined });
   }
 
+  /** Move a Book's Reading position to where opening it `at` asks; the Reading position asks for no move. */
+  async function moveReadingPosition({
+    bookId,
+    text,
+    at,
+  }: {
+    bookId: string;
+    text: BookTextRecord;
+    at: OpenAt;
+  }): Promise<void> {
+    switch (at.kind) {
+      case "reading-position":
+        return;
+      case "start":
+        await db.readingPositions.delete(bookId);
+        return;
+      case "chapter": {
+        const chapter = text.chapters[at.chapter - 1];
+        if (!chapter) return;
+        const progress = progressAt(placeOf({ ...text, cfi: chapter.start }));
+        await db.readingPositions.put({
+          bookId,
+          cfi: chapter.start,
+          ...progress,
+          updatedAt: Date.now(),
+        });
+        return;
+      }
+      default: {
+        const _exhaustive: never = at;
+        return _exhaustive;
+      }
+    }
+  }
+
   /** Every Highlight, grouped by Book and placed (see `highlightsByBook`). */
   async function highlightGroups(): Promise<HighlightGroup[]> {
     await writes;
@@ -360,11 +417,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const highlights = byBook.get(bookId);
       if (!record || !highlights) return [];
       const text = texts[index];
-      const placed = highlights.map((highlight) => {
-        if (!text) return { ...highlight, place: null };
-        const { page, chapter } = placeOf({ ...text, cfi: highlight.cfi });
-        return { ...highlight, place: { page, chapter: chapter?.number ?? null } };
-      });
+      const placed = highlights.map((highlight) => placeHighlight({ highlight, text }));
       return [
         {
           book: { id: record.id, title: record.title, author: record.author },
@@ -437,13 +490,35 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (record && record.removedAt !== null) return [];
       return text?.chapters ?? [];
     },
-    async open(bookId) {
+    async bookDetail(bookId) {
+      await writes;
+      const [record, text, position, rows] = await Promise.all([
+        db.books.get(bookId),
+        db.bookTexts.get(bookId),
+        db.readingPositions.get(bookId),
+        db.highlights.where("bookId").equals(bookId).toArray(),
+      ]);
+      if (!record || record.removedAt !== null) return null;
+      const highlights = rows.flatMap((row: unknown) => parseHighlight(row) ?? []);
+      return {
+        book: toBook({ record, position }),
+        chapters: text?.chapters ?? [],
+        highlightCount: highlights.length,
+        latestHighlights: latestHighlights(
+          highlights.map((highlight) => placeHighlight({ highlight, text })),
+        ),
+      };
+    },
+    async open(bookId, at = { kind: "reading-position" }) {
       await write(() =>
-        db.transaction("rw", db.books, async () => {
-          const record = await db.books.get(bookId);
-          if (record && record.removedAt === null) {
-            await db.books.update(bookId, { lastOpenedAt: stamp() });
-          }
+        db.transaction("rw", db.books, db.bookTexts, db.readingPositions, async () => {
+          const [record, text] = await Promise.all([
+            db.books.get(bookId),
+            db.bookTexts.get(bookId),
+          ]);
+          if (!record || record.removedAt !== null) return;
+          await db.books.update(bookId, { lastOpenedAt: stamp() });
+          if (text) await moveReadingPosition({ bookId, text, at });
         }),
       );
       const [record, text, position] = await Promise.all([
@@ -663,6 +738,19 @@ function toBook({
       ? { chapter: position.chapter, page: position.page, fraction: position.fraction }
       : null,
   };
+}
+
+/** A Highlight with its Page and chapter, or no place when the Book's text record is missing. */
+function placeHighlight({
+  highlight,
+  text,
+}: {
+  highlight: Highlight;
+  text: BookTextRecord | undefined;
+}): PlacedHighlight {
+  if (!text) return { ...highlight, place: null };
+  const { page, chapter } = placeOf({ ...text, cfi: highlight.cfi });
+  return { ...highlight, place: { page, chapter: chapter?.number ?? null } };
 }
 
 /** Book status rules (see CONTEXT.md): a Page turn means the Book is being read. */

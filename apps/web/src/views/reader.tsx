@@ -6,6 +6,7 @@ import {
   type Highlight,
   type HighlightColour,
   type HighlightId,
+  type OpenAt,
   type ReadingBook,
   type ScreenPlace,
   type ScreenRange,
@@ -65,11 +66,15 @@ export function ReaderView() {
 function OpenBook({ id }: { id: string }) {
   const { library, readingSettings } = useLibrary();
   const [state, setState] = useState<ReaderState>({ kind: "opening" });
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Read once: where to open is dropped from the address once the Book has
+  // opened, so a reload or a return opens at the Reading position again.
+  const [at] = useState(() => openAtIn(searchParams));
 
   useEffect(() => {
     let cancelled = false;
     library
-      .open(id)
+      .open(id, at)
       .then((outcome) => {
         if (cancelled) return;
         setState(
@@ -85,7 +90,22 @@ function OpenBook({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [library, id]);
+  }, [library, id, at]);
+
+  const settled = state.kind !== "opening";
+  const asksWhere = searchParams.has(FROM_PARAM) || searchParams.has(CHAPTER_PARAM);
+  useEffect(() => {
+    if (!settled || !asksWhere) return;
+    setSearchParams(
+      (current) => {
+        const kept = new URLSearchParams(current);
+        kept.delete(FROM_PARAM);
+        kept.delete(CHAPTER_PARAM);
+        return kept;
+      },
+      { replace: true },
+    );
+  }, [settled, asksWhere, setSearchParams]);
 
   const onDamaged = useCallback(
     () =>
@@ -137,6 +157,39 @@ type OpenSheet = "contents" | "text-and-theme" | null;
 
 /** The search parameter naming a Highlight to open the Book at (`/read/:id?highlight=`). */
 const OPEN_AT_PARAM = "highlight";
+
+/** The search parameters naming where to open a Book other than its Reading position. */
+const FROM_PARAM = "from";
+const FROM_START = "start";
+const CHAPTER_PARAM = "chapter";
+
+/**
+ * Where the reader opens a Book: `/read/:id` at its Reading position,
+ * `?from=start` at its first Screen (Read again), `?chapter=` at the start of
+ * a chapter, by its number in the contents (from 1).
+ */
+export function readerAt({ bookId, at }: { bookId: string; at: OpenAt }): string {
+  switch (at.kind) {
+    case "reading-position":
+      return `/read/${bookId}`;
+    case "start":
+      return `/read/${bookId}?${new URLSearchParams({ [FROM_PARAM]: FROM_START }).toString()}`;
+    case "chapter":
+      return `/read/${bookId}?${new URLSearchParams({ [CHAPTER_PARAM]: String(at.chapter) }).toString()}`;
+    default: {
+      const _exhaustive: never = at;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Where the address asks to open the Book; anything it doesn't name opens at the Reading position. */
+function openAtIn(searchParams: URLSearchParams): OpenAt {
+  if (searchParams.get(FROM_PARAM) === FROM_START) return { kind: "start" };
+  const chapter = Number(searchParams.get(CHAPTER_PARAM));
+  if (Number.isInteger(chapter) && chapter >= 1) return { kind: "chapter", chapter };
+  return { kind: "reading-position" };
+}
 
 /** Where the reader opens a Book at one of its Highlights, on the Screen holding it. */
 export function readerAtHighlight({

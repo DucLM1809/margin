@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { readFromDetail } from "./book-detail-page";
 
 // The cross-cutting quality checks over every screen and sheet in the slice:
 // axe-core, layout from 360 px to the desktop artboards, and a keyboard-only pass.
@@ -31,6 +32,7 @@ async function importBooks(page: Page, files: string[]) {
 
 async function openBook(page: Page, title: string) {
   await books(page).getByRole("listitem").filter({ hasText: title }).getByRole("link").click();
+  await readFromDetail(page);
   await expect(footer(page)).toContainText("Page ");
 }
 

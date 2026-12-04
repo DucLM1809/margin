@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -21,6 +22,7 @@ async function importAndOpen(page: Page, file: string) {
   await (await chooser).setFiles(file);
   await page.getByRole("link", { name: "Go to library" }).click();
   await books(page).getByRole("listitem").first().getByRole("link").click();
+  await readFromDetail(page);
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(continueCard(page)).toBeVisible();
@@ -281,6 +283,7 @@ test.describe("a Book that can’t be opened", () => {
     await deleteBookFiles(page);
 
     await books(page).getByRole("listitem").first().getByRole("link").click();
+    await readFromDetail(page);
 
     const alert = page.getByRole("alert");
     await expect(
@@ -316,6 +319,7 @@ test.describe("a Book that can’t be opened", () => {
     await page.getByRole("link", { name: "Go to library" }).click();
     await expect(books(page).getByRole("listitem")).toHaveCount(1);
     await books(page).getByRole("listitem").first().getByRole("link").click();
+    await readFromDetail(page);
     await expect(page.getByRole("contentinfo")).toContainText("Page ");
   });
 

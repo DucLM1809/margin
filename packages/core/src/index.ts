@@ -1,4 +1,5 @@
 export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress } from "./book";
+export { LATEST_HIGHLIGHTS, type BookDetail } from "./book-detail";
 export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export type { ExportScope, NotesExport } from "./export";
 export {
@@ -29,7 +30,14 @@ export {
   type ShelfCounts,
   type ShelfFilter,
 } from "./shelf";
-export type { OpenFailure, OpenOutcome, ReadingBook, ScreenChange, ScreenPlace } from "./reading";
+export type {
+  OpenAt,
+  OpenFailure,
+  OpenOutcome,
+  ReadingBook,
+  ScreenChange,
+  ScreenPlace,
+} from "./reading";
 export {
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,

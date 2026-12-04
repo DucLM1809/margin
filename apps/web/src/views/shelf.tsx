@@ -24,11 +24,12 @@ export function Shelf({ books }: { books: Book[] }) {
 }
 
 function BookCard({ book }: { book: Book }) {
+  const { setFavorite } = useLibrary();
   return (
     // The card's top is the cover's, so the heart sits on the cover's corner.
     <div className="relative min-w-0">
       <Link
-        to={`/read/${book.id}`}
+        to={`/book/${book.id}`}
         className="group flex min-w-0 flex-col gap-[9px] rounded-sm text-ink no-underline"
       >
         <Cover book={book} />
@@ -43,14 +44,28 @@ function BookCard({ book }: { book: Book }) {
         <BookStatusLine book={book} />
       </Link>
       {/* Beside the link, not in it: a button inside a link can't be reached on its own. */}
-      <FavoriteButton book={book} />
+      <FavoriteButton
+        book={book}
+        onToggle={(favorite) => setFavorite({ bookId: book.id, favorite })}
+        className="absolute -top-2 -right-2"
+      />
     </div>
   );
 }
 
-/** The heart on a cover's corner; it pops when a Book becomes a favorite. */
-function FavoriteButton({ book }: { book: Book }) {
-  const { setFavorite } = useLibrary();
+/**
+ * The heart on a cover's corner, placed by `className`; it pops when a Book
+ * becomes a favorite. `onToggle` asks for the Book to become one, or stop being one.
+ */
+export function FavoriteButton({
+  book,
+  onToggle,
+  className,
+}: {
+  book: Book;
+  onToggle: (favorite: boolean) => void;
+  className: string;
+}) {
   // Counts the hearts filled by a tap; a new count remounts the icon to play the pop again.
   const [pops, setPops] = useState(0);
   return (
@@ -61,12 +76,13 @@ function FavoriteButton({ book }: { book: Book }) {
       })}
       onClick={() => {
         if (!book.favorite) setPops((count) => count + 1);
-        setFavorite({ bookId: book.id, favorite: !book.favorite });
+        onToggle(!book.favorite);
       }}
       // A 44 px target around a 34 px card-coloured dot on the cover's corner.
       className={cn(
-        "group/heart absolute -top-2 -right-2 flex size-11 items-center justify-center rounded-full",
+        "group/heart flex size-11 items-center justify-center rounded-full",
         book.favorite ? "text-orange-ink" : "text-ink-2",
+        className,
       )}
     >
       <span className="flex size-[34px] items-center justify-center rounded-full bg-card shadow-cover transition-transform duration-(--motion-press) group-hover/heart:scale-[1.08] motion-reduce:transition-none motion-reduce:group-hover/heart:scale-100">

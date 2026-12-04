@@ -40,6 +40,15 @@ export type OpenFailure =
 
 export type OpenOutcome = { status: "opened"; reading: ReadingBook } | OpenFailure;
 
+/**
+ * Where to open a Book: at its Reading position, at its first Screen (Read
+ * again), or at the start of a chapter (by its number in the contents, from 1).
+ * Opening anywhere but the Reading position is a jump, so it never changes Book
+ * status; only a Page turn does.
+ */
+export type OpenAt =
+  { kind: "reading-position" } | { kind: "start" } | { kind: "chapter"; chapter: number };
+
 export function readingBook({
   book,
   file,

@@ -1,6 +1,7 @@
 import { expect, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import type { ViewportBox } from "./pixels";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 /** A Book of numbered lines, "Line n. The quick brown fox jumps over the lazy dog.", each `p#line-n`. */
@@ -16,6 +17,7 @@ export async function importAndOpen(page: Page) {
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
   await expect(books).toHaveCount(1);
   await books.getByRole("link").click();
+  await readFromDetail(page);
   await expect(page).toHaveURL(/\/read\/[\w-]+$/);
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
 }

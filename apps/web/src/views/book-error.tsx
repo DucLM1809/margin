@@ -124,8 +124,8 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
         <Toast className="mt-2">
           {removed ? (
             <>
-              <span>{t("bookError.removed", { title: book.title })}</span>
-              <ToastDetail>{t("bookError.removedDetail")}</ToastDetail>
+              <span>{t("book.removed", { title: book.title })}</span>
+              <ToastDetail>{t("book.removedDetail")}</ToastDetail>
             </>
           ) : null}
         </Toast>
