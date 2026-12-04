@@ -20,6 +20,7 @@ import {
 } from "./overlay";
 import { EpubRejection } from "./inspect";
 import { isRangeCfi, type RangeCfi } from "./positions";
+import { headOf } from "./section";
 import { zipLoader } from "./zip";
 
 /**
@@ -196,6 +197,14 @@ export interface BookView {
   highlightAt(point: Point): HighlightHit | null;
   /** The Highlights drawn on the Screen showing, in drawing order, and where each is. */
   highlightPlaces(): HighlightPlace[];
+  /**
+   * Mark a Search match: its text outlined as the selection is (never in a
+   * Highlight colour) wherever it is shown, until cleared or another replaces
+   * it. It is only drawn; it is never saved.
+   */
+  showSearchMatch(cfi: RangeCfi): void;
+  /** Stop marking the Search match. */
+  clearSearchMatch(): void;
   /** Remove the Book from the container and free what it holds. */
   destroy(): void;
 }
@@ -360,6 +369,7 @@ export async function showBook({
   let visible: Range | null = null;
   let highlights: readonly DrawnHighlight[] = [];
   let selection: Range | null = null;
+  let searchMatch: RangeCfi | null = null;
 
   /**
    * The section showing, once its Overlayer is attached: its index, document
@@ -373,7 +383,7 @@ export async function showBook({
     return { ...contents, overlayer: contents.overlayer, frameBox: frame.getBoundingClientRect() };
   }
 
-  /** Draw the Highlights in a section, the selection over them. */
+  /** Draw the Highlights in a section, then the Search match and the selection over them. */
   function drawAll({
     overlayer,
     doc,
@@ -384,6 +394,7 @@ export async function showBook({
     index: number;
   }) {
     for (const { id } of drawn) overlayer.remove(highlightKey(id));
+    overlayer.remove(SEARCH_MATCH_KEY);
     overlayer.remove(SELECTION_KEY);
     drawn = [];
     for (const { id, cfi, fill } of highlights) {
@@ -392,6 +403,8 @@ export async function showBook({
       overlayer.add(highlightKey(id), range, drawFill, { fill });
       drawn.push({ id, range });
     }
+    const match = searchMatch && rangeIn({ cfi: searchMatch, doc, index });
+    if (match) overlayer.add(SEARCH_MATCH_KEY, match, drawSelection, style.selection);
     if (selection) overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
   }
   // The Highlights drawn in the section showing, in drawing order, each with its text.
@@ -578,14 +591,34 @@ export async function showBook({
         return first && last ? [{ id, first, last }] : [];
       });
     },
+    showSearchMatch(cfi) {
+      searchMatch = cfi;
+      const section = currentSection();
+      if (section) drawAll(section);
+    },
+    clearSearchMatch() {
+      searchMatch = null;
+      currentSection()?.overlayer.remove(SEARCH_MATCH_KEY);
+    },
     highlightAt(point) {
       const section = currentSection();
       if (!section) return null;
       const { overlayer, frameBox } = section;
       const offset = offsetOf(frameBox);
-      const hit = overlayer.hitTest({ x: point.x - offset.x, y: point.y - offset.y });
+      const local = { x: point.x - offset.x, y: point.y - offset.y };
+      const hit = overlayer.hitTest(local);
       if (hit.length === 0) return null;
       const [key, range] = hit;
+      if (key === SEARCH_MATCH_KEY) {
+        // The Search match is drawn over the Highlights: a tap on it opens the topmost one under it.
+        const under = drawn.findLast((highlight) =>
+          [...highlight.range.getClientRects()].some(
+            ({ left, top, right, bottom }) =>
+              top <= local.y && left <= local.x && bottom > local.y && right > local.x,
+          ),
+        );
+        return under ? { id: under.id, box: boxOf({ range: under.range, offset }) } : null;
+      }
       if (!key.startsWith(HIGHLIGHT_PREFIX)) return null;
       return { id: key.slice(HIGHLIGHT_PREFIX.length), box: boxOf({ range, offset }) };
     },
@@ -605,6 +638,7 @@ function detailOf(event: Event): unknown {
 
 const HIGHLIGHT_PREFIX = "highlight:";
 const SELECTION_KEY = "selection";
+const SEARCH_MATCH_KEY = "search-match";
 const highlightKey = (id: string) => `${HIGHLIGHT_PREFIX}${id}`;
 
 /**
@@ -816,12 +850,7 @@ function withContentPolicy({
   type: "application/xhtml+xml" | "text/html";
 }): string {
   const doc = new DOMParser().parseFromString(markup, type);
-  const root = doc.documentElement;
-  let head = doc.head ?? root.querySelector("head");
-  if (!head) {
-    head = doc.createElementNS(XHTML_NS, "head");
-    root.prepend(head);
-  }
+  const head = headOf(doc);
   const meta = doc.createElementNS(XHTML_NS, "meta");
   meta.setAttribute("http-equiv", "Content-Security-Policy");
   meta.setAttribute("content", BOOK_CONTENT_POLICY);

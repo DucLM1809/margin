@@ -1,7 +1,28 @@
-import { pageContaining, type ScreenChange } from "@margin/epub";
+import {
+  pageContaining,
+  readSearchableText,
+  type ScreenChange,
+  type SearchableText,
+  type TextHit,
+  type TextHits,
+} from "@margin/epub";
 
 export type { ScreenChange };
 import type { Book, Chapter, ReadingProgress } from "./book";
+
+/** One place Search in book found the query: its text with context, chapter and Page. */
+export interface SearchHit extends TextHit {
+  /** The Page the match starts on (ADR-0002). */
+  page: number;
+  /** Title of the chapter the match is in, or null before the first chapter starts. */
+  chapter: string | null;
+}
+
+/**
+ * What Search in book found: at most SEARCH_LIMIT hits in reading order, and
+ * whether there were more ("showing first 200").
+ */
+export type SearchResults = Omit<TextHits, "hits"> & { hits: SearchHit[] };
 
 /** Where a Screen sits in its Book, from the CFI of its first character. */
 export interface ScreenPlace {
@@ -29,6 +50,13 @@ export interface ReadingBook {
   opening: ReadingProgress;
   /** Where the Screen starting at this CFI is in the Book. */
   locate(cfi: string): ScreenPlace;
+  /**
+   * Search in book: where the Book's text holds the query, ignoring case,
+   * accents and runs of whitespace, within one paragraph at a time. Finds
+   * nothing for a query too short to search (`isSearchable`). The first search
+   * reads the Book's text; later ones reuse it.
+   */
+  search(query: string): Promise<SearchResults>;
 }
 
 /** Why a Book can't be opened, with the Book when the library knows it. */
@@ -62,6 +90,12 @@ export function readingBook({
   positions: readonly string[];
   position: string | null;
 }): ReadingBook {
+  let text: Promise<SearchableText> | null = null;
+  const locate = (cfi: string) => placeOf({ chapters, positions, cfi });
+  const placed = (hit: TextHit): SearchHit => {
+    const { page, chapter } = locate(hit.cfi);
+    return { ...hit, page, chapter: chapter?.title ?? null };
+  };
   return {
     book,
     file,
@@ -69,7 +103,16 @@ export function readingBook({
     position,
     // With no position and no counted text, any CFI is on Page 1.
     opening: progressAt(placeOf({ chapters, positions, cfi: position ?? positions[0] ?? "" })),
-    locate: (cfi) => placeOf({ chapters, positions, cfi }),
+    locate,
+    async search(query) {
+      // A failed read is tried again by the next search.
+      text ??= readSearchableText(file).catch((error: unknown) => {
+        text = null;
+        throw error;
+      });
+      const { hits, capped } = (await text).find(query);
+      return { hits: hits.map(placed), capped };
+    },
   };
 }
 

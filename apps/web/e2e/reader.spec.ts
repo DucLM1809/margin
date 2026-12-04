@@ -115,7 +115,8 @@ test("clicking a Book opens it at its first Screen with the reader chrome", asyn
   await expect(topBar(page)).toContainText("H. G. Wells");
   await expect(page.getByRole("button", { name: "Contents" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Text and theme" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /search|highlight|sound/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Search in book" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /highlight|sound/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /search|highlight|sound/i })).toHaveCount(0);
 });
 
