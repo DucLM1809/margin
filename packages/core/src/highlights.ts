@@ -48,7 +48,7 @@ export interface HighlightPlace {
 
 /** A Highlight with where it is in its Book, for showing it without opening the Book. */
 export interface PlacedHighlight extends Highlight {
-  /** Where its text starts, or null when it was never placed and the Book's text isn't here. */
+  /** Where its text starts, or null when it keeps no place and the Book's text isn't here. */
   place: HighlightPlace | null;
 }
 
@@ -112,16 +112,13 @@ export function parseHighlight(stored: unknown): Highlight | null {
   return { id, bookId, cfi, colour: knownColour, text, note: knownNote, createdAt, updatedAt };
 }
 
-/**
- * The place kept on a stored Highlight row, taken when it was made; undefined
- * when the row keeps none (rows from before places were kept), null when the
- * Highlight couldn't be placed.
- */
-export function storedPlace(stored: unknown): HighlightPlace | null | undefined {
+/** The place kept on a stored Highlight row, or undefined when it keeps none (or none that parses). */
+export function parseStoredPlace(stored: unknown): HighlightPlace | undefined {
   if (typeof stored !== "object" || stored === null || !("place" in stored)) return undefined;
   const place: unknown = stored.place;
-  if (place === null) return null;
-  if (typeof place !== "object" || !("page" in place) || !("chapter" in place)) return undefined;
+  if (typeof place !== "object" || place === null || !("page" in place) || !("chapter" in place)) {
+    return undefined;
+  }
   const { page, chapter } = place;
   if (typeof page !== "number" || (chapter !== null && typeof chapter !== "number")) {
     return undefined;

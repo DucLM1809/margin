@@ -4,7 +4,7 @@ import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
 import type { PendingChange } from "./pending-changes";
-import { placeOf } from "./reading";
+import { highlightPlace } from "./reading";
 
 export interface BookRecord extends Omit<Book, "progress"> {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -59,8 +59,11 @@ export function isDeleted(record: unknown): boolean {
 export type HighlightRecord = Highlight &
   Tombstoned & {
     fieldTimes: { colour: number; note: number };
-    /** Where it was when made, so it can be shown without the Book's text (null: couldn't be placed). */
-    place: HighlightPlace | null;
+    /**
+     * Where it was when made, so it can be shown without the Book's text;
+     * absent when its Book's text wasn't here to place it.
+     */
+    place?: HighlightPlace;
   };
 
 /** A setting stored by key. */
@@ -131,9 +134,7 @@ export function openDatabase(name: string): MarginDatabase {
         tx
           .table("books")
           .toCollection()
-          .modify((book: unknown) =>
-            addFieldTimes({ record: book, fields: ["favorite", "status"] }),
-          ),
+          .modify((book: unknown) => addFieldTimes({ record: book, fields: BOOK_FIELD_TIMES })),
         tx
           .table("bookmarks")
           .toCollection()
@@ -143,7 +144,7 @@ export function openDatabase(name: string): MarginDatabase {
           .toCollection()
           .modify((highlight: unknown) => {
             addTombstone(highlight);
-            addFieldTimes({ record: highlight, fields: ["colour", "note"] });
+            addFieldTimes({ record: highlight, fields: HIGHLIGHT_FIELD_TIMES });
             addPlace({ highlight, textOf });
           }),
       ]);
@@ -168,8 +169,24 @@ function addTombstone(record: unknown): void {
   if (isObject(record) && !("deletedAt" in record)) record.deletedAt = null;
 }
 
+// The fields each record times on its own (see fieldTimes on BookRecord and HighlightRecord).
+const BOOK_FIELD_TIMES = [
+  "favorite",
+  "status",
+] as const satisfies readonly (keyof BookRecord["fieldTimes"])[];
+const HIGHLIGHT_FIELD_TIMES = [
+  "colour",
+  "note",
+] as const satisfies readonly (keyof HighlightRecord["fieldTimes"])[];
+
 /** Give a stored record's fields the record's last update as their change times. */
-function addFieldTimes({ record, fields }: { record: unknown; fields: readonly string[] }): void {
+function addFieldTimes({
+  record,
+  fields,
+}: {
+  record: unknown;
+  fields: typeof BOOK_FIELD_TIMES | typeof HIGHLIGHT_FIELD_TIMES;
+}): void {
   if (!isObject(record) || "fieldTimes" in record) return;
   const at = typeof record.updatedAt === "number" ? record.updatedAt : 0;
   record.fieldTimes = Object.fromEntries(fields.map((field) => [field, at]));
@@ -188,8 +205,7 @@ function addPlace({
   const text = typeof bookId === "string" ? textOf.get(bookId) : undefined;
   if (!text || typeof cfi !== "string") return;
   try {
-    const { page, chapter } = placeOf({ ...text, cfi });
-    highlight.place = { page, chapter: chapter?.number ?? null };
+    highlight.place = highlightPlace({ ...text, cfi });
   } catch {
     // Left without a place: it is worked out from the text when shown.
   }

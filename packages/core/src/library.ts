@@ -10,7 +10,7 @@ import {
   isHighlightId,
   noteOf,
   parseHighlight,
-  storedPlace,
+  parseStoredPlace,
   type Highlight,
   type HighlightColour,
   type HighlightGroup,
@@ -21,6 +21,7 @@ import {
 } from "./highlights";
 import {
   placeOf,
+  highlightPlace,
   progressAt,
   readingBook,
   type OpenAt,
@@ -177,7 +178,9 @@ export interface Library {
   cover(bookId: string): Promise<Blob | null>;
   /**
    * The changes made on this Device that Sync hasn't sent yet, in the order
-   * they were made: one for every change to a record that syncs.
+   * they were made: one for each record that syncs that a write changes (a
+   * Page turn that also starts a Book records its Reading position and its
+   * Book status). Records stored before changes were kept aren't listed.
    */
   pendingChanges(): Promise<PendingChange[]>;
   /** Close the library's storage connections. */
@@ -417,7 +420,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     }
   }
 
-  /** Change a Book's status, in a transaction over books and outbox. */
+  /** Change a Book's status, recording the change to sync; call inside a transaction over books and outbox. */
   async function changeStatus({
     bookId,
     status,
@@ -439,24 +442,18 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
    */
   function changeHighlight({
     highlightId,
-    kind,
-    fields,
+    change,
   }: {
     highlightId: HighlightId;
-    kind: "colour" | "note" | "delete";
-    fields: Partial<Pick<Highlight, "colour" | "note">>;
+    change: HighlightChange;
   }): Promise<void> {
     return write(() =>
       db.transaction("rw", db.highlights, db.outbox, async () => {
         const record = await db.highlights.get(highlightId);
         if (!record || isDeleted(record)) return;
         const at = stamp();
-        await db.highlights.update(highlightId, {
-          ...fields,
-          updatedAt: at,
-          ...timesFor({ kind, at }),
-        });
-        await db.outbox.add({ entity: "highlight", id: highlightId, kind, at });
+        await db.highlights.update(highlightId, { updatedAt: at, ...updateFor({ change, at }) });
+        await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
       }),
     );
   }
@@ -464,8 +461,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   /** Every Highlight, grouped by Book and placed (see `highlightsByBook`). */
   async function highlightGroups(): Promise<HighlightGroup[]> {
     await writes;
-    const byBook = new Map<string, LiveHighlight[]>();
-    for (const live of liveRows(await db.highlights.toArray())) {
+    const byBook = new Map<string, StoredHighlight[]>();
+    for (const live of readHighlights(await db.highlights.toArray())) {
       const { bookId } = live.highlight;
       byBook.set(bookId, [...(byBook.get(bookId) ?? []), live]);
     }
@@ -560,7 +557,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.highlights.where("bookId").equals(bookId).toArray(),
       ]);
       if (!record || record.removedAt !== null) return null;
-      const highlights = placeHighlights({ live: liveRows(rows), text });
+      const highlights = placeHighlights({ live: readHighlights(rows), text });
       return {
         book: toBook({ record, position }),
         chapters: text?.chapters ?? [],
@@ -577,7 +574,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       ]);
       const book = books.find(({ record }) => record.id === bookId)?.book;
       if (!book) return null;
-      const highlights = placeHighlights({ live: liveRows(rows), text });
+      const highlights = placeHighlights({ live: readHighlights(rows), text });
       const featured = featuredNote(highlights);
       return {
         book,
@@ -723,7 +720,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             ...highlight,
             deletedAt: null,
             fieldTimes: { colour: now, note: now },
-            place: placeIn({ cfi, text: bookText }),
+            ...(bookText ? { place: highlightPlace({ ...bookText, cfi }) } : {}),
           });
           await db.outbox.add({ entity: "highlight", id, kind: "put", at: now });
           return highlight;
@@ -731,17 +728,17 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       );
     },
     recolourHighlight({ highlightId, colour }) {
-      return changeHighlight({ highlightId, kind: "colour", fields: { colour } });
+      return changeHighlight({ highlightId, change: { kind: "colour", colour } });
     },
     deleteHighlight(highlightId) {
       // The Note lives on the Highlight's row, so it goes with it.
-      return changeHighlight({ highlightId, kind: "delete", fields: { note: null } });
+      return changeHighlight({ highlightId, change: { kind: "delete" } });
     },
     setNote({ highlightId, note }) {
-      return changeHighlight({ highlightId, kind: "note", fields: { note: noteOf(note) } });
+      return changeHighlight({ highlightId, change: { kind: "note", note: noteOf(note) } });
     },
     clearNote(highlightId) {
-      return changeHighlight({ highlightId, kind: "note", fields: { note: null } });
+      return changeHighlight({ highlightId, change: { kind: "note", note: null } });
     },
     markFinished(bookId) {
       return write(() =>
@@ -811,23 +808,23 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   };
 }
 
-/** A Highlight read from a stored row, with the place kept on the row (see storedPlace). */
-interface LiveHighlight {
+/** A Highlight read from a stored row, with the place kept on the row, if it keeps one. */
+interface StoredHighlight {
   highlight: Highlight;
-  kept: HighlightPlace | null | undefined;
+  keptPlace: HighlightPlace | undefined;
 }
 
 /** The Highlights among stored rows that are whole and not deleted, with their kept places. */
-function liveRows(rows: readonly unknown[]): LiveHighlight[] {
+function readHighlights(rows: readonly unknown[]): StoredHighlight[] {
   return rows.flatMap((row) => {
     const highlight = isDeleted(row) ? null : parseHighlight(row);
-    return highlight ? [{ highlight, kept: storedPlace(row) }] : [];
+    return highlight ? [{ highlight, keptPlace: parseStoredPlace(row) }] : [];
   });
 }
 
 /** The Highlights among stored rows that are whole and not deleted. */
 function liveHighlights(rows: readonly unknown[]): Highlight[] {
-  return liveRows(rows).map(({ highlight }) => highlight);
+  return readHighlights(rows).map(({ highlight }) => highlight);
 }
 
 /**
@@ -838,32 +835,41 @@ function placeHighlights({
   live,
   text,
 }: {
-  live: readonly LiveHighlight[];
+  live: readonly StoredHighlight[];
   text: BookTextRecord | undefined;
 }): PlacedHighlight[] {
-  return live.map(({ highlight, kept }) => ({
+  return live.map(({ highlight, keptPlace }) => ({
     ...highlight,
-    place: kept === undefined ? placeIn({ cfi: highlight.cfi, text }) : kept,
+    place: keptPlace ?? (text ? highlightPlace({ ...text, cfi: highlight.cfi }) : null),
   }));
 }
 
-/** What a change to a Highlight stamps besides `updatedAt`: its field's time, or its deletion. */
-function timesFor({
-  kind,
-  at,
-}: {
-  kind: "colour" | "note" | "delete";
-  at: number;
-}): { "fieldTimes.colour": number } | { "fieldTimes.note": number } | { deletedAt: number } {
-  switch (kind) {
+/** One change to a Highlight that isn't deleted: the kinds a Highlight's PendingChange names, besides `put`. */
+type HighlightChange =
+  | { kind: "colour"; colour: HighlightColour }
+  | { kind: "note"; note: string | null }
+  | { kind: "delete" };
+
+// Every kind of HighlightChange is a kind of PendingChange for a Highlight.
+type _HighlightChangeIsPending = HighlightChange["kind"] extends Extract<
+  PendingChange,
+  { entity: "highlight" }
+>["kind"]
+  ? true
+  : never;
+const _highlightChangeIsPending: _HighlightChangeIsPending = true;
+
+/** What a change writes on a Highlight's row besides `updatedAt`, its field's time included. */
+function updateFor({ change, at }: { change: HighlightChange; at: number }) {
+  switch (change.kind) {
     case "colour":
-      return { "fieldTimes.colour": at };
+      return { colour: change.colour, "fieldTimes.colour": at };
     case "note":
-      return { "fieldTimes.note": at };
+      return { note: change.note, "fieldTimes.note": at };
     case "delete":
       return { deletedAt: at };
     default: {
-      const _exhaustive: never = kind;
+      const _exhaustive: never = change;
       return _exhaustive;
     }
   }
@@ -905,19 +911,6 @@ function toBook({
       ? { chapter: position.chapter, page: position.page, fraction: position.fraction }
       : null,
   };
-}
-
-/** Where a text range starts in a Book, or null when the Book's text record is missing. */
-function placeIn({
-  cfi,
-  text,
-}: {
-  cfi: string;
-  text: BookTextRecord | undefined;
-}): HighlightPlace | null {
-  if (!text) return null;
-  const { page, chapter } = placeOf({ ...text, cfi });
-  return { page, chapter: chapter?.number ?? null };
 }
 
 /** Book status rules (see CONTEXT.md): a Page turn means the Book is being read. */
