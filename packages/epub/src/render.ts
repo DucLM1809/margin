@@ -225,6 +225,11 @@ export interface ShowBookOptions {
 /** How long a Fade Page turn takes, out and back in (ms). */
 const FADE_DURATION = 320;
 
+/** Elements whose text is code, and everything inside them: they keep the book's own face. */
+const CODE_ELEMENTS = ["pre", "code", "kbd", "samp", "tt"]
+  .flatMap((element) => [element, `${element} *`])
+  .join(", ");
+
 /**
  * The Reading settings as the two stylesheets foliate-js puts around a
  * section's own CSS: defaults before it, and after it what the user's choice
@@ -249,10 +254,15 @@ function readingCss({
       text-size-adjust: none;
     }
   `;
+  // The face goes on every element, not just the page: many EPUBs (Calibre's
+  // among them) set a font on their own paragraphs, which beats one inherited
+  // from the page. Code keeps the book's monospace face.
   const after = `
     html, body {
       background: transparent !important;
       color: ${style.color} !important;
+    }
+    html, body, body :not(${CODE_ELEMENTS}) {
       font-family: ${style.fontFamily} !important;
     }
     p, li, blockquote, dd {
