@@ -73,8 +73,8 @@ function RemovedToast() {
     <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
       {removed === null ? null : (
         <>
-          <span>{t("bookError.removed", { title: removed })}</span>
-          <ToastDetail>{t("bookError.removedDetail")}</ToastDetail>
+          <span>{t("book.removed", { title: removed })}</span>
+          <ToastDetail>{t("book.removedDetail")}</ToastDetail>
         </>
       )}
     </Toast>

@@ -233,8 +233,8 @@ export const en = {
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",
-  "bookError.removed": "{title} removed from your library",
-  "bookError.removedDetail":
+  "book.removed": "{title} removed from your library",
+  "book.removedDetail":
     "Import its file again to bring it back with its Bookmarks and Reading position.",
   "bookError.notFound": "It isn’t in your library.",
   "bookError.missingFile":

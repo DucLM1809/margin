@@ -43,7 +43,7 @@ function BookDetailOf({ bookId }: { bookId: string }) {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        reportError(error);
+        reportError(new Error(`Reading Book ${bookId}'s detail failed`, { cause: error }));
         // A page already shown stays; one never read says it failed.
         setLoad((current) =>
           current.status === "loaded" ? current : { status: "failed", retrying: false },
@@ -124,7 +124,7 @@ function BookDetailPage({ detail, onChange }: { detail: BookDetail; onChange: ()
       .then(onChange)
       .catch((error: unknown) => {
         finishing.current = false;
-        reportError(error);
+        reportError(new Error(`Marking Book ${book.id} finished failed`, { cause: error }));
       });
   };
 
@@ -133,13 +133,19 @@ function BookDetailPage({ detail, onChange }: { detail: BookDetail; onChange: ()
     library
       .setFavorite({ bookId: book.id, favorite })
       .then(onChange)
-      .catch((error: unknown) => reportError(error));
+      .catch((error: unknown) =>
+        reportError(new Error(`Changing Book ${book.id}'s favorite failed`, { cause: error })),
+      );
   };
 
   return (
     <>
       <BookBand book={book} mainActionRef={mainAction} onFavorite={setFavorite} />
-      <BookCounts chapters={chapters.length} pages={book.pageCount} highlights={highlightCount} />
+      <BookCounts
+        chapterCount={chapters.length}
+        pageCount={book.pageCount}
+        highlightCount={highlightCount}
+      />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] items-start gap-x-12 gap-y-10">
         <section aria-labelledby="your-highlights" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -241,18 +247,18 @@ function BookBand({
 
 /** How many chapters, Pages and Highlights the Book has. */
 function BookCounts({
-  chapters,
-  pages,
-  highlights,
+  chapterCount,
+  pageCount,
+  highlightCount,
 }: {
-  chapters: number;
-  pages: number;
-  highlights: number;
+  chapterCount: number;
+  pageCount: number;
+  highlightCount: number;
 }) {
   const counts = [
-    { key: "bookDetail.chapters", count: chapters },
-    { key: "bookDetail.pages", count: pages },
-    { key: "bookDetail.highlights", count: highlights },
+    { key: "bookDetail.chapters", count: chapterCount },
+    { key: "bookDetail.pages", count: pageCount },
+    { key: "bookDetail.highlights", count: highlightCount },
   ] as const;
   return (
     <ul
