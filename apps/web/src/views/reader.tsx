@@ -10,6 +10,7 @@ import {
   type ReadingBook,
   type ScreenPlace,
   type ScreenRange,
+  type SearchHit,
 } from "@margin/core";
 import {
   MARGIN_NOTES_MIN_WIDTH,
@@ -19,10 +20,11 @@ import {
   type BookView,
   type HighlightHit,
   type Point,
+  type RangeCfi,
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import {
@@ -35,6 +37,7 @@ import { useElementWidth } from "../use-element-width";
 import { useMediaQuery } from "../use-media-query";
 import { useToast } from "../use-toast";
 import { BookError, type BookProblem } from "./book-error";
+import { BookSearch } from "./book-search";
 import { ContentsSheet } from "./contents-sheet";
 import { LibraryLink } from "./library-link";
 import {
@@ -157,6 +160,23 @@ type OpenSheet = "contents" | "text-and-theme" | null;
 
 /** The search parameter naming a Highlight to open the Book at (`/read/:id?highlight=`). */
 const OPEN_AT_PARAM = "highlight";
+
+/** The search parameter holding the query on `/read/:id/search`. */
+const QUERY_PARAM = "q";
+
+/** Navigation state of `/read/:id/search` opened from the reader, so closing it goes back there. */
+interface SearchRouteState {
+  fromReader: true;
+}
+
+function isFromReader(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    "fromReader" in state &&
+    state.fromReader === true
+  );
+}
 
 /** The search parameters naming where to open a Book other than its Reading position. */
 const FROM_PARAM = "from";
@@ -310,6 +330,21 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // Margin columns depend on the reader area's width alone (the Contents side
   // panel narrows it): never on the Notes, so writing one never lays the Book out again.
   const marginColumns = wide && (readerAreaWidth ?? 0) >= MARGIN_NOTES_MIN_WIDTH;
+  const navigate = useNavigate();
+  const location = useLocation();
+  // `/read/:id/search`: search shows over the Book, which stays laid out behind it.
+  const searching = useMatch("/read/:id/search") !== null;
+  // The Search match marked on the Screen, after jumping to a result.
+  const [searchMatch, setSearchMatch] = useState<RangeCfi | null>(null);
+  // Going back to the results clears it. A result is picked while search is
+  // still showing, so only search opening again clears it, not search showing.
+  const [wasSearching, setWasSearching] = useState(searching);
+  if (searching !== wasSearching) {
+    setWasSearching(searching);
+    if (searching) setSearchMatch(null);
+  }
+  // The query last searched, kept for opening search again.
+  const lastQuery = useRef("");
 
   // Before showing the Book below, so it opens with the Reading settings.
   useEffect(() => {
@@ -342,8 +377,12 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         setScreen({ start: cfi, end, text });
         setAtEnd(lastScreen);
         setScreens((count) => count + 1);
-        // A Page turn means the Book is being read (Book status rules in CONTEXT.md).
-        if (cause === "page-turn") setStatus("READING");
+        if (cause === "page-turn") {
+          // A Page turn means the Book is being read (Book status rules in CONTEXT.md).
+          setStatus("READING");
+          // The Search match clears on the next Page turn.
+          setSearchMatch(null);
+        }
         // Not waited for: the library applies its writes in order before any later read.
         void library.recordPosition({ bookId, cfi, cause }).catch(() => {});
       },
@@ -399,6 +438,11 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     highlightsToDraw.current = highlights;
     view.current?.setHighlights(toDrawn(highlights));
   }, [highlights]);
+
+  useEffect(() => {
+    if (searchMatch) view.current?.showSearchMatch(searchMatch);
+    else view.current?.clearSearchMatch();
+  }, [searchMatch]);
 
   // Opened at a Highlight (Open in book, on Notes & highlights): once the Book
   // is shown, jump to the Screen holding it, then drop it from the address so
@@ -641,6 +685,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Search covers the Book: its keys are its own.
+      if (searching) return;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       // Arrow keys inside a control (the sheet's radio groups) belong to it.
       if (event.target instanceof Element && event.target.closest("input, select, textarea"))
@@ -657,7 +703,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [next, prev, popover, closePopover]);
+  }, [next, prev, popover, closePopover, searching]);
 
   const gestures = useReaderGestures({
     view,
@@ -706,6 +752,45 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   const closeSheet = useCallback(() => setSheet(null), []);
+
+  const bookPath = `/read/${reading.book.id}`;
+  const searchPath = (query: string) =>
+    query === ""
+      ? `${bookPath}/search`
+      : `${bookPath}/search?${new URLSearchParams({ [QUERY_PARAM]: query }).toString()}`;
+
+  const openSearch = () => {
+    closePopover();
+    setSheet(null);
+    setOpenNote(null);
+    void navigate(searchPath(lastQuery.current), {
+      state: { fromReader: true } satisfies SearchRouteState,
+    });
+  };
+
+  const changeQuery = (query: string) => {
+    lastQuery.current = query;
+    // Keeps the navigation state, so closing search still goes back to the reader.
+    const state: SearchRouteState | null = isFromReader(location.state)
+      ? { fromReader: true }
+      : null;
+    void navigate(searchPath(query), { replace: true, state });
+  };
+
+  const closeSearch = () => {
+    if (isFromReader(location.state)) void navigate(-1);
+    else void navigate(bookPath, { replace: true });
+  };
+
+  /** Jump to a result: the Screen holding it, with the Search match marked. */
+  const pickResult = (hit: SearchHit) => {
+    setSearchMatch(hit.cfi);
+    void navigate(bookPath);
+    void view.current?.goTo(hit.cfi).catch(() => {});
+  };
+
+  // Results open on top of the reader: going back returns to them.
+  const backToResults = () => void navigate(-1);
 
   const textAndThemeSheet = (placement: ComponentProps<typeof TextAndThemeSheet>["placement"]) => (
     <TextAndThemeSheet
@@ -798,6 +883,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       */}
       <header
         hidden={!chromeShown}
+        inert={searching}
         id="reader-top-bar"
         className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]"
       >
@@ -812,6 +898,26 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             </p>
           ) : null}
         </div>
+        <button
+          type="button"
+          aria-label={t("reader.search")}
+          className={CHROME_BUTTON}
+          onClick={openSearch}
+        >
+          <svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          >
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4.5 4.5" />
+          </svg>
+        </button>
         <button
           type="button"
           aria-label={t("reader.contents")}
@@ -876,7 +982,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         narrows while the panel is open and the Book lays out again, keeping
         the Reading position. Below the wide layout Contents is a bottom sheet.
       */}
-      <div className="flex min-h-0 flex-1">
+      <div inert={searching} className="flex min-h-0 flex-1">
         {sheet === "contents" ? (
           <ContentsSheet
             id="contents"
@@ -947,6 +1053,30 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
                 onDelete={() => void deleteHighlight()}
               />
             ) : null}
+            {searchMatch ? (
+              <div className="pointer-events-none absolute inset-x-0 top-3 z-[6] flex justify-center">
+                <button
+                  type="button"
+                  className="pointer-events-auto flex h-10 items-center gap-1.5 rounded-full border-[1.5px] border-line bg-reader-chrome pr-4 pl-3 text-sm font-semibold text-ink shadow-reader-popover hover:bg-hover"
+                  onClick={backToResults}
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M15 5l-7 7 7 7" />
+                  </svg>
+                  {t("reader.backToResults")}
+                </button>
+              </div>
+            ) : null}
             {atEnd ? (
               <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
             ) : null}
@@ -962,6 +1092,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 
       <footer
         hidden={!chromeShown}
+        inert={searching}
         id="reader-footer"
         className="flex h-14 shrink-0 flex-wrap content-center items-center gap-x-6 gap-y-1 border-t border-line bg-reader-chrome px-[clamp(16px,3vw,24px)] text-sm leading-5 text-ink-2 tabular-nums max-[479px]:h-[60px] max-[479px]:gap-x-4"
       >
@@ -996,6 +1127,15 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         {/* A changed text node makes screen readers announce the same words again. */}
         {screens % 2 === 0 ? "" : "\u00a0"}
       </p>
+      {searching ? (
+        <BookSearch
+          reading={reading}
+          query={searchParams.get(QUERY_PARAM) ?? ""}
+          onQueryChange={changeQuery}
+          onPick={pickResult}
+          onClose={closeSearch}
+        />
+      ) : null}
     </div>
   );
 }

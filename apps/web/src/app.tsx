@@ -24,7 +24,8 @@ export function App() {
             <Route path="/import" element={<ImportView />} />
             <Route path="/notes" element={<NotesAndHighlightsView />} />
             <Route path="/book/:id" element={<BookDetailView />} />
-            <Route path="/read/:id" element={<ReaderView />} />
+            {/* `/read/:id/search` shows search over the Book, which stays open behind it. */}
+            <Route path="/read/:id/*" element={<ReaderView />} />
           </Route>
           <Route path="*" element={<Navigate to="/library" replace />} />
         </Routes>

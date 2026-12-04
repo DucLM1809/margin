@@ -16,6 +16,14 @@ export {
 export { textOf, type Box, type Point } from "./overlay";
 export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
+  readSearchableText,
+  SEARCH_LIMIT,
+  SEARCH_MIN_LENGTH,
+  type SearchableText,
+  type TextHit,
+  type TextHits,
+} from "./search";
+export {
   CONTENTS_PANEL_WIDTH,
   MARGIN_COLUMN_WIDTH,
   MARGIN_NOTES_MIN_WIDTH,
