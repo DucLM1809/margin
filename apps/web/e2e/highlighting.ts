@@ -60,15 +60,53 @@ export async function wordsBox(
   return { ...box, x: box.x + frameBox.x, y: box.y + frameBox.y };
 }
 
-/** Drag the mouse over some words of a numbered line, from their first letter to their last. */
-export async function dragOver(page: Page, target: { line: number; words: string }) {
-  const box = await wordsBox(page, target);
+/**
+ * Where a passage of any Book is on the Screen showing, in the page's viewport;
+ * null while it isn't on it. The passage must lie in one text node and one line.
+ */
+export async function passageBox(page: Page, passage: string): Promise<ViewportBox | null> {
+  try {
+    const area = await page.getByRole("main").boundingBox();
+    const frame = await bookFrame(page);
+    const frameBox = await (await frame.frameElement()).boundingBox();
+    if (!area || !frameBox) return null;
+    const boxes = await frame.evaluate((passage) => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      const found: { x: number; y: number; width: number; height: number }[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent?.indexOf(passage) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + passage.length);
+        const rect = range.getBoundingClientRect();
+        found.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      }
+      return found;
+    }, passage);
+    const onScreen = boxes
+      .map((box) => ({ ...box, x: box.x + frameBox.x, y: box.y + frameBox.y }))
+      .find((box) => box.x >= area.x && box.x + box.width <= area.x + area.width);
+    return onScreen ?? null;
+  } catch {
+    // The section is being swapped in.
+    return null;
+  }
+}
+
+/** Drag the mouse across a box of text, from its first letter to its last. */
+export async function dragAcross(page: Page, box: ViewportBox) {
   const y = box.y + box.height / 2;
   await page.mouse.move(box.x + 1, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 4 });
   await page.mouse.move(box.x + box.width - 1, y, { steps: 4 });
   await page.mouse.up();
+}
+
+/** Drag the mouse over some words of a numbered line, from their first letter to their last. */
+export async function dragOver(page: Page, target: { line: number; words: string }) {
+  await dragAcross(page, await wordsBox(page, target));
 }
 
 /** Highlight some words of a numbered line in a colour, and wait until it is saved. */

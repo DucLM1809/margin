@@ -2,8 +2,18 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import {
+  dragOver,
+  highlight,
+  highlightBar,
+  NUMBERED,
+  selectionBar,
+  swatch,
+  tap,
+} from "./highlighting";
 
-// The cross-cutting quality checks over every screen and sheet in the slice:
+// The cross-cutting quality checks over every screen, sheet and popover in
+// Phases 1 and 2:
 // axe-core, layout from 360 px to the desktop artboards, and a keyboard-only pass.
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -16,6 +26,8 @@ const WIDTHS = [360, 1280, 1440] as const;
 
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const footer = (page: Page) => page.getByRole("contentinfo");
+const noteField = (page: Page, passage: string) =>
+  page.getByRole("textbox", { name: `Note on “${passage}”` });
 
 async function chooseFiles(page: Page, files: string[]) {
   const chooser = page.waitForEvent("filechooser");
@@ -28,6 +40,27 @@ async function importBooks(page: Page, files: string[]) {
   await page.goto("/library");
   await chooseFiles(page, files);
   await expect(page.getByText(/^\d+ of \d+ books? added$/)).toBeVisible();
+}
+
+/** Import the numbered-lines Book, open it and write a Note on a Highlight in it. */
+async function annotate(page: Page) {
+  await importBooks(page, [NUMBERED]);
+  await page.getByRole("link", { name: "Go to library" }).click();
+  await openBook(page, "Numbered Lines");
+  await highlight(page, { line: 2, words: "quick brown fox", colour: "Green" });
+  await tap(page, { line: 2, words: "quick brown fox" });
+  await highlightBar(page).getByRole("button", { name: "Note" }).click();
+  await noteField(page, "quick brown fox").fill("Every letter, once.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(noteField(page, "quick brown fox")).toBeHidden();
+  await page.keyboard.press("Escape");
+}
+
+/** From the reader, a Book's detail page, through its grid card in the library. */
+async function openDetail(page: Page, title: string) {
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await books(page).getByRole("listitem").filter({ hasText: title }).getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
 async function openBook(page: Page, title: string) {
@@ -278,6 +311,83 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(150);
       }
       await expect(markFinished).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("reader's selection and Highlight popovers, its note field and its Note", async ({
+      page,
+    }) => {
+      await importBooks(page, [NUMBERED]);
+      await page.getByRole("link", { name: "Go to library" }).click();
+      await openBook(page, "Numbered Lines");
+
+      await dragOver(page, { line: 2, words: "quick brown fox" });
+      await expect(selectionBar(page)).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await swatch(selectionBar(page), "Green").click();
+      await expect(swatch(highlightBar(page), "Green")).toHaveAttribute("aria-pressed", "true");
+      await expectPassesQualityChecks(page);
+
+      await highlightBar(page).getByRole("button", { name: "Note" }).click();
+      await expect(noteField(page, "quick brown fox")).toBeFocused();
+      await expectPassesQualityChecks(page);
+
+      await noteField(page, "quick brown fox").fill("Every letter, once.");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByRole("button", { name: "Edit note" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("search in book, before typing, with results and with none", async ({ page }) => {
+      await importBooks(page, [NUMBERED]);
+      await page.getByRole("link", { name: "Go to library" }).click();
+      await openBook(page, "Numbered Lines");
+      const dialog = page.getByRole("dialog", { name: "Search in book" });
+      const field = page.getByRole("combobox", { name: /^Search in / });
+
+      await page.getByRole("button", { name: "Search in book" }).click();
+      await expect(dialog).toContainText("Find a word or a name");
+      await expectPassesQualityChecks(page);
+
+      await field.fill("line 30");
+      await expect(page.getByRole("option")).not.toHaveCount(0);
+      await expectPassesQualityChecks(page);
+
+      await field.fill("zebra crossing");
+      await expect(dialog).toContainText("Check the spelling, or try a single word.");
+      await expectPassesQualityChecks(page);
+    });
+
+    test("notes and highlights, empty and with a Note", async ({ page }) => {
+      await page.goto("/notes");
+      await expect(page.getByText("No highlights yet")).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await annotate(page);
+      await page.goto("/notes");
+      await expect(page.getByRole("article")).toContainText("Every letter, once.");
+      await expectPassesQualityChecks(page);
+    });
+
+    test("book detail and its Remove confirm", async ({ page }) => {
+      await annotate(page);
+      await openDetail(page, "Numbered Lines");
+      await expect(page.getByRole("region", { name: "Your highlights" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await page.getByRole("button", { name: "Remove from library" }).click();
+      await expect(page.getByRole("group", { name: /^Remove Numbered Lines/ })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("finished", async ({ page }) => {
+      await annotate(page);
+      await openDetail(page, "Numbered Lines");
+      await page.getByRole("button", { name: "Mark as finished" }).click();
+      await expect(page.getByRole("region", { name: "Your featured note" })).toContainText(
+        "Every letter, once.",
+      );
       await expectPassesQualityChecks(page);
     });
 
