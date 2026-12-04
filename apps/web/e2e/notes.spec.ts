@@ -33,7 +33,7 @@ interface SavedHighlight {
   note: unknown;
 }
 
-/** The Highlights saved in the library, oldest first, with their Notes, read straight from its storage. */
+/** The Highlights saved in the library and not deleted, oldest first, with their Notes, read straight from its storage. */
 async function savedHighlights(page: Page): Promise<SavedHighlight[]> {
   const records = await page.evaluate(
     () =>
@@ -55,14 +55,18 @@ async function savedHighlights(page: Page): Promise<SavedHighlight[]> {
     typeof record === "object" && record !== null && key in record
       ? Reflect.get(record, key)
       : undefined;
-  return records
-    .map((record) => ({ record, createdAt: Number(field(record, "createdAt")) }))
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .map(({ record }) => ({
-      colour: field(record, "colour"),
-      text: field(record, "text"),
-      note: field(record, "note") ?? null,
-    }));
+  return (
+    records
+      // A deleted Highlight stays stored, marked deleted, until Sync tells other Devices.
+      .filter((record) => typeof field(record, "deletedAt") !== "number")
+      .map((record) => ({ record, createdAt: Number(field(record, "createdAt")) }))
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map(({ record }) => ({
+        colour: field(record, "colour"),
+        text: field(record, "text"),
+        note: field(record, "note") ?? null,
+      }))
+  );
 }
 
 /** The numbers of the lines on the Screen showing, in order. */
