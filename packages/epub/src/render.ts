@@ -20,6 +20,7 @@ import {
 } from "./overlay";
 import { EpubRejection } from "./inspect";
 import { isRangeCfi, type RangeCfi } from "./positions";
+import { headOf } from "./section";
 import { zipLoader } from "./zip";
 
 /**
@@ -849,12 +850,7 @@ function withContentPolicy({
   type: "application/xhtml+xml" | "text/html";
 }): string {
   const doc = new DOMParser().parseFromString(markup, type);
-  const root = doc.documentElement;
-  let head = doc.head ?? root.querySelector("head");
-  if (!head) {
-    head = doc.createElementNS(XHTML_NS, "head");
-    root.prepend(head);
-  }
+  const head = headOf(doc);
   const meta = doc.createElementNS(XHTML_NS, "meta");
   meta.setAttribute("http-equiv", "Content-Security-Policy");
   meta.setAttribute("content", BOOK_CONTENT_POLICY);

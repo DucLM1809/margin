@@ -4,6 +4,7 @@ import {
   type ScreenChange,
   type SearchableText,
   type TextHit,
+  type TextHits,
 } from "@margin/epub";
 
 export type { ScreenChange };
@@ -21,10 +22,7 @@ export interface SearchHit extends TextHit {
  * What Search in book found: at most SEARCH_LIMIT hits in reading order, and
  * whether there were more ("showing first 200").
  */
-export interface SearchResults {
-  hits: SearchHit[];
-  capped: boolean;
-}
+export type SearchResults = Omit<TextHits, "hits"> & { hits: SearchHit[] };
 
 /** Where a Screen sits in its Book, from the CFI of its first character. */
 export interface ScreenPlace {
@@ -55,7 +53,7 @@ export interface ReadingBook {
   /**
    * Search in book: where the Book's text holds the query, ignoring case,
    * accents and runs of whitespace, within one paragraph at a time. Finds
-   * nothing for a query under SEARCH_MIN_LENGTH characters. The first search
+   * nothing for a query too short to search (`isSearchable`). The first search
    * reads the Book's text; later ones reuse it.
    */
   search(query: string): Promise<SearchResults>;

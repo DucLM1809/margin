@@ -4,15 +4,16 @@
  * collapses whitespace, and crosses inline formatting and line breaks within a
  * paragraph, but never one paragraph's end into the next.
  */
-import { EPUB } from "foliate-js/epub.js";
+import { EPUB, type EpubLoader, type Section } from "foliate-js/epub.js";
 import { fromRange, joinIndir } from "foliate-js/epubcfi.js";
 import { BlobReader, ZipReader } from "foliate-js/vendor/zip.js";
 import { EpubRejection } from "./inspect";
-import { isRangeCfi, type RangeCfi } from "./positions";
+import { INVISIBLE, isCounted, isRangeCfi, WHITESPACE, type RangeCfi } from "./positions";
+import { headOf, isInvalidXhtml } from "./section";
 import { zipLoader } from "./zip";
 
 /** Shortest query searched, in characters once folded and trimmed. */
-export const SEARCH_MIN_LENGTH = 2;
+const SEARCH_MIN_LENGTH = 2;
 
 /** Most hits a search returns. */
 export const SEARCH_LIMIT = 200;
@@ -42,29 +43,29 @@ export interface SearchableText {
   find(query: string): TextHits;
 }
 
+/** One character of a paragraph as shown, and the text in its node it comes from. */
+interface ShownChar {
+  /** Where it is in the paragraph's shown text: from `textFrom` to just before `textTo`. */
+  textFrom: number;
+  textTo: number;
+  node: Text;
+  /** Where it is in its node. A run of whitespace shown as one space is placed at its first character. */
+  nodeStart: number;
+  nodeEnd: number;
+}
+
 /**
- * One paragraph of a section, as shown (`shown`: whitespace collapsed,
- * invisible characters dropped) and folded for matching (`folded`). Each shown
- * character comes from one place in a text node; each folded character from
- * one shown character.
+ * One paragraph of a section, as shown (`text`: whitespace collapsed,
+ * invisible characters dropped) and folded for matching (`folded`).
  */
 interface Paragraph {
   sectionCfi: string;
-  nodes: Text[];
-  shown: string;
-  /** Per shown character: where it starts in `shown`, then one past the last (length + 1). */
-  shownAt: number[];
-  /** Per shown character: the index in `nodes` it comes from, and its offsets there. */
-  node: number[];
-  start: number[];
-  end: number[];
+  text: string;
+  chars: ShownChar[];
   folded: string;
-  /** Per folded UTF-16 unit: the shown character it comes from. */
-  origin: number[];
+  /** Per folded UTF-16 unit: the index in `chars` of the shown character it comes from. */
+  charOf: number[];
 }
-
-/** Text inside these elements is never shown (as for Pages, ADR-0002). */
-const UNSHOWN = new Set(["script", "style", "noscript", "template", "head"]);
 
 /**
  * Elements laid out inline: a phrase runs on through them. Any other element
@@ -112,9 +113,6 @@ const INLINE = new Set([
   "wbr",
 ]);
 
-const WHITESPACE = /\s/;
-/** Invisible characters (soft hyphens, zero-width spaces and joiners): never shown, never matched. */
-const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/;
 const MARKS = /\p{M}/gu;
 
 /**
@@ -128,6 +126,11 @@ function fold(char: string): string {
     .toLowerCase()
     .replace(/[\u2018\u2019\u201b\u2032]/g, "'")
     .replace(/[\u201c\u201d\u201f\u2033]/g, '"');
+}
+
+/** Whether a query is long enough to search: at least SEARCH_MIN_LENGTH characters once folded and trimmed. */
+export function isSearchable(query: string): boolean {
+  return foldQuery(query).length >= SEARCH_MIN_LENGTH;
 }
 
 /** A query as it is matched: folded, whitespace collapsed to single spaces, trimmed. */
@@ -145,106 +148,65 @@ class ParagraphBuilder {
   readonly paragraphs: Paragraph[] = [];
   #current: Paragraph | null = null;
   #block: Element | null = null;
-  #pendingSpace: { node: number; offset: number } | null = null;
+  // A run of whitespace, shown as one space once a visible character follows it.
+  #pendingSpace: { node: Text; nodeStart: number; nodeEnd: number } | null = null;
 
   constructor(private readonly sectionCfi: string) {}
 
   /** Add a text node, in document order, inside its nearest block element. */
   add({ node, block }: { node: Text; block: Element | null }) {
-    if (block !== this.#block) this.end();
-    this.#block = block;
+    this.#enter(block);
     const text = node.data;
     for (let offset = 0; offset < text.length;) {
-      const point = text.codePointAt(offset) ?? 0;
-      const char = String.fromCodePoint(point);
+      const char = String.fromCodePoint(text.codePointAt(offset) ?? 0);
       const next = offset + char.length;
-      if (INVISIBLE.test(char)) {
-        offset = next;
-        continue;
-      }
       if (WHITESPACE.test(char)) {
-        // A run of whitespace shows as one space, once a visible character follows it.
         if (this.#current && !this.#pendingSpace) {
-          this.#pendingSpace = { node: this.#nodeIndex(node), offset };
+          this.#pendingSpace = { node, nodeStart: offset, nodeEnd: next };
         }
-        offset = next;
-        continue;
+      } else if (!INVISIBLE.test(char)) {
+        this.#show({ shown: char, node, nodeStart: offset, nodeEnd: next });
       }
-      const paragraph = this.#paragraph();
-      const index = this.#nodeIndex(node);
-      if (this.#pendingSpace) {
-        const { node: spaceNode, offset: spaceOffset } = this.#pendingSpace;
-        this.#push({ paragraph, shown: " ", folded: " ", node: spaceNode, start: spaceOffset });
-        this.#pendingSpace = null;
-      }
-      this.#push({ paragraph, shown: char, folded: fold(char), node: index, start: offset });
       offset = next;
     }
   }
 
-  /** A line break: whitespace within the paragraph. */
+  /** A line break: whitespace within the paragraph, placed just after the text before it. */
   addBreak({ block }: { block: Element | null }) {
-    if (block !== this.#block) this.end();
-    this.#block = block;
-    const paragraph = this.#current;
-    const last = paragraph?.nodes.at(-1);
-    if (!paragraph || !last || this.#pendingSpace) return;
-    this.#pendingSpace = { node: paragraph.nodes.length - 1, offset: last.length };
+    this.#enter(block);
+    const last = this.#current?.chars.at(-1);
+    if (!last || this.#pendingSpace) return;
+    this.#pendingSpace = { node: last.node, nodeStart: last.nodeEnd, nodeEnd: last.nodeEnd };
   }
 
   /** Close the paragraph being built. */
   end() {
-    if (this.#current) {
-      this.#current.shownAt.push(this.#current.shown.length);
-      this.paragraphs.push(this.#current);
-    }
+    if (this.#current) this.paragraphs.push(this.#current);
     this.#current = null;
     this.#pendingSpace = null;
   }
 
-  #paragraph(): Paragraph {
-    this.#current ??= {
-      sectionCfi: this.sectionCfi,
-      nodes: [],
-      shown: "",
-      shownAt: [],
-      node: [],
-      start: [],
-      end: [],
-      folded: "",
-      origin: [],
-    };
-    return this.#current;
+  /** Text from here on is inside `block`: a different one starts a paragraph. */
+  #enter(block: Element | null) {
+    if (block !== this.#block) this.end();
+    this.#block = block;
   }
 
-  #nodeIndex(node: Text): number {
-    const paragraph = this.#paragraph();
-    if (paragraph.nodes.at(-1) !== node) paragraph.nodes.push(node);
-    return paragraph.nodes.length - 1;
-  }
-
-  #push({
-    paragraph,
-    shown,
-    folded,
-    node,
-    start,
-  }: {
-    paragraph: Paragraph;
-    shown: string;
-    folded: string;
-    node: number;
-    start: number;
-  }) {
-    const index = paragraph.node.length;
-    paragraph.shownAt.push(paragraph.shown.length);
-    paragraph.shown += shown;
-    paragraph.node.push(node);
-    paragraph.start.push(start);
-    // A space stands for its whole run, but its place is its first character.
-    paragraph.end.push(start + (shown === " " ? 1 : shown.length));
+  /** Show a visible character, after the space a pending run of whitespace shows as. */
+  #show(char: { shown: string; node: Text; nodeStart: number; nodeEnd: number }) {
+    const space = this.#pendingSpace;
+    this.#pendingSpace = null;
+    if (space) this.#show({ shown: " ", ...space });
+    this.#current ??= { sectionCfi: this.sectionCfi, text: "", chars: [], folded: "", charOf: [] };
+    const paragraph = this.#current;
+    const { shown, node, nodeStart, nodeEnd } = char;
+    const index = paragraph.chars.length;
+    const textFrom = paragraph.text.length;
+    paragraph.text += shown;
+    paragraph.chars.push({ textFrom, textTo: paragraph.text.length, node, nodeStart, nodeEnd });
+    const folded = shown === " " ? " " : fold(shown);
     paragraph.folded += folded;
-    for (let unit = 0; unit < folded.length; unit++) paragraph.origin.push(index);
+    for (let unit = 0; unit < folded.length; unit++) paragraph.charOf.push(index);
   }
 }
 
@@ -264,13 +226,6 @@ function blockOf(node: Node): Element | null {
   return null;
 }
 
-function isShown(node: Node): boolean {
-  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-    if (UNSHOWN.has(parent.localName)) return false;
-  }
-  return true;
-}
-
 /** A section's text, in paragraphs. */
 function paragraphsOf({ doc, sectionCfi }: { doc: Document; sectionCfi: string }): Paragraph[] {
   const root = doc.body ?? doc.documentElement;
@@ -278,7 +233,7 @@ function paragraphsOf({ doc, sectionCfi }: { doc: Document; sectionCfi: string }
   const builder = new ParagraphBuilder(sectionCfi);
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!isShown(node)) continue;
+    if (!isCounted(node)) continue;
     if (isText(node)) builder.add({ node, block: blockOf(node) });
     else if (isElement(node) && node.localName === "br") builder.addBreak({ block: blockOf(node) });
   }
@@ -312,35 +267,19 @@ function hitIn({
   from: number;
   to: number;
 }): TextHit | null {
-  const first = paragraph.origin[from];
-  const last = paragraph.origin[to - 1];
-  if (first === undefined || last === undefined) return null;
-  const startNode = paragraph.nodes[paragraph.node[first] ?? -1];
-  const endNode = paragraph.nodes[paragraph.node[last] ?? -1];
-  const startOffset = paragraph.start[first];
-  const endOffset = paragraph.end[last];
-  const shownFrom = paragraph.shownAt[first];
-  const shownTo = paragraph.shownAt[last + 1];
-  if (
-    !startNode ||
-    !endNode ||
-    startOffset === undefined ||
-    endOffset === undefined ||
-    shownFrom === undefined ||
-    shownTo === undefined
-  ) {
-    return null;
-  }
-  const range = startNode.ownerDocument.createRange();
-  range.setStart(startNode, startOffset);
-  range.setEnd(endNode, endOffset);
+  const first = paragraph.chars[paragraph.charOf[from] ?? -1];
+  const last = paragraph.chars[paragraph.charOf[to - 1] ?? -1];
+  if (!first || !last) return null;
+  const range = first.node.ownerDocument.createRange();
+  range.setStart(first.node, first.nodeStart);
+  range.setEnd(last.node, last.nodeEnd);
   const cfi = joinIndir(paragraph.sectionCfi, fromRange(range));
   if (!isRangeCfi(cfi)) return null;
   return {
     cfi,
-    before: contextBefore(paragraph.shown.slice(0, shownFrom)),
-    match: paragraph.shown.slice(shownFrom, shownTo),
-    after: contextAfter(paragraph.shown.slice(shownTo)),
+    before: contextBefore(paragraph.text.slice(0, first.textFrom)),
+    match: paragraph.text.slice(first.textFrom, last.textTo),
+    after: contextAfter(paragraph.text.slice(last.textTo)),
   };
 }
 
@@ -365,6 +304,33 @@ function findIn({ paragraphs, query }: { paragraphs: readonly Paragraph[]; query
 }
 
 /**
+ * A section's document with the structure the reader shows it in, so CFIs
+ * taken from it resolve there: foliate-js shows a section that isn't valid
+ * XHTML as HTML, and the reader gives every section a head (see `headOf`).
+ * Null for a section that can't be read.
+ */
+async function shownDocument({
+  section,
+  loader,
+}: {
+  section: Section;
+  loader: EpubLoader;
+}): Promise<Document | null> {
+  try {
+    let doc = await section.createDocument();
+    if (isInvalidXhtml(doc)) {
+      const markup = await loader.loadText(section.id);
+      if (!markup) return null;
+      doc = new DOMParser().parseFromString(markup, "text/html");
+    }
+    headOf(doc);
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Read a Book's text to search it. The text stays in memory, so searching
  * again costs no reading. Throws an EpubRejection when the file can't be read.
  */
@@ -373,16 +339,12 @@ export async function readSearchableText(file: Blob): Promise<SearchableText> {
   let book: EPUB | undefined;
   const paragraphs: Paragraph[] = [];
   try {
-    book = await new EPUB(await zipLoader(zip)).init();
+    const loader = await zipLoader(zip);
+    book = await new EPUB(loader).init();
     for (const section of book.sections) {
-      let doc: Document;
-      try {
-        doc = await section.createDocument();
-      } catch {
-        // A section that isn't a readable document holds no text to find.
-        continue;
-      }
-      paragraphs.push(...paragraphsOf({ doc, sectionCfi: section.cfi }));
+      // A section that can't be read holds no text to find.
+      const doc = await shownDocument({ section, loader });
+      if (doc) paragraphs.push(...paragraphsOf({ doc, sectionCfi: section.cfi }));
     }
   } catch (error) {
     throw new EpubRejection("damaged", { cause: error });

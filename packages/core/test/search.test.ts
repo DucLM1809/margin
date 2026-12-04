@@ -119,6 +119,41 @@ describe("Search in book", () => {
     expect(hit).toMatchObject({ before: "Find the ", match: "needle", after: " here." });
   });
 
+  it("gives CFIs for a section as the reader shows it, when the section has no head", async () => {
+    const library = await freshLibrary();
+    const file = buildEpub({
+      title: "Headless",
+      chapters: [{ title: "Only", body: "" }],
+      extraFiles: {
+        // The reader adds a head before showing it: html > body is then step /4.
+        "OEBPS/c0.xhtml": `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>Find the needle.</p></body></html>`,
+      },
+    });
+    const reading = await openOne(library, (await importOne(library, file)).id);
+
+    const [hit] = (await reading.search("needle")).hits;
+
+    expect(hit?.cfi).toBe("epubcfi(/6/2!/4/2,/1:9,/1:15)");
+  });
+
+  it("reads a section that isn't valid XHTML as HTML, as the reader shows it", async () => {
+    const library = await freshLibrary();
+    const file = buildEpub({
+      title: "Invalid",
+      chapters: [{ title: "Only", body: "" }],
+      extraFiles: {
+        "OEBPS/c0.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p>Find the needle<br></p></body></html>`,
+      },
+    });
+    const reading = await openOne(library, (await importOne(library, file)).id);
+
+    expect((await reading.search("needle")).hits.map(({ cfi }) => cfi)).toEqual([
+      "epubcfi(/6/2!/4/2,/1:9,/1:15)",
+    ]);
+    // Not the parser's error message.
+    expect((await reading.search("error")).hits).toEqual([]);
+  });
+
   it("finds a name across a real Book, in reading order", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, await fixture("h-g-wells_the-time-machine.epub"));

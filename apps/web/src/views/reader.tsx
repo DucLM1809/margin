@@ -169,13 +169,14 @@ interface SearchRouteState {
   fromReader: true;
 }
 
-function isFromReader(state: unknown): boolean {
-  return (
+/** The navigation state of `/read/:id/search`, or null when it wasn't opened from the reader. */
+function parseSearchRouteState(state: unknown): SearchRouteState | null {
+  const fromReader =
     typeof state === "object" &&
     state !== null &&
     "fromReader" in state &&
-    state.fromReader === true
-  );
+    state.fromReader === true;
+  return fromReader ? { fromReader } : null;
 }
 
 /** The search parameters naming where to open a Book other than its Reading position. */
@@ -344,7 +345,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     if (searching) setSearchMatch(null);
   }
   // The query last searched, kept for opening search again.
-  const lastQuery = useRef("");
+  // At first, any query in the address.
+  const lastQuery = useRef(new URLSearchParams(location.search).get(QUERY_PARAM) ?? "");
 
   // Before showing the Book below, so it opens with the Reading settings.
   useEffect(() => {
@@ -771,14 +773,14 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const changeQuery = (query: string) => {
     lastQuery.current = query;
     // Keeps the navigation state, so closing search still goes back to the reader.
-    const state: SearchRouteState | null = isFromReader(location.state)
-      ? { fromReader: true }
-      : null;
-    void navigate(searchPath(query), { replace: true, state });
+    void navigate(searchPath(query), {
+      replace: true,
+      state: parseSearchRouteState(location.state),
+    });
   };
 
   const closeSearch = () => {
-    if (isFromReader(location.state)) void navigate(-1);
+    if (parseSearchRouteState(location.state)) void navigate(-1);
     else void navigate(bookPath, { replace: true });
   };
 

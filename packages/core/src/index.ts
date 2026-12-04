@@ -40,7 +40,7 @@ export type {
   SearchHit,
   SearchResults,
 } from "./reading";
-export { SEARCH_LIMIT, SEARCH_MIN_LENGTH } from "@margin/epub";
+export { isSearchable, SEARCH_LIMIT } from "@margin/epub";
 export {
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,

@@ -6,10 +6,10 @@ export const PAGE_LENGTH = 1024;
 /** Text inside these elements is never shown, so it is not counted. */
 const UNCOUNTED = new Set(["script", "style", "noscript", "template"]);
 
-const WHITESPACE = /\s/;
+export const WHITESPACE = /\s/;
 
 /** Invisible characters (zero-width spaces and joiners, soft hyphens): never counted. */
-const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/;
+export const INVISIBLE = /[\u00ad\u200b-\u200d\u2060\ufeff]/;
 
 /**
  * Counts a Book's text, section by section in spine order, and records where
@@ -161,7 +161,8 @@ export function compareCfi({ a, b }: { a: string; b: string }): number {
   return compare(a, b);
 }
 
-function isCounted(node: Node): boolean {
+/** Whether a text node's text is counted: it is not inside an element that is never shown. */
+export function isCounted(node: Node): boolean {
   for (let parent = node.parentElement; parent; parent = parent.parentElement) {
     if (UNCOUNTED.has(parent.localName)) return false;
   }

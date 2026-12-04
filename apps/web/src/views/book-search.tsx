@@ -1,6 +1,6 @@
 import {
+  isSearchable,
   SEARCH_LIMIT,
-  SEARCH_MIN_LENGTH,
   type ReadingBook,
   type SearchHit,
   type SearchResults,
@@ -19,11 +19,6 @@ type SearchState =
 
 /** How a search ended. */
 type Settled = { kind: "found"; results: SearchResults } | { kind: "failed" };
-
-/** Whether a query is long enough to search (Search in book starts at 2 characters). */
-function isSearchable(query: string): boolean {
-  return query.trim().length >= SEARCH_MIN_LENGTH;
-}
 
 /**
  * DesktopReaderSearch (`/read/:id/search`): a field to search the open Book,
@@ -103,7 +98,8 @@ export function BookSearch({
         if (hits.length > 0) setActive((current) => Math.max((current ?? 0) - 1, 0));
         break;
       case "Enter": {
-        const hit = active === null ? undefined : hits[active];
+        // With no result picked by the arrow keys, Enter jumps to the first.
+        const hit = hits[active ?? 0];
         if (hit) onPick(hit);
         break;
       }

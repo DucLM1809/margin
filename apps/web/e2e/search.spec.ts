@@ -158,6 +158,31 @@ test("going back to the results clears the Search match", async ({ page }) => {
   await expect.poll(() => outlined(page, LINE_300)).toBe(false);
 });
 
+test("going back to the results with the browser clears the Search match", async ({ page }) => {
+  await jumpToLine300(page);
+  await expect.poll(() => outlined(page, LINE_300)).toBe(true);
+
+  await page.goBack();
+  await expect(results(page)).toHaveCount(1);
+  await page.goForward();
+
+  await expect(searchDialog(page)).toBeHidden();
+  await expect.poll(() => linesOnScreen(page)).toContain(300);
+  await expect.poll(() => outlined(page, LINE_300)).toBe(false);
+});
+
+test("Enter jumps to the first result when none is picked with the arrows", async ({ page }) => {
+  await openSearch(page);
+  await field(page).fill("line 300. the");
+  await expect(results(page)).toHaveCount(1);
+
+  await page.keyboard.press("Enter");
+
+  await expect.poll(() => linesOnScreen(page)).toContain(300);
+  await expect.poll(() => outlined(page, LINE_300)).toBe(true);
+  await expectNoSeriousAxeIssues(page);
+});
+
 test("Escape empties the field, then closes search", async ({ page }) => {
   await openSearch(page);
   await field(page).fill("fox");
