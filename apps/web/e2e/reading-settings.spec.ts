@@ -462,6 +462,91 @@ test("Reading settings persist across reloads and reopening", async ({ page }) =
   await expect(textSizeStepper(page).value).toHaveText("22 px");
 });
 
+/**
+ * The first line of text on the Screen: the start of the leftmost, topmost
+ * line of the Book's text inside the reader area; "" while none shows.
+ */
+async function firstLineOnScreen(page: Page): Promise<string> {
+  const frame = page.frames().findLast((candidate) => candidate.url().startsWith("blob:"));
+  if (!frame) return "";
+  return frame
+    .evaluate(() => {
+      const host = window.frameElement;
+      const main = window.parent.document.querySelector("main");
+      if (!host || !main) return "";
+      const frameBox = host.getBoundingClientRect();
+      const area = main.getBoundingClientRect();
+      const onScreen = (x: number) =>
+        frameBox.left + x >= area.left && frameBox.left + x < area.right;
+      let first: { left: number; middle: number } | null = null;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!(node.textContent ?? "").trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.width < 2 || !onScreen(rect.left + 1)) continue;
+          const sameColumn = first && Math.abs(rect.left - first.left) <= 5;
+          if (
+            !first ||
+            rect.left < first.left - 5 ||
+            (sameColumn && rect.top + rect.height / 2 < first.middle)
+          ) {
+            first = { left: rect.left, middle: rect.top + rect.height / 2 };
+          }
+        }
+      }
+      if (!first) return "";
+      const caret = document.caretRangeFromPoint(first.left + 1, first.middle);
+      const text = caret?.startContainer.textContent ?? "";
+      return text
+        .slice(caret?.startOffset ?? 0)
+        .replace(/\s+/g, " ")
+        .slice(0, 30);
+    })
+    .catch(() => "");
+}
+
+// Restyling lays the text out again: no frame may show it at the old place
+// before the reader goes back to the Screen holding the Reading position.
+test("switching typeface goes straight to the new layout, never through another Screen", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await importBook(page, TIME_MACHINE);
+  await openBook(page, "The Time Machine");
+  // Past the front matter, into running text.
+  while (Number((await footer(page).textContent())?.match(/Page (\d+)/)?.[1] ?? 0) < 5) {
+    await page.keyboard.press("ArrowRight");
+  }
+  // Turns still under way would show other Screens: wait for the Screen to settle.
+  await expect
+    .poll(async () => {
+      const before = await firstLineOnScreen(page);
+      await page.waitForTimeout(400);
+      return before !== "" && before === (await firstLineOnScreen(page));
+    })
+    .toBe(true);
+  await openSheet(page);
+
+  for (const option of ["Source Serif", "Atkinson Hyperlegible", "Literata", "Source Serif"]) {
+    const shown: string[] = [];
+    const watching = (async () => {
+      const end = Date.now() + 2_000;
+      while (Date.now() < end) {
+        const line = await firstLineOnScreen(page);
+        if (line && shown.at(-1) !== line) shown.push(line);
+      }
+    })();
+    await choose(page, { setting: "Typeface", option });
+    await watching;
+    expect(
+      shown.length,
+      `Screens shown switching to ${option}: ${shown.join(" → ")}`,
+    ).toBeLessThanOrEqual(2);
+  }
+});
+
 // Many EPUBs (Calibre's among them) set a font on their own paragraphs, which
 // beats a font inherited from the page: the chosen typeface must still win.
 test("the chosen typeface wins over a Book's own fonts, and code stays monospace", async ({

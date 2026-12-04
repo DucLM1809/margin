@@ -141,6 +141,11 @@ declare module "foliate-js/paginator.js" {
     getContents(): { index: number; doc: Document; overlayer?: Overlayer }[];
     /** Stylesheets for each section: one before the book's own CSS, one after. */
     setStyles(styles: [before: string, after: string]): void;
+    /**
+     * Lay the section out again and go back to the Screen holding its anchor
+     * (the character the Screen started with), synchronously.
+     */
+    render(): void;
     destroy(): void;
   }
 

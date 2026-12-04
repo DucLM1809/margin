@@ -319,6 +319,37 @@ async function withBlobFonts(fontFaces: string): Promise<string> {
   return local;
 }
 
+/** Longest wait for a typeface's files to load before restyling with it anyway (ms). */
+const FACE_LOAD_LIMIT = 1500;
+
+/**
+ * Load `@font-face` rules into a section's document before it is restyled
+ * with them, so its text is laid out once, in the face itself, not first in a
+ * fallback face and again when the face arrives. The rules stay in the
+ * document (one element, replaced on each restyle), declared after the
+ * section's own, so their loaded faces are the ones used.
+ */
+async function loadFaces({ doc, fontFaces }: { doc: Document; fontFaces: string }): Promise<void> {
+  let holder = doc.head.querySelector<HTMLStyleElement>("style[data-margin-faces]");
+  if (!holder) {
+    holder = doc.createElement("style");
+    holder.dataset.marginFaces = "";
+    doc.head.append(holder);
+  }
+  if (holder.textContent === fontFaces) return;
+  holder.textContent = fontFaces;
+  const families = new Set(
+    [...fontFaces.matchAll(/font-family:\s*(["']?)([^;"']+)\1/g)].flatMap(([, , family]) =>
+      family === undefined ? [] : [family.trim()],
+    ),
+  );
+  const faces = [...doc.fonts].filter(
+    (face) => families.has(face.family.replace(/^["']|["']$/g, "")) && face.status !== "loaded",
+  );
+  const loaded = Promise.all(faces.map((face) => face.load().catch(() => face)));
+  await Promise.race([loaded, new Promise((done) => setTimeout(done, FACE_LOAD_LIMIT))]);
+}
+
 /** Space above and below the text, kept free for the reader's chrome (px). */
 const BLOCK_MARGIN = 64;
 
@@ -502,13 +533,18 @@ export async function showBook({
     const ticket = ++restyles;
     const fontFaces = await withBlobFonts(next.fontFaces);
     if (ticket !== restyles || !paginator.isConnected) return;
+    const doc = paginator.getContents()[0]?.doc;
+    if (doc) await loadFaces({ doc, fontFaces });
+    if (ticket !== restyles || !paginator.isConnected) return;
     style = next;
     const section = currentSection();
     if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
-    // foliate-js lays the section out again and goes back to the Screen
-    // holding the character the last Screen started with.
     paginator.setStyles(readingCss({ style, fontFaces }));
     fitLayout({ paginator, container, style });
+    // Back to the Screen holding the character the last one started with, in
+    // the same task as the new styles, so no frame shows the text laid out
+    // again at the old place.
+    paginator.render();
   };
 
   /**
