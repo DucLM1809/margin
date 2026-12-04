@@ -27,17 +27,21 @@ type Settled = { kind: "found"; results: SearchResults } | { kind: "failed" };
  */
 export function BookSearch({
   reading,
-  query,
+  initialQuery,
   onQueryChange,
   onPick,
   onClose,
 }: {
   reading: ReadingBook;
-  query: string;
+  /** The query search opens with, from the address. */
+  initialQuery: string;
   onQueryChange: (query: string) => void;
   onPick: (hit: SearchHit) => void;
   onClose: () => void;
 }) {
+  // The field keeps what is typed: read back from the address, keys typed
+  // faster than a navigation settles would overwrite one another.
+  const [query, setQuery] = useState(initialQuery);
   // The last search to end, and the query it was for.
   const [settled, setSettled] = useState<{ query: string; outcome: Settled } | null>(null);
   // The result the arrow keys are on, if any.
@@ -77,6 +81,7 @@ export function BookSearch({
 
   const changeQuery = (next: string) => {
     setActive(null);
+    setQuery(next);
     onQueryChange(next);
   };
 

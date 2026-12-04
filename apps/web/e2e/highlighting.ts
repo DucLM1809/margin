@@ -22,6 +22,15 @@ export async function importAndOpen(page: Page) {
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
 }
 
+/** The field to write a Note on a passage in. */
+export const noteField = (page: Page, passage: string) =>
+  page.getByRole("textbox", { name: `Note on “${passage}”` });
+/** The marker in the text that opens a passage's Note, below the margin columns' width. */
+export const noteMarker = (page: Page, passage: string) =>
+  page.getByRole("button", { name: `Note on “${passage}”` });
+/** The sheet a Note is written and shown in, below the margin columns' width. */
+export const noteSheet = (page: Page) => page.getByRole("dialog", { name: "Note" });
+
 export const selectionBar = (page: Page) => page.getByRole("toolbar", { name: "Selected text" });
 export const highlightBar = (page: Page) => page.getByRole("toolbar", { name: "Highlight" });
 export const swatch = (bar: ReturnType<typeof selectionBar>, colour: string) =>
@@ -72,7 +81,7 @@ export async function passageBox(page: Page, passage: string): Promise<ViewportB
     if (!area || !frameBox) return null;
     const boxes = await frame.evaluate((passage) => {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const found: { x: number; y: number; width: number; height: number }[] = [];
+      const found: ViewportBox[] = [];
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const at = node.textContent?.indexOf(passage) ?? -1;
         if (at < 0) continue;

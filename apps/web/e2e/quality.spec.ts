@@ -6,6 +6,7 @@ import {
   dragOver,
   highlight,
   highlightBar,
+  noteField,
   NUMBERED,
   selectionBar,
   swatch,
@@ -26,8 +27,6 @@ const WIDTHS = [360, 1280, 1440] as const;
 
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const footer = (page: Page) => page.getByRole("contentinfo");
-const noteField = (page: Page, passage: string) =>
-  page.getByRole("textbox", { name: `Note on “${passage}”` });
 
 async function chooseFiles(page: Page, files: string[]) {
   const chooser = page.waitForEvent("filechooser");
@@ -42,8 +41,8 @@ async function importBooks(page: Page, files: string[]) {
   await expect(page.getByText(/^\d+ of \d+ books? added$/)).toBeVisible();
 }
 
-/** Import the numbered-lines Book, open it and write a Note on a Highlight in it. */
-async function annotate(page: Page) {
+/** Import the numbered-lines Book, open it, and highlight a passage with a Note on it. */
+async function highlightWithNote(page: Page) {
   await importBooks(page, [NUMBERED]);
   await page.getByRole("link", { name: "Go to library" }).click();
   await openBook(page, "Numbered Lines");
@@ -359,19 +358,35 @@ for (const width of WIDTHS) {
       await expectPassesQualityChecks(page);
     });
 
-    test("notes and highlights, empty and with a Note", async ({ page }) => {
+    test("notes and highlights, empty, with a Note, and filtered to one Book", async ({ page }) => {
       await page.goto("/notes");
       await expect(page.getByText("No highlights yet")).toBeVisible();
       await expectPassesQualityChecks(page);
 
-      await annotate(page);
+      await highlightWithNote(page);
       await page.goto("/notes");
       await expect(page.getByRole("article")).toContainText("Every letter, once.");
       await expectPassesQualityChecks(page);
+
+      const chip = page
+        .getByRole("group", { name: "Filter by book" })
+        .getByRole("button", { name: /^Numbered Lines/ });
+      await chip.click();
+      await expect(chip).toHaveAttribute("aria-pressed", "true");
+      await expectPassesQualityChecks(page);
     });
 
-    test("book detail and its Remove confirm", async ({ page }) => {
-      await annotate(page);
+    test("settings with notes to export", async ({ page }) => {
+      await highlightWithNote(page);
+      await page.goto("/settings");
+      await expect(page.getByRole("button", { name: "Export all as Markdown" })).toBeEnabled();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("book detail, its Remove confirm, and a Removed Book's Highlights in Notes", async ({
+      page,
+    }) => {
+      await highlightWithNote(page);
       await openDetail(page, "Numbered Lines");
       await expect(page.getByRole("region", { name: "Your highlights" })).toBeVisible();
       await expectPassesQualityChecks(page);
@@ -379,10 +394,16 @@ for (const width of WIDTHS) {
       await page.getByRole("button", { name: "Remove from library" }).click();
       await expect(page.getByRole("group", { name: /^Remove Numbered Lines/ })).toBeVisible();
       await expectPassesQualityChecks(page);
+
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect(page).toHaveURL("/library");
+      await page.goto("/notes");
+      await expect(page.getByRole("article")).toContainText("Not on this device");
+      await expectPassesQualityChecks(page);
     });
 
     test("finished", async ({ page }) => {
-      await annotate(page);
+      await highlightWithNote(page);
       await openDetail(page, "Numbered Lines");
       await page.getByRole("button", { name: "Mark as finished" }).click();
       await expect(page.getByRole("region", { name: "Your featured note" })).toContainText(

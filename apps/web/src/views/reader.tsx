@@ -1139,7 +1139,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       {searching ? (
         <BookSearch
           reading={reading}
-          query={searchParams.get(QUERY_PARAM) ?? ""}
+          initialQuery={searchParams.get(QUERY_PARAM) ?? ""}
           onQueryChange={changeQuery}
           onPick={pickResult}
           onClose={closeSearch}
