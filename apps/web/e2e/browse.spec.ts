@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -26,6 +27,7 @@ async function importBooks(page: Page, files: string[]) {
 /** Open a Book, turn Screens on so it becomes Reading, and come back. */
 async function startReading(page: Page, title: string) {
   await bookCard(page, title).getByRole("link").click();
+  await readFromDetail(page);
   const footer = page.getByRole("contentinfo");
   await expect(footer).toContainText("Page ");
   const before = (await footer.textContent()) ?? "";

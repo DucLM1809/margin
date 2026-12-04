@@ -4,6 +4,7 @@ import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -33,6 +34,7 @@ async function openBook(page: Page, title: string) {
     .filter({ hasText: title })
     .getByRole("link")
     .click();
+  await readFromDetail(page);
   await expect(page).toHaveURL(/\/read\/[\w-]+$/);
   await expect(footer(page)).toContainText("Page ");
 }

@@ -13,6 +13,7 @@ import {
 } from "./highlighting";
 import { contrast, distance, dominant, fromHex, pixelsIn } from "./pixels";
 import { choose } from "./reading-controls";
+import { readFromDetail } from "./book-detail-page";
 
 const COLOURS = [
   { name: "Yellow", token: "--reader-hl-yellow" },
@@ -323,6 +324,7 @@ test("Highlights are drawn at the same text after every Reading settings change,
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("list", { name: "Books" }).getByRole("listitem").getByRole("link").click();
+  await readFromDetail(page);
   await expect(page.getByRole("contentinfo")).toContainText("Page ");
   await expectDrawnAtItsText();
 });

@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { isWide, settled } from "./reader-layout";
+import { mainAction, readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -24,6 +25,7 @@ async function importBook(page: Page, file: string) {
 
 async function openBook(page: Page, title: string) {
   await page.getByRole("link", { name: new RegExp(title) }).click();
+  await readFromDetail(page);
   await expect(page).toHaveURL(/\/read\/[\w-]+$/);
   await expect(footer(page)).toContainText("Page ");
 }
@@ -359,6 +361,7 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
   });
 
   await page.getByRole("link", { name: /The Time Machine/ }).click();
+  await readFromDetail(page);
 
   await expect(
     page.getByRole("heading", { name: "The Time Machine can’t be opened" }),
@@ -386,6 +389,7 @@ test("a Book whose file won't render shows it is damaged", async ({ page }) => {
   });
 
   await page.getByRole("link", { name: /The Time Machine/ }).click();
+  await readFromDetail(page);
 
   await expect(
     page.getByRole("heading", { name: "The Time Machine can’t be opened" }),
@@ -408,8 +412,11 @@ for (const fixture of readdirSync(FIXTURES).filter((name) => name.endsWith(".epu
   test(`${fixture} opens to its first Screen within a second (NFR-02)`, async ({ page }) => {
     await importBook(page, path.join(FIXTURES, fixture));
 
-    const started = Date.now();
     await page.getByRole("list", { name: "Books" }).getByRole("link").first().click();
+    await expect(mainAction(page)).toBeVisible();
+
+    const started = Date.now();
+    await readFromDetail(page);
     await expect(footer(page)).toContainText("Page 1 of");
     await bookFrame(page);
 

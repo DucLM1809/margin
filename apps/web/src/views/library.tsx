@@ -8,12 +8,23 @@ import {
   type ShelfCounts,
   type ShelfFilter,
 } from "@margin/core";
-import { Button, buttonVariants, Chip, cn, SearchField, Skeleton } from "@margin/ui";
+import {
+  Button,
+  buttonVariants,
+  Chip,
+  cn,
+  SearchField,
+  Skeleton,
+  Toast,
+  ToastDetail,
+} from "@margin/ui";
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
+import { removedTitleIn } from "../removed-book";
+import { useToast } from "../use-toast";
 import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
@@ -36,7 +47,37 @@ export function LibraryView() {
   return (
     <AppShell>
       <ShelfContent shelf={shelf} />
+      <RemovedToast />
     </AppShell>
+  );
+}
+
+/**
+ * Confirms a Remove made on the Book's page, which comes back here naming the
+ * Book. The name is then dropped from the history entry, so going back or
+ * reloading doesn't confirm it again.
+ */
+function RemovedToast() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [removed, setRemoved] = useToast();
+  const justRemoved = removedTitleIn(location.state);
+
+  useEffect(() => {
+    if (justRemoved === null) return;
+    setRemoved(justRemoved);
+    void navigate(location, { replace: true, state: null });
+  }, [justRemoved, location, navigate, setRemoved]);
+
+  return (
+    <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+      {removed === null ? null : (
+        <>
+          <span>{t("bookError.removed", { title: removed })}</span>
+          <ToastDetail>{t("bookError.removedDetail")}</ToastDetail>
+        </>
+      )}
+    </Toast>
   );
 }
 

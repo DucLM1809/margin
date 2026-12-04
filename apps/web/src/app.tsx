@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import { LibraryProvider, useLibraryLoad, type LoadFailure } from "./library-context";
 import { AppShell } from "./views/app-shell";
+import { BookDetailView } from "./views/book-detail";
 import { ImportView } from "./views/import";
 import { LibraryLoadError } from "./views/library-load-error";
 import { LibraryView } from "./views/library";
@@ -22,6 +23,7 @@ export function App() {
             <Route path="/library" element={<LibraryView />} />
             <Route path="/import" element={<ImportView />} />
             <Route path="/notes" element={<NotesAndHighlightsView />} />
+            <Route path="/book/:id" element={<BookDetailView />} />
             <Route path="/read/:id" element={<ReaderView />} />
           </Route>
           <Route path="*" element={<Navigate to="/library" replace />} />

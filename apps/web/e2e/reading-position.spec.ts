@@ -1,6 +1,7 @@
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -19,6 +20,7 @@ async function importBook(page: Page, file: string) {
 
 async function openBook(page: Page, title: string) {
   await bookCard(page, title).getByRole("link").click();
+  await readFromDetail(page);
   await expect(page).toHaveURL(/\/read\/[\w-]+$/);
   await expect(footer(page)).toContainText("Page ");
 }
@@ -234,14 +236,19 @@ test("reading a Finished Book again sets it back to Reading", async ({ page }) =
   // A Finished Book leaves the continue-reading band.
   await expect(continueCard(page)).toHaveCount(0);
 
-  // Reopening alone keeps it Finished.
+  // Read again (from the Book's page) alone keeps it Finished.
   await openBook(page, "A Book Without a Cover");
   await backToLibrary(page);
   await expect(bookCard(page, "A Book Without a Cover")).toContainText("Finished");
   await expect(continueCard(page)).toHaveCount(0);
 
+  // Read again opens the first Screen; turning on from it is a Page turn.
   await openBook(page, "A Book Without a Cover");
-  await page.keyboard.press("ArrowLeft");
+  const opening = (await footer(page).textContent()) ?? "";
+  await expect(async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(footer(page)).not.toHaveText(opening, { timeout: 1_000 });
+  }).toPass();
   await expect(page.getByText("Finished", { exact: true })).toBeHidden();
   await backToLibrary(page);
 

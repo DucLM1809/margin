@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { choose } from "./reading-controls";
+import { readFromDetail } from "./book-detail-page";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 
@@ -96,6 +97,7 @@ test("after one online visit, the app imports and reads a Book with the network 
     .filter({ hasText: "The Time Machine" })
     .getByRole("link")
     .click();
+  await readFromDetail(page);
   await expect(footer(page)).toContainText(/Page 1 of \d+/);
 
   // Turn Screens, past the front matter (all on Page 1) into the text.

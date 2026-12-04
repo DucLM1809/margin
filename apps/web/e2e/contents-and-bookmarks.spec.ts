@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import { isWide, settled } from "./reader-layout";
+import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
@@ -16,6 +17,7 @@ async function importAndOpen(page: Page) {
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
   await expect(books).toHaveCount(1);
   await books.getByRole("link").click();
+  await readFromDetail(page);
   await expect(page).toHaveURL(/\/read\/[\w-]+$/);
   await expect(footer(page)).toContainText("Page ");
 }

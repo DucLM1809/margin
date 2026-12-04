@@ -24,6 +24,11 @@ type NotesLoad =
 /** The search parameter naming the Book whose chip is chosen. */
 const BOOK_PARAM = "book";
 
+/** Notes & highlights with one Book's chip chosen. */
+export function notesOfBook(bookId: string): string {
+  return `/notes?${new URLSearchParams({ [BOOK_PARAM]: bookId }).toString()}`;
+}
+
 /** `/notes?book=`: DesktopNotes, every Highlight grouped by Book, or DesktopStateNotesEmpty. */
 export function NotesAndHighlightsView() {
   const { library } = useLibrary();
@@ -215,7 +220,8 @@ const COLOUR_LOOK: Record<HighlightColour, { swatch: string; tint: string }> = {
   PINK: { swatch: "bg-sw-blush", tint: "bg-hl-blush" },
 };
 
-function HighlightCard({
+/** One Highlight: its colour and place, its text, its Note, and Open in book unless the Book was Removed. */
+export function HighlightCard({
   bookId,
   removed,
   highlight,
