@@ -71,7 +71,7 @@ async function finishFromDetail(page: Page, title: string) {
   await expect(page).toHaveURL(/\/book\/[\w-]+\/finished$/);
   await expect(
     page.getByRole("heading", { level: 1, name: `The end. You finished ${title}` }),
-  ).toBeVisible();
+  ).toBeFocused();
 }
 
 async function expectNoSidewaysScroll(page: Page) {

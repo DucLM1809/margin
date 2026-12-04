@@ -201,7 +201,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return done;
   }
 
-  // Strictly increasing, so the order Books were opened in is never a tie.
+  // Strictly increasing, so the order Books were added or opened in is never a tie.
   let lastStamp = 0;
   function stamp(): number {
     lastStamp = Math.max(Date.now(), lastStamp + 1);

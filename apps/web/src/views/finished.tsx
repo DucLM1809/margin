@@ -1,6 +1,6 @@
 import type { Book, FinishedBook, PlacedHighlight } from "@margin/core";
 import { cn } from "@margin/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
@@ -24,6 +24,7 @@ export function finishedScreen(bookId: string): { to: string; state: JustFinishe
   return { to: `/book/${bookId}/finished`, state: { justFinished: true } };
 }
 
+/** Whether navigation state is the one marking a Book Finished leaves. */
 function isJustFinished(state: unknown): state is JustFinished {
   return (
     typeof state === "object" &&
@@ -51,6 +52,7 @@ export function FinishedView() {
   return <FinishedArrival key={id} bookId={id} />;
 }
 
+/** The Finished screen on arrival from marking the Book Finished; Book detail on any other visit. */
 function FinishedArrival({ bookId }: { bookId: string }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -67,6 +69,7 @@ function FinishedArrival({ bookId }: { bookId: string }) {
   return <FinishedOf bookId={bookId} />;
 }
 
+/** Reads the Finished book and shows it, or the failure; a Removed or unknown Book goes to the library. */
 function FinishedOf({ bookId }: { bookId: string }) {
   const { library } = useLibrary();
   const [load, setLoad] = useState<FinishedLoad>({ status: "loading" });
@@ -138,6 +141,12 @@ const SECTION_HEADING =
 function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange: () => void }) {
   const { library } = useLibrary();
   const { book, highlightCount, noteCount, featuredNote, somethingNew } = finished;
+  const title = useRef<HTMLHeadingElement>(null);
+
+  // Mark as finished leaves with its button: the focus starts at the title.
+  useEffect(() => {
+    title.current?.focus();
+  }, []);
 
   const setFavorite = (favorite: boolean) => {
     // Shown once saved, as on the grid: the heart never claims what a reload would lose.
@@ -151,7 +160,7 @@ function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange
 
   return (
     <>
-      <FinishedBand book={book} onFavorite={setFavorite} />
+      <FinishedBand book={book} titleRef={title} onFavorite={setFavorite} />
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
         <FinishedCounts highlightCount={highlightCount} noteCount={noteCount} />
         <div className="flex flex-wrap items-start gap-3">
@@ -180,9 +189,11 @@ function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange
 /** The forest band: the cover with its heart, "The end.", You finished {title}, the author. */
 function FinishedBand({
   book,
+  titleRef,
   onFavorite,
 }: {
   book: Book;
+  titleRef: Ref<HTMLHeadingElement>;
   onFavorite: (favorite: boolean) => void;
 }) {
   return (
@@ -199,8 +210,10 @@ function FinishedBand({
       </div>
       <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-2">
         <h1
+          ref={titleRef}
           id="finished-title"
-          className="m-0 flex flex-col gap-2 font-display text-[clamp(34px,5vw,54px)] leading-[1.02] font-extrabold tracking-[-0.025em] text-balance [overflow-wrap:break-word]"
+          tabIndex={-1}
+          className="m-0 flex flex-col gap-2 font-display text-[clamp(34px,5vw,54px)] focus:outline-none leading-[1.02] font-extrabold tracking-[-0.025em] text-balance [overflow-wrap:break-word]"
         >
           <span className="-rotate-2 self-start font-hand text-[clamp(30px,4vw,40px)] leading-none font-normal tracking-normal text-sw-butter">
             {t("finished.theEnd")}

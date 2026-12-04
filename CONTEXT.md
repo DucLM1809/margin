@@ -74,7 +74,7 @@ Free text attached to a Highlight; a Highlight has at most one Note, and a Note 
 _Avoid_: Comment, annotation
 
 **Featured note**:
-The Note shown large when a Book is Finished: the longest Note in the Book, or the most recent Highlight when the Book has no Notes.
+The Note shown large when a Book is Finished: the longest Note in the Book (of equally long ones, the most recently updated), or the most recent Highlight when the Book has no Notes.
 
 **Export**:
 Saving Highlights and their Notes, for one Book or for all Books, as a Markdown file the user keeps.
