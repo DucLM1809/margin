@@ -9,6 +9,7 @@ import { readFromDetail } from "./book-detail-page";
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
+const STYLED = path.join(FIXTURES, "synthetic/styled-text.epub");
 
 /** Reader theme page colours and text colours, from the design tokens (design canvas). */
 const THEMES = {
@@ -459,6 +460,38 @@ test("Reading settings persist across reloads and reopening", async ({ page }) =
   await expect.poll(() => readerBackground(page)).toBe(THEMES.Night.background);
   await openSheet(page);
   await expect(textSizeStepper(page).value).toHaveText("22 px");
+});
+
+// Many EPUBs (Calibre's among them) set a font on their own paragraphs, which
+// beats a font inherited from the page: the chosen typeface must still win.
+test("the chosen typeface wins over a Book's own fonts, and code stays monospace", async ({
+  page,
+}) => {
+  await importBook(page, STYLED);
+  await openBook(page, "Styled Text");
+  await openSheet(page);
+  const fontOf = async (id: string) => {
+    try {
+      const frame = await bookFrame(page);
+      return await frame.evaluate((id) => {
+        const element = document.getElementById(id);
+        return element ? getComputedStyle(element).fontFamily : null;
+      }, id);
+    } catch {
+      return null;
+    }
+  };
+
+  for (const [option, face] of [
+    ["Atkinson Hyperlegible", "Atkinson Hyperlegible"],
+    ["Source Serif", "Source Serif 4"],
+    ["Literata", "Literata"],
+  ] as const) {
+    await choose(page, { setting: "Typeface", option });
+    await expect.poll(() => fontOf("styled")).toMatch(new RegExp(`^"?${face}`));
+    await expect.poll(() => fontOf("span")).toMatch(new RegExp(`^"?${face}`));
+  }
+  expect(await fontOf("code")).toMatch(/monospace/);
 });
 
 test("/settings edits the same Reading settings as the sheet, with a live sample", async ({
