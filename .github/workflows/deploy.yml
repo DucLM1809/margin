@@ -7,8 +7,9 @@ name: Deploy
 # The API (apps/api) deploys with the web app as a Vercel Function on the same
 # origin (ADR-0006). Its Postgres is Neon from the Vercel Marketplace: the
 # Production DATABASE_URL and DATABASE_URL_UNPOOLED come from the Vercel
-# project; each pull request gets its own schema-only Neon branch, deleted
-# when the PR closes. `prisma migrate deploy` runs before every deploy.
+# project; each pull request gets its own schema-only Neon branch with an
+# empty `preview` database, made by .github/scripts/preview-database.sh and
+# deleted when the PR closes. `prisma migrate deploy` runs before every deploy.
 #
 # Needs secrets NEON_API_KEY and NEON_PROJECT_ID besides the Vercel ones.
 
