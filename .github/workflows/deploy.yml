@@ -5,11 +5,12 @@ name: Deploy
 # Pull requests get a preview deployment; pushes to main go to production.
 #
 # The API (apps/api) deploys with the web app as a Vercel Function on the same
-# origin (ADR-0006). Its Postgres is Neon from the Vercel Marketplace: the
-# Production DATABASE_URL and DATABASE_URL_UNPOOLED come from the Vercel
-# project; each pull request gets its own schema-only Neon branch with an
-# empty `preview` database, made by .github/scripts/preview-database.sh and
-# deleted when the PR closes. `prisma migrate deploy` runs before every deploy.
+# origin (ADR-0006). Its Postgres is Neon from the Vercel Marketplace:
+# production runs on the Vercel project's DATABASE_URL; each pull request gets
+# its own schema-only Neon branch with an empty `preview` database, deleted
+# when the PR closes. `prisma migrate deploy` runs before every deploy, with a
+# direct URL from .github/scripts/neon-database.sh (Vercel's copy is sensitive,
+# so `vercel pull` can't read it).
 #
 # Needs secrets NEON_API_KEY and NEON_PROJECT_ID besides the Vercel ones.
 
@@ -58,12 +59,9 @@ jobs:
       - name: Database for this deployment
         run: |
           if [ "$VERCEL_ENV" = production ]; then
-            migrate_url=$(node -e "process.loadEnvFile('.vercel/.env.production.local'); process.stdout.write(process.env.DATABASE_URL_UNPOOLED ?? '')")
-            if [ -z "$migrate_url" ]; then echo "No DATABASE_URL_UNPOOLED for production" >&2; exit 1; fi
-            echo "::add-mask::$migrate_url"
-            echo "MIGRATE_DATABASE_URL=$migrate_url" >> "$GITHUB_ENV"
+            .github/scripts/neon-database.sh production
           else
-            .github/scripts/preview-database.sh ensure "$PREVIEW_BRANCH"
+            .github/scripts/neon-database.sh ensure "$PREVIEW_BRANCH"
           fi
 
       - name: Migrate the database
@@ -125,4 +123,4 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           sparse-checkout: .github/scripts
       - name: Delete the PR's database branch
-        run: .github/scripts/preview-database.sh delete "$PREVIEW_BRANCH"
+        run: .github/scripts/neon-database.sh delete "$PREVIEW_BRANCH"
