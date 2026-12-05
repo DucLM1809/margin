@@ -11,6 +11,7 @@ export {
   AUTH_PATHS,
   DEVICE_KINDS,
   DeviceDescription,
+  DeviceId,
   DeviceKind,
   EmailAddress,
   MagicLinkRequest,
@@ -22,3 +23,21 @@ export {
   VerifyRequest,
 } from "./auth";
 export { HealthResponse } from "./health";
+export {
+  BOOK_TEXT_LIMIT,
+  BookIdChange,
+  ContentHash,
+  isNewerPosition,
+  PULL_LIMIT,
+  PullQuery,
+  PullResponse,
+  PUSH_LIMIT,
+  PushedReadingPosition,
+  PushRequest,
+  PushResponse,
+  START_CURSOR,
+  SYNC_PATH,
+  SyncCursor,
+  SyncedBook,
+  SyncedReadingPosition,
+} from "./sync";

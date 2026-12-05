@@ -21,6 +21,9 @@ model Account {
 
   devices       Device[]
   refreshTokens RefreshToken[]
+  books         Book[]
+  changeCounter ChangeCounter?
+  changes       ChangeLog[]
 }
 
 /// A Device (CONTEXT.md) signed in to an Account. Signing out revokes it for good;
@@ -73,4 +76,77 @@ model RefreshToken {
   device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId])
+}
+
+/// Counts an Account's changes. Every push updates it first, so one Account's
+/// pushes take turns (the row is locked until the push commits) and the change
+/// log's sequence numbers follow the order pushes commit in.
+model ChangeCounter {
+  accountId String @id @db.Uuid
+  /// The sequence number of the Account's last change, 0 before its first.
+  seq       Int    @default(0)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+/// The kinds of record the change log names.
+enum ChangeEntity {
+  book
+  readingPosition
+}
+
+/// One change to an Account's records: which record changed, in order. A
+/// Device's Sync cursor is the sequence number of the last change it pulled.
+model ChangeLog {
+  accountId String       @db.Uuid
+  seq       Int
+  entity    ChangeEntity
+  /// The changed record's id (a Reading position's is its Book's).
+  entityId  String       @db.Uuid
+  createdAt DateTime
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, seq])
+}
+
+/// A Book (CONTEXT.md) the Account's Devices know, by the id first pushed for
+/// its content hash. Its facts come from its file and never change.
+model Book {
+  accountId    String   @db.Uuid
+  id           String   @db.Uuid
+  contentHash  String
+  title        String
+  author       String?
+  language     String?
+  chapterCount Int
+  pageCount    Int
+  /// When the Device that first pushed it imported it.
+  addedAt      DateTime
+  createdAt    DateTime
+
+  account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  readingPosition ReadingPosition?
+
+  @@id([accountId, id])
+  @@unique([accountId, contentHash])
+}
+
+/// A Book's Reading position: one per Book per Account, the newest wins (ties
+/// go to the larger Device id).
+model ReadingPosition {
+  accountId String   @db.Uuid
+  bookId    String   @db.Uuid
+  cfi       String
+  chapter   Int?
+  page      Int
+  fraction  Float
+  /// When the Device recorded it.
+  updatedAt DateTime
+  /// The Device that recorded it.
+  deviceId  String   @db.Uuid
+
+  book Book @relation(fields: [accountId, bookId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, bookId])
 }

@@ -45,6 +45,10 @@ export type MagicLinkRequest = z.infer<typeof MagicLinkRequest>;
 export const MagicLinkResponse = z.object({ status: z.literal("sent") });
 export type MagicLinkResponse = z.infer<typeof MagicLinkResponse>;
 
+/** The id of a Device on its Account, given when it signs in. */
+export const DeviceId = z.uuid().brand<"DeviceId">();
+export type DeviceId = z.infer<typeof DeviceId>;
+
 /** The kinds of Device, by the shape of their screen. */
 export const DEVICE_KINDS = ["phone", "tablet", "computer"] as const;
 export const DeviceKind = z.enum(DEVICE_KINDS);
@@ -76,7 +80,7 @@ export const SessionResponse = z.object({
   accessToken: z.string().min(1),
   expiresAt: z.number().int(),
   account: z.object({ email: EmailAddress }),
-  deviceId: z.uuid(),
+  deviceId: DeviceId,
 });
 export type SessionResponse = z.infer<typeof SessionResponse>;
 
@@ -88,6 +92,13 @@ export const API_ERRORS = [
   "rate-limited",
   /** No session: the refresh cookie is missing, expired or revoked. */
   "signed-out",
+  /**
+   * The access token is missing, expired or not valid, or its Device was
+   * signed out: refresh, and sign in again if that fails.
+   */
+  "unauthorized",
+  /** A Reading position pushed for a Book the Account doesn't know, or an id already used by another Book. */
+  "conflict",
 ] as const;
 export const ApiError = z.object({ error: z.enum(API_ERRORS) });
 export type ApiError = z.infer<typeof ApiError>;

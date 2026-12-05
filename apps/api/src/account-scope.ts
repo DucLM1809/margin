@@ -15,6 +15,10 @@ export interface ScopedModel {
 export const ACCOUNT_SCOPED_MODELS: Partial<Record<Prisma.ModelName, ScopedModel>> = {
   Device: { tombstones: false },
   RefreshToken: { tombstones: false },
+  ChangeCounter: { tombstones: false },
+  ChangeLog: { tombstones: false },
+  Book: { tombstones: false },
+  ReadingPosition: { tombstones: false },
 };
 
 const scopedModels = new Map<string, ScopedModel>(Object.entries(ACCOUNT_SCOPED_MODELS));

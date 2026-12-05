@@ -411,6 +411,22 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
   }, [library, reading, onDamaged]);
 
+  // Sync (#96): a Reading position recorded on another Device moves this
+  // Screen there; a Book taking the id the Account knows it by opens under it.
+  useEffect(() => {
+    const bookId = reading.book.id;
+    return library.onSyncedChanges((changes) => {
+      for (const change of changes) {
+        if (change.kind === "reading-position" && change.bookId === bookId) {
+          void view.current?.follow(change.cfi).catch(() => {});
+        }
+        if (change.kind === "book-id-changed" && change.from === bookId) {
+          void navigate(`/read/${change.to}`, { replace: true });
+        }
+      }
+    });
+  }, [library, reading, navigate]);
+
   useEffect(() => {
     let cancelled = false;
     library

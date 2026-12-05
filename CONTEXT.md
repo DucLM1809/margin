@@ -50,7 +50,7 @@ _Avoid_: Page flip
 Two Screens shown side by side as facing pages on wide displays.
 
 **Reading position**:
-Where the user is in a Book, stored as a CFI; the latest one wins across devices.
+Where the user is in a Book, stored as a CFI; the latest one wins across devices, and of two recorded in the same millisecond, the one from the larger Device id, so every Device settles the tie the same way.
 _Avoid_: Progress (for the location itself), last page
 
 **CFI**:

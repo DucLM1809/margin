@@ -25,6 +25,7 @@ export {
   type QueuedImport,
 } from "./library";
 export type { PendingChange } from "./pending-changes";
+export type { SyncedChange, SyncOutcome } from "./sync";
 export {
   CONTINUE_LIMIT,
   SHELF_FILTERS,

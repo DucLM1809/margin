@@ -1,6 +1,7 @@
 import { createServer } from "node:net";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import { devicesNetwork, devicesProxy } from "./test/support/devices-proxy";
 
 // Library tests run in a real browser: real IndexedDB, real OPFS, no fakes.
 // Tests under test/api/ also get a real API on a real Postgres, started by
@@ -48,7 +49,14 @@ export default defineConfig(async () => {
         "@margin/epub > foliate-js/vendor/zip.js",
       ],
     },
-    server: { proxy: { "/api": `http://127.0.0.1:${apiPort}` } },
+    // Each Device of test/support/devices.ts reaches the API at its own path.
+    plugins: [devicesNetwork()],
+    server: {
+      proxy: {
+        ...devicesProxy(`http://127.0.0.1:${apiPort}`),
+        "/api": `http://127.0.0.1:${apiPort}`,
+      },
+    },
     test: {
       projects: [
         {
