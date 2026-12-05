@@ -110,8 +110,19 @@ model ChangeLog {
   @@id([accountId, seq])
 }
 
+/// Book status (CONTEXT.md).
+enum BookStatus {
+  NEW
+  READING
+  FINISHED
+}
+
 /// A Book (CONTEXT.md) the Account's Devices know, by the id first pushed for
-/// its content hash. Its facts come from its file and never change.
+/// its content hash. Its facts come from its file and never change; its
+/// Favorite and Book status change field by field, the newest change winning
+/// (ties go to the larger Device id), each field with when and on which Device
+/// it last changed. A field no Device has changed holds time 0 and the Device
+/// that first pushed the Book (the nil id for Books stored before these fields).
 model Book {
   accountId    String   @db.Uuid
   id           String   @db.Uuid
@@ -124,6 +135,15 @@ model Book {
   /// When the Device that first pushed it imported it.
   addedAt      DateTime
   createdAt    DateTime
+
+  favorite          Boolean    @default(false)
+  favoriteUpdatedAt DateTime
+  favoriteDeviceId  String     @db.Uuid
+  status            BookStatus @default(NEW)
+  /// When it was marked Finished; set only while its status is FINISHED.
+  finishedAt        DateTime?
+  statusUpdatedAt   DateTime
+  statusDeviceId    String     @db.Uuid
 
   account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   readingPosition ReadingPosition?

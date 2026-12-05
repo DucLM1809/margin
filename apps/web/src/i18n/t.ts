@@ -25,6 +25,31 @@ export function formatPercent(fraction: number): string {
   return percents.format(fraction);
 }
 
+const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+/** Each unit a time ago is told in, and how many milliseconds it is. */
+const TIME_UNITS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
+  ["year", 365 * 24 * 60 * 60 * 1000],
+  ["month", 30 * 24 * 60 * 60 * 1000],
+  ["week", 7 * 24 * 60 * 60 * 1000],
+  ["day", 24 * 60 * 60 * 1000],
+  ["hour", 60 * 60 * 1000],
+  ["minute", 60 * 1000],
+];
+
+/**
+ * How long before `now` a time was, in the largest unit it spans, such as
+ * "2 hours ago" or "yesterday"; "just now" within the minute (or a time
+ * ahead of this Device's clock).
+ */
+export function formatTimeAgo({ at, now }: { at: number; now: number }): string {
+  const elapsed = now - at;
+  for (const [unit, length] of TIME_UNITS) {
+    if (elapsed >= length) return relative.format(-Math.floor(elapsed / length), unit);
+  }
+  return t("time.justNow");
+}
+
 /** Look up a message and fill its `{name}` placeholders. */
 export function t(key: MessageKey, values: Values = {}): string {
   return en[key].replace(/\{(\w+)\}/g, (match, name: string) => {

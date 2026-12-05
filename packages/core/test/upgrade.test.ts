@@ -177,6 +177,73 @@ describe("opening a library stored by an earlier version", () => {
   });
 });
 
+/**
+ * A library as version 8 stored it: one Book Finished here, read last on
+ * another Device of the Account.
+ */
+async function versionEightLibrary(name: string): Promise<void> {
+  const old = new Dexie(name);
+  old.version(8).stores({
+    books: "id, &contentHash, updatedAt",
+    bookTexts: "bookId",
+    readingPositions: "bookId",
+    settings: "key",
+    bookmarks: "id, bookId",
+    highlights: "id, bookId",
+    outbox: "++seq",
+  });
+  await old.table("books").add({
+    id: BOOK_ID,
+    contentHash: "hash-of-old-book",
+    title: "Old Book",
+    author: "Ann Author",
+    language: "en",
+    chapterCount: 2,
+    pageCount: 3,
+    cover: { kind: "generated", background: "forest", foreground: "cream" },
+    coverType: null,
+    status: "FINISHED",
+    favorite: true,
+    addedAt: TIME,
+    lastOpenedAt: TIME,
+    finishedAt: TIME + 1,
+    updatedAt: TIME + 1,
+    fieldTimes: { favorite: TIME, status: TIME + 1 },
+    presence: { kind: "here" },
+  });
+  await old.table("bookTexts").add({ bookId: BOOK_ID, ...TEXT });
+  await old.table("readingPositions").add({
+    bookId: BOOK_ID,
+    cfi: "epubcfi(/6/4!/4/2/1:0)",
+    chapter: 2,
+    page: 3,
+    fraction: 1,
+    updatedAt: TIME + 2,
+    recordedOn: { kind: "other-device", deviceId: "0b5c9b0e-6f7e-4f53-9d3a-1c2b3d4e5f60" },
+  });
+  old.close();
+}
+
+describe("opening a library stored by version 8", () => {
+  it("keeps its Books' Favorite, status and finished time, and where they were last read", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    await versionEightLibrary(name);
+
+    const library = await freshLibrary(name);
+
+    expect(await library.recent()).toMatchObject([
+      {
+        id: BOOK_ID,
+        favorite: true,
+        status: "FINISHED",
+        finishedAt: TIME + 1,
+        // Which kind of Device read it wasn't kept then.
+        lastRead: { at: TIME + 2, on: { kind: "other-device", deviceKind: null } },
+      },
+    ]);
+  });
+});
+
 function highlightId() {
   const [id] = [HIGHLIGHT_ID].filter(isHighlightId);
   if (!id) throw new Error("Not a Highlight id");

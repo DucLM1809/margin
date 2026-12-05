@@ -8,7 +8,7 @@ import { API_BASE_PATH } from "./api";
 import type { EmailAddress } from "./api/auth";
 import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
-import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
+import { generatedCover, type Book, type BookStatus, type Chapter, type LastRead } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
@@ -76,7 +76,10 @@ export type QueuedImport = { id: string } & (
 export interface Library {
   /** Every Book in the library, excluding removed ones, oldest first. */
   books(): Promise<Book[]>;
-  /** The Books opened on this Device, the last opened first. */
+  /**
+   * The Books read lately: opened on this Device, or read on another of the
+   * Account's; the one opened or read last, here or there, first.
+   */
   recent(): Promise<Book[]>;
   /**
    * Add EPUB files to the import queue and wait for them. The queue imports one
@@ -462,7 +465,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       lastOpenedAt: null,
       finishedAt: null,
       updatedAt: now,
-      fieldTimes: { favorite: now, status: now },
+      // Unchanged: a Favorite or status changed on any Device wins over them.
+      fieldChanges: {
+        favorite: { at: 0, madeOn: { kind: "this-device" } },
+        status: { at: 0, madeOn: { kind: "this-device" } },
+      },
       presence: { kind: "here" },
     };
 
@@ -552,7 +559,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     finishedAt: number | null;
     at: number;
   }): Promise<void> {
-    await db.books.update(bookId, { status, finishedAt, updatedAt: at, "fieldTimes.status": at });
+    await db.books.update(bookId, {
+      status,
+      finishedAt,
+      updatedAt: at,
+      "fieldChanges.status": { at, madeOn: { kind: "this-device" } },
+    });
     await db.outbox.add({ entity: "book", id: bookId, kind: "status", at });
   }
 
@@ -615,10 +627,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         .map(({ book }) => book);
     },
     async recent() {
-      const opened = (await listBooks()).flatMap(({ record, book }) =>
-        record.lastOpenedAt === null ? [] : [{ book, openedAt: record.lastOpenedAt }],
-      );
-      return opened.sort((a, b) => b.openedAt - a.openedAt).map(({ book }) => book);
+      const read = (await listBooks()).flatMap(({ record, book }) => {
+        const at = lastReadAt({ record, lastRead: book.lastRead });
+        return at === null ? [] : [{ book, at }];
+      });
+      return read.sort((a, b) => b.at - a.at).map(({ book }) => book);
     },
     import(files) {
       const queued = files.map((file) => ({ id: crypto.randomUUID(), file }));
@@ -862,30 +875,34 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     clearNote(highlightId) {
       return changeHighlight({ highlightId, change: { kind: "note", note: null } });
     },
-    markFinished(bookId) {
-      return write(() =>
+    async markFinished(bookId) {
+      const changed = await write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || !isHere(record) || record.status === "FINISHED") return;
+          if (!record || !isHere(record) || record.status === "FINISHED") return false;
           const now = Date.now();
           await changeStatus({ bookId, status: "FINISHED", finishedAt: now, at: now });
+          return true;
         }),
       );
+      if (changed) sync.changed("now");
     },
-    setFavorite({ bookId, favorite }) {
-      return write(() =>
+    async setFavorite({ bookId, favorite }) {
+      const changed = await write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || !isHere(record) || record.favorite === favorite) return;
+          if (!record || !isHere(record) || record.favorite === favorite) return false;
           const now = Date.now();
           await db.books.update(bookId, {
             favorite,
             updatedAt: now,
-            "fieldTimes.favorite": now,
+            "fieldChanges.favorite": { at: now, madeOn: { kind: "this-device" } },
           });
           await db.outbox.add({ entity: "book", id: bookId, kind: "favorite", at: now });
+          return true;
         }),
       );
+      if (changed) sync.changed("now");
     },
     async readingSettings() {
       await writes;
@@ -1018,6 +1035,7 @@ function toBook({
     pageCount,
     cover,
     status,
+    finishedAt,
     favorite,
     addedAt,
   } = record;
@@ -1031,12 +1049,48 @@ function toBook({
     pageCount,
     cover,
     status,
+    finishedAt: status === "FINISHED" ? finishedAt : null,
     favorite,
     addedAt,
     progress: position
       ? { chapter: position.chapter, page: position.page, fraction: position.fraction }
       : null,
+    lastRead: position ? lastReadOf(position) : null,
   };
+}
+
+/** When and where a Reading position was recorded. */
+function lastReadOf(position: ReadingPositionRecord): LastRead {
+  const { recordedOn } = position;
+  switch (recordedOn.kind) {
+    case "this-device":
+      return { at: position.updatedAt, on: { kind: "this-device" } };
+    case "other-device":
+      return {
+        at: position.updatedAt,
+        on: { kind: "other-device", deviceKind: recordedOn.deviceKind },
+      };
+    default: {
+      const _exhaustive: never = recordedOn;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * When a Book was last opened here or read on another Device, whichever is
+ * later; null when neither has happened.
+ */
+function lastReadAt({
+  record,
+  lastRead,
+}: {
+  record: BookRecord;
+  lastRead: LastRead | null;
+}): number | null {
+  const elsewhere = lastRead?.on.kind === "other-device" ? lastRead.at : null;
+  if (record.lastOpenedAt === null) return elsewhere;
+  return elsewhere === null ? record.lastOpenedAt : Math.max(record.lastOpenedAt, elsewhere);
 }
 
 /** Book status rules (see CONTEXT.md): a Page turn means the Book is being read. */

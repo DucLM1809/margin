@@ -9,11 +9,11 @@ One DRM-free, reflowable EPUB 2 or 3 in the user's library, identified across de
 _Avoid_: Title, ebook, file
 
 **Book status**:
-Where the reader is with a Book: New until the first Page turn past the opening Screen, then Reading, and Finished only when the user marks it so.
+Where the reader is with a Book: New until the first Page turn past the opening Screen, then Reading, and Finished only when the user marks it so. Across Devices the latest change to it wins, Finished carrying when it was marked; a Favorite changed on another Device never undoes it, nor it a Favorite.
 _Avoid_: Done, complete, read
 
 **Favorite**:
-A Book the user has marked with the heart on its cover, so the Favorites filter can find it; marking it again or clearing it changes nothing else about the Book.
+A Book the user has marked with the heart on its cover, so the Favorites filter can find it; marking it again or clearing it changes nothing else about the Book. Across Devices the latest change wins.
 _Avoid_: Star, like, pin
 
 **Import**:

@@ -1,3 +1,5 @@
+import type { DeviceKind } from "./api/auth";
+
 export type { Chapter } from "@margin/epub";
 
 /** Where the reader is with a Book (see CONTEXT.md). */
@@ -20,6 +22,22 @@ export interface ReadingProgress {
   fraction: number;
 }
 
+/** When and on which Device a Book's Reading position was recorded. */
+export interface LastRead {
+  /** Milliseconds since the epoch. */
+  at: number;
+  on: ReadOn;
+}
+
+/** Which Device a Book was last read on. */
+export type ReadOn =
+  | { kind: "this-device" }
+  /**
+   * Another Device on the Account, by its kind; null for a position that
+   * synced before Devices' kinds did.
+   */
+  | { kind: "other-device"; deviceKind: DeviceKind | null };
+
 /** A Book in the user's library (see CONTEXT.md). */
 export interface Book {
   id: string;
@@ -33,11 +51,15 @@ export interface Book {
   pageCount: number;
   cover: BookCover;
   status: BookStatus;
+  /** When the Book was marked Finished (ms since the epoch); null unless its status is FINISHED. */
+  finishedAt: number | null;
   favorite: boolean;
   /** Milliseconds since the epoch. */
   addedAt: number;
   /** Where the Reading position is, or null before the Book is first read. */
   progress: ReadingProgress | null;
+  /** When and where the Reading position was recorded, or null before the Book is first read. */
+  lastRead: LastRead | null;
 }
 
 /** Background and title colours for Generated covers, all with readable contrast. */
