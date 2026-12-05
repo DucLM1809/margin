@@ -26,6 +26,15 @@ export class Database implements OnModuleDestroy {
     }
   }
 
+  /**
+   * The unscoped client, for sign-in only: it finds the Account from an
+   * address or a token, before there is an Account to scope to. Everything
+   * else goes through `forAccount`.
+   */
+  forSignIn(): PrismaClient {
+    return this.#client;
+  }
+
   /** A client whose every model query is scoped to one Account. */
   forAccount(scope: AccountScope) {
     return this.#client.$extends(accountScope(scope));

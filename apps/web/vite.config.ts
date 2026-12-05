@@ -8,7 +8,15 @@ import { en } from "./src/i18n/en";
 const FOREST = "#1f3a2f";
 const PAPER = "#f3ece0";
 
+// The API is served on the app's own origin at /api/v1 (ADR-0006): on Vercel
+// by a rewrite, here by a proxy to a local API (apps/api: `pnpm start`, or
+// the one the Playwright tests start).
+const API_URL = process.env["MARGIN_API_URL"] ?? "http://127.0.0.1:3000";
+const apiProxy = { "/api": API_URL };
+
 export default defineConfig({
+  server: { proxy: apiProxy },
+  preview: { proxy: apiProxy },
   plugins: [
     react(),
     {
@@ -37,6 +45,7 @@ export default defineConfig({
         // App shell plus Latin font files, so the app opens with no network.
         globPatterns: ["**/*.{js,css,html,svg}", "**/*-latin-*.woff2"],
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//],
         clientsClaim: true,
         skipWaiting: true,
       },

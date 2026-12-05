@@ -23,6 +23,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
+import { accountMessage, accountNoticeIn } from "../account-notice";
 import { removedTitleIn } from "../removed-book";
 import { useToast } from "../use-toast";
 import { AppShell, TITLE_HEADING } from "./app-shell";
@@ -48,6 +49,7 @@ export function LibraryView() {
     <AppShell>
       <ShelfContent shelf={shelf} />
       <RemovedToast />
+      <AccountToast />
     </AppShell>
   );
 }
@@ -77,6 +79,30 @@ function RemovedToast() {
           <ToastDetail>{t("book.removedDetail")}</ToastDetail>
         </>
       )}
+    </Toast>
+  );
+}
+
+/**
+ * Confirms a sign-in completed by an emailed link, which comes here naming
+ * the address; the notice is then dropped from the history entry.
+ */
+function AccountToast() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [message, setMessage] = useToast();
+  const notice = accountNoticeIn(location.state);
+  const arrived = notice === null ? null : accountMessage(notice);
+
+  useEffect(() => {
+    if (arrived === null) return;
+    setMessage(arrived);
+    void navigate(location, { replace: true, state: null });
+  }, [arrived, location, navigate, setMessage]);
+
+  return (
+    <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+      {message}
     </Toast>
   );
 }

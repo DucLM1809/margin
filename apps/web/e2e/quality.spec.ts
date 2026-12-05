@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import { lastLink, newAddress } from "./mail-sink";
 import {
   dragOver,
   highlight,
@@ -14,7 +15,7 @@ import {
 } from "./highlighting";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
-// Phases 1 and 2:
+// Phases 1 to 3:
 // axe-core, layout from 360 px to the desktop artboards, and a keyboard-only pass.
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -239,6 +240,47 @@ for (const width of WIDTHS) {
     test("welcome", async ({ page }) => {
       await page.goto("/");
       await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("sign-in: email, its error, Check your inbox, and a link that no longer works", async ({
+      page,
+    }) => {
+      await page.goto("/sign-in");
+      const email = page.getByRole("textbox", { name: "Email" });
+      await expect(email).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await email.fill("not an address");
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("alert")).toHaveText(/doesn’t look like an email address/);
+      await expectPassesQualityChecks(page);
+
+      await email.fill(newAddress());
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await page.goto("/sign-in/link#token=no-longer-works");
+      await expect(page.getByRole("heading", { name: "This link no longer works" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("Settings, signed out and signed in", async ({ page }) => {
+      await page.goto("/settings");
+      const account = page.getByRole("region", { name: "Account" });
+      await expect(account.getByRole("link", { name: "Sign in" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      const address = newAddress();
+      await account.getByRole("link", { name: "Sign in" }).click();
+      await page.getByRole("textbox", { name: "Email" }).fill(address);
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+      await page.goto(await lastLink(page, address));
+      await expect(page.getByRole("status").filter({ hasText: "Signed in as" })).toBeVisible();
+      await page.goto("/settings");
+      await expect(account.getByRole("button", { name: "Sign out" })).toBeVisible();
       await expectPassesQualityChecks(page);
     });
 

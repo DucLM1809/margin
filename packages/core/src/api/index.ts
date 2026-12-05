@@ -4,4 +4,21 @@
 /** Where the API is served, on the web app's own origin (ADR-0006). */
 export const API_BASE_PATH = "/api/v1";
 
+export {
+  ACCESS_TOKEN_LIFETIME,
+  API_ERRORS,
+  ApiError,
+  AUTH_PATHS,
+  DEVICE_KINDS,
+  DeviceDescription,
+  DeviceKind,
+  EmailAddress,
+  MagicLinkRequest,
+  MagicLinkResponse,
+  SessionResponse,
+  SIGN_IN_LINK_LIFETIME,
+  SIGN_IN_LINK_PATH,
+  SIGN_IN_LINK_TOKEN,
+  VerifyRequest,
+} from "./auth";
 export { HealthResponse } from "./health";

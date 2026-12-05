@@ -37,12 +37,22 @@ The API (`apps/api`) is served on the web app's origin at `/api/v1`: on Vercel a
 ```bash
 cd apps/api
 DATABASE_URL=postgresql://… pnpm exec prisma migrate deploy
-DATABASE_URL=postgresql://… PORT=3000 pnpm start   # http://127.0.0.1:3000/api/v1/health
+DATABASE_URL=postgresql://… AUTH_SECRET=… APP_URL=http://localhost:5173 PORT=3000 pnpm start
 ```
 
-It refuses to start without a valid `DATABASE_URL`. Schema changes go through `prisma migrate dev`, never `db push`.
+`pnpm --filter @margin/web dev` proxies `/api` to it (`MARGIN_API_URL`, default `http://127.0.0.1:3000`). Run locally, it sends no email: sign-in links go to a mail sink, read with `GET /api/v1/test/sign-in-links?email=…`.
 
-The API tests, and the Library tests under `packages/core/test/api/`, start their own Postgres: with Docker running locally (Testcontainers), or on the server named by `TEST_DATABASE_URL` (CI).
+| Variable                                        | What                                                                                   |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                  | Postgres                                                                               |
+| `AUTH_SECRET`                                   | Signs access tokens; 32 characters or more                                             |
+| `APP_URL`                                       | Where sign-in links open the web app; on Vercel, the deployment's URL when it is unset |
+| `RESEND_API_KEY`, `MAIL_FROM`                   | On Vercel only: Resend sends the sign-in email from `MAIL_FROM`                        |
+| `MAGIC_LINKS_PER_ADDRESS`, `MAGIC_LINKS_PER_IP` | Sign-in links allowed per hour (default 5 and 20)                                      |
+
+It refuses to start without the ones it needs. Schema changes go through `prisma migrate dev`, never `db push`.
+
+The API tests, and the Library tests under `packages/core/test/api/`, start their own Postgres: with Docker running locally (Testcontainers), or on the server named by `TEST_DATABASE_URL` (CI). So do the Playwright tests, which run the API beside the preview server.
 
 ## Scripts
 

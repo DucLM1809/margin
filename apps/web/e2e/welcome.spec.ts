@@ -39,7 +39,7 @@ test("the first launch goes from the splash to the welcome", async ({ page }) =>
   await expect(page).toHaveURL("/welcome");
   await expect(welcomeHeading(page)).toBeVisible();
   await expect(page.getByRole("link", { name: "Add your first book" })).toBeVisible();
-  await expect(page.getByText("I already have a library")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "I already have a library" })).toBeVisible();
 });
 
 test("the welcome shows its illustration, wordmark and tagline, and no footnote", async ({

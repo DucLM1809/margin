@@ -1,6 +1,10 @@
-import type { Library } from "@margin/core";
+import type { AccountState, Library } from "@margin/core";
+import { Button, buttonVariants, Toast } from "@margin/ui";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { accountMessage } from "../account-notice";
 import { t } from "../i18n/t";
+import { useToast } from "../use-toast";
 import { useLibraryLoad, type LibraryState } from "../library-context";
 import { usePrefersReducedMotion } from "../reading-style";
 import { AppShell, TITLE_HEADING } from "./app-shell";
@@ -13,7 +17,8 @@ const SECTION_HEADING =
   "m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]";
 
 /**
- * `/settings`: the Reading settings every Book opens with, with a live sample.
+ * `/settings`: the Reading settings every Book opens with, with a live sample;
+ * the Account (sign in, or the address and Sign out); and Export.
  * The library error offers Settings, so when the library failed to open the
  * error shows here too.
  */
@@ -28,6 +33,7 @@ export function SettingsView() {
             readingSettings={load.state.readingSettings}
             changeReadingSettings={load.state.changeReadingSettings}
           />
+          <AccountSection library={load.state.library} account={load.state.account} />
           <YourNotes library={load.state.library} />
         </>
       ) : (
@@ -64,6 +70,54 @@ function ReadingDefaults({
         />
       </div>
       <ReadingSample settings={readingSettings} />
+    </section>
+  );
+}
+
+/**
+ * The Account section: signed out, a way to sign in; signed in, the address
+ * and Sign out, which keeps everything on this Device.
+ */
+function AccountSection({ library, account }: { library: Library; account: AccountState }) {
+  const [toast, setToast] = useToast();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const signOut = () => {
+    setSigningOut(true);
+    void library
+      .signOut()
+      .then(() => setToast(accountMessage({ account: "signed-out" })))
+      .catch((error: unknown) => reportError(error))
+      .finally(() => setSigningOut(false));
+  };
+
+  return (
+    <section aria-labelledby="account" className="flex max-w-[460px] flex-col gap-4">
+      <h2 id="account" className={SECTION_HEADING}>
+        {t("settings.account")}
+      </h2>
+      {account.status === "signed-in" ? (
+        <>
+          <p className="m-0 flex flex-col text-[15px] text-ink-2">
+            {t("settings.account.signedInAs")}
+            <span className="text-[17px] font-bold break-all text-ink">{account.email}</span>
+          </p>
+          <p className="m-0 text-[15px] text-ink-2">{t("settings.account.signOutKeeps")}</p>
+          <Button variant="outline" className="self-start" disabled={signingOut} onClick={signOut}>
+            {t("settings.account.signOut")}
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="m-0 text-[15px] text-ink-2">{t("settings.account.signedOutBody")}</p>
+          <Link to="/sign-in" className={buttonVariants({ className: "self-start no-underline" })}>
+            {t("settings.account.signIn")}
+          </Link>
+        </>
+      )}
+      <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+        {toast}
+      </Toast>
     </section>
   );
 }

@@ -9,6 +9,8 @@ import { LibraryView } from "./views/library";
 import { NotesAndHighlightsView } from "./views/notes-and-highlights";
 import { ReaderView } from "./views/reader";
 import { SettingsView } from "./views/settings";
+import { SignInView } from "./views/sign-in";
+import { SignInLinkView } from "./views/sign-in-link";
 import { WelcomeView } from "./views/welcome";
 
 export function App() {
@@ -21,6 +23,9 @@ export function App() {
           <Route path="/settings" element={<SettingsView />} />
           <Route element={<NeedsLibrary />}>
             <Route path="/welcome" element={<WelcomeView />} />
+            <Route path="/sign-in" element={<SignInView />} />
+            {/* SIGN_IN_LINK_PATH: where the emailed link opens. */}
+            <Route path="/sign-in/link" element={<SignInLinkView />} />
             <Route path="/library" element={<LibraryView />} />
             <Route path="/import" element={<ImportView />} />
             <Route path="/notes" element={<NotesAndHighlightsView />} />
