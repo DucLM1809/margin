@@ -29,7 +29,6 @@ env:
   PROD_FLAG: ${{ github.event_name == 'push' && '--prod' || '' }}
   NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
   NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
-  NEONCTL: npx --yes neonctl@9.7.2
   PREVIEW_BRANCH: preview/pr-${{ github.event.pull_request.number }}
 
 jobs:
@@ -59,29 +58,12 @@ jobs:
         run: |
           if [ "$VERCEL_ENV" = production ]; then
             migrate_url=$(node -e "process.loadEnvFile('.vercel/.env.production.local'); process.stdout.write(process.env.DATABASE_URL_UNPOOLED ?? '')")
-            runtime_url=""
+            if [ -z "$migrate_url" ]; then echo "No DATABASE_URL_UNPOOLED for production" >&2; exit 1; fi
+            echo "::add-mask::$migrate_url"
+            echo "MIGRATE_DATABASE_URL=$migrate_url" >> "$GITHUB_ENV"
           else
-            created=false
-            if ! $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1; then
-              # Schema-only: no production rows reach a preview.
-              $NEONCTL branches create --name "$PREVIEW_BRANCH" --schema-only > /dev/null
-              created=true
-            fi
-            migrate_url=$($NEONCTL connection-string "$PREVIEW_BRANCH")
-            runtime_url=$($NEONCTL connection-string "$PREVIEW_BRANCH" --pooled)
-            # A schema-only copy has production's tables but an empty
-            # _prisma_migrations, so start it from an empty schema and let
-            # `migrate deploy` build it from every migration.
-            if [ "$created" = true ]; then
-              echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" |
-                DATABASE_URL="$migrate_url" pnpm --filter @margin/api exec prisma db execute --stdin
-            fi
+            .github/scripts/preview-database.sh ensure "$PREVIEW_BRANCH"
           fi
-          if [ -z "$migrate_url" ]; then echo "No database URL for $VERCEL_ENV" >&2; exit 1; fi
-          echo "::add-mask::$migrate_url"
-          [ -n "$runtime_url" ] && echo "::add-mask::$runtime_url"
-          echo "MIGRATE_DATABASE_URL=$migrate_url" >> "$GITHUB_ENV"
-          echo "PREVIEW_DATABASE_URL=$runtime_url" >> "$GITHUB_ENV"
 
       - name: Migrate the database
         run: pnpm --filter @margin/api exec prisma migrate deploy
@@ -136,8 +118,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      # A closed PR may have no merge ref left; its head commit stays.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: .github/scripts
       - name: Delete the PR's database branch
-        run: |
-          if $NEONCTL branches get "$PREVIEW_BRANCH" > /dev/null 2>&1; then
-            $NEONCTL branches delete "$PREVIEW_BRANCH"
-          fi
+        run: .github/scripts/preview-database.sh delete "$PREVIEW_BRANCH"
