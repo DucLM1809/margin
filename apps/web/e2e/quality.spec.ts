@@ -209,8 +209,8 @@ async function expectKeyboardReachable(page: Page) {
   expect([...unringed], "controls without a visible 2 px focus ring").toEqual([]);
 }
 
-/** Every quality check on the page as it stands. */
-async function expectPassesQualityChecks(page: Page) {
+/** Every quality check on the page as it stands; `keyboard: false` for a screen with no controls. */
+async function expectPassesQualityChecks(page: Page, { keyboard = true } = {}) {
   // A sheet rising into place is still fading in; check it where it settles.
   await page.evaluate(() =>
     Promise.all(
@@ -226,7 +226,7 @@ async function expectPassesQualityChecks(page: Page) {
   );
   expect(overflow, "sideways scrolling").toBeLessThanOrEqual(0);
   expect(await page.evaluate(elementsOutsideWindow), "content past the window's sides").toEqual([]);
-  await expectKeyboardReachable(page);
+  if (keyboard) await expectKeyboardReachable(page);
 }
 
 for (const width of WIDTHS) {
@@ -264,6 +264,37 @@ for (const width of WIDTHS) {
       await page.goto("/sign-in/link#token=no-longer-works");
       await expect(page.getByRole("heading", { name: "This link no longer works" })).toBeVisible();
       await expectPassesQualityChecks(page);
+    });
+
+    test("a sign-in link while it signs in, and when the API can't be reached", async ({
+      page,
+    }) => {
+      // Hold the first answer, so "Signing you in…" stays; then fail the next.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      await page.route("**/api/v1/auth/verify", async (route) => {
+        calls++;
+        if (calls === 1) await held;
+        await route.fulfill({ status: 503, json: {} });
+      });
+      await page.goto("/sign-in/link#token=held-then-failed");
+      await expect(page.getByRole("heading", { name: "Signing you in…" })).toBeVisible();
+      // Nothing to press while it signs in, so no keyboard pass.
+      await expectPassesQualityChecks(page, { keyboard: false });
+
+      release();
+      await expect(
+        page.getByRole("heading", { name: "Margin couldn’t sign you in" }),
+      ).toBeVisible();
+      await expectPassesQualityChecks(page);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Margin couldn’t sign you in" }),
+      ).toBeVisible();
+      expect(calls).toBe(2);
     });
 
     test("Settings, signed out and signed in", async ({ page }) => {

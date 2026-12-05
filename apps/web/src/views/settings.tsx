@@ -2,9 +2,8 @@ import type { AccountState, Library } from "@margin/core";
 import { Button, buttonVariants, Toast } from "@margin/ui";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { accountMessage } from "../account-notice";
 import { t } from "../i18n/t";
-import { useToast } from "../use-toast";
+import { FLOATING_TOAST, useToast } from "../use-toast";
 import { useLibraryLoad, type LibraryState } from "../library-context";
 import { usePrefersReducedMotion } from "../reading-style";
 import { AppShell, TITLE_HEADING } from "./app-shell";
@@ -86,7 +85,7 @@ function AccountSection({ library, account }: { library: Library; account: Accou
     setSigningOut(true);
     void library
       .signOut()
-      .then(() => setToast(accountMessage({ account: "signed-out" })))
+      .then(() => setToast(t("account.signedOut")))
       .catch((error: unknown) => reportError(error))
       .finally(() => setSigningOut(false));
   };
@@ -115,9 +114,7 @@ function AccountSection({ library, account }: { library: Library; account: Accou
           </Link>
         </>
       )}
-      <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-        {toast}
-      </Toast>
+      <Toast className={FLOATING_TOAST}>{toast}</Toast>
     </section>
   );
 }

@@ -23,9 +23,9 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
-import { accountMessage, accountNoticeIn } from "../account-notice";
+import { signedInIn } from "../account-notice";
 import { removedTitleIn } from "../removed-book";
-import { useToast } from "../use-toast";
+import { FLOATING_TOAST, useToast } from "../use-toast";
 import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone } from "./drop-zone";
@@ -72,7 +72,7 @@ function RemovedToast() {
   }, [justRemoved, location, navigate, setRemoved]);
 
   return (
-    <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
+    <Toast className={FLOATING_TOAST}>
       {removed === null ? null : (
         <>
           <span>{t("book.removed", { title: removed })}</span>
@@ -91,8 +91,8 @@ function AccountToast() {
   const location = useLocation();
   const navigate = useNavigate();
   const [message, setMessage] = useToast();
-  const notice = accountNoticeIn(location.state);
-  const arrived = notice === null ? null : accountMessage(notice);
+  const email = signedInIn(location.state);
+  const arrived = email === null ? null : t("account.signedIn", { email });
 
   useEffect(() => {
     if (arrived === null) return;
@@ -100,11 +100,7 @@ function AccountToast() {
     void navigate(location, { replace: true, state: null });
   }, [arrived, location, navigate, setMessage]);
 
-  return (
-    <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-      {message}
-    </Toast>
-  );
+  return <Toast className={FLOATING_TOAST}>{message}</Toast>;
 }
 
 function ShelfContent({ shelf }: { shelf: ShelfLoad }) {

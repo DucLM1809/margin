@@ -2,7 +2,7 @@ import { SIGN_IN_LINK_TOKEN } from "@margin/core/api";
 import { Button, buttonVariants, IndeterminateBar } from "@margin/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { signedInNotice, type SentLink } from "../account-notice";
+import type { SentLink, SignedInNotice } from "../account-notice";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { Underline } from "./underline";
@@ -41,21 +41,30 @@ export function SignInLinkView() {
     started.current = attempt;
     // The link is single-use: don't leave it in history to be opened again.
     window.history.replaceState(window.history.state, "", window.location.pathname);
-    void library.completeSignIn(token).then((outcome) => {
-      switch (outcome.status) {
-        case "signed-in":
-          void navigate("/library", { replace: true, state: signedInNotice(outcome.email) });
-          return;
-        case "link-not-valid":
-        case "failed":
-          setLanding({ status: outcome.status });
-          return;
-        default: {
-          const _exhaustive: never = outcome;
-          return _exhaustive;
+    void library
+      .completeSignIn(token)
+      .then((outcome) => {
+        switch (outcome.status) {
+          case "signed-in":
+            void navigate("/library", {
+              replace: true,
+              state: { signedIn: outcome.email } satisfies SignedInNotice,
+            });
+            return;
+          case "link-not-valid":
+          case "failed":
+            setLanding({ status: outcome.status });
+            return;
+          default: {
+            const _exhaustive: never = outcome;
+            return _exhaustive;
+          }
         }
-      }
-    });
+      })
+      .catch((error: unknown) => {
+        reportError(error);
+        setLanding({ status: "failed" });
+      });
   }, [library, navigate, token, attempt]);
 
   return (
@@ -125,14 +134,19 @@ function LinkNotValid() {
 
   const sendNew = async () => {
     setSending(true);
-    const address = await library.signInAddress();
-    const sent = address === null ? null : await library.requestSignInLink(address);
-    setSending(false);
-    if (address !== null && sent?.status === "sent") {
-      void navigate("/sign-in", { state: { sentTo: address } satisfies SentLink });
-    } else {
-      void navigate("/sign-in");
+    try {
+      const address = await library.signInAddress();
+      const sent = address === null ? null : await library.requestSignInLink(address);
+      if (sent?.status === "sent") {
+        void navigate("/sign-in", { state: { sentTo: sent.email } satisfies SentLink });
+        return;
+      }
+    } catch (error) {
+      reportError(error);
     }
+    // No address to send to, or it couldn't be sent: the email screen says why next time.
+    setSending(false);
+    void navigate("/sign-in");
   };
 
   return (

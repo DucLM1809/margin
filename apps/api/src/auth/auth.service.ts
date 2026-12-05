@@ -6,14 +6,15 @@ import {
   EmailAddress,
   type SessionResponse,
 } from "@margin/core/api";
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { Clock } from "../clock";
 import { Database } from "../database";
 import type { Env } from "../env";
 import type { Mailer } from "../mail";
-import { issueAccessToken } from "./access-token";
+import type { Prisma } from "../generated/prisma/client";
+import { issueAccessToken, type AccessClaims } from "./access-token";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
-import { hashOf, newSecret } from "./secrets";
+import { hashOf, ipKeyOf, newSecret } from "./secrets";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -52,6 +53,7 @@ export class AuthService {
   private readonly env: Env;
   private readonly mailer: Mailer;
   private readonly clock: Clock;
+  private readonly logger = new Logger(AuthService.name);
 
   constructor(
     @Inject(Database) private readonly database: Database,
@@ -71,7 +73,7 @@ export class AuthService {
     const db = this.database.forSignIn();
     const now = this.clock.now();
     const since = new Date(now.getTime() - HOUR);
-    const ipHash = hashOf(ip);
+    const ipHash = ipKeyOf({ ip, secret: this.env.AUTH_SECRET });
     const [toAddress, fromIp] = await Promise.all([
       db.magicLink.count({ where: { email, createdAt: { gt: since, lte: now } } }),
       db.magicLink.count({ where: { ipHash, createdAt: { gt: since, lte: now } } }),
@@ -110,7 +112,6 @@ export class AuthService {
     device: DeviceDescription;
   }): Promise<SignInOutcome> {
     const now = this.clock.now();
-    const refreshToken = newSecret();
     const signedIn = await this.database.forSignIn().$transaction(async (db) => {
       const tokenHash = hashOf(token);
       const used = await db.magicLink.updateMany({
@@ -128,29 +129,22 @@ export class AuthService {
       const { id: deviceId } = await db.device.create({
         data: { accountId: account.id, ...device, createdAt: now, lastSeenAt: now },
       });
-      await db.refreshToken.create({
-        data: {
-          accountId: account.id,
-          deviceId,
-          tokenHash: hashOf(refreshToken),
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + REFRESH_TOKEN_LIFETIME),
-        },
-      });
-      return { accountId: account.id, deviceId, email };
+      const claims = { accountId: account.id, deviceId };
+      const refreshToken = await issueRefreshToken({ db, claims, now });
+      return { claims, email, refreshToken };
     });
     if (!signedIn) return { status: "link-not-valid" };
-    return { status: "signed-in", session: await this.session({ ...signedIn, refreshToken, now }) };
+    return { status: "signed-in", session: await this.session({ ...signedIn, now }) };
   }
 
   /**
    * Swap a refresh token for a new one and a new access token. A refresh
    * token is taken once: one that comes back more than a minute after it was
-   * swapped has been copied, so the Device it belongs to is signed out for good.
+   * swapped has been copied, so the Device it belongs to is signed out for good
+   * (ADR-0008).
    */
   async refresh(token: string): Promise<RefreshOutcome> {
     const now = this.clock.now();
-    const refreshToken = newSecret();
     const refreshed = await this.database.forSignIn().$transaction(async (db) => {
       const stored = await db.refreshToken.findUnique({
         where: { tokenHash: hashOf(token) },
@@ -165,6 +159,10 @@ export class AuthService {
         const { rotatedAt } = await db.refreshToken.findUniqueOrThrow({ where: { id: stored.id } });
         if (rotatedAt === null || now.getTime() - rotatedAt.getTime() > REUSE_GRACE) {
           await db.device.update({ where: { id: stored.deviceId }, data: { revokedAt: now } });
+          this.logger.warn({
+            message: "a rotated refresh token came back; Device revoked",
+            deviceId: stored.deviceId,
+          });
           return null;
         }
         // The browser lost the answer (a reload mid-refresh) and kept the old
@@ -174,26 +172,15 @@ export class AuthService {
           data: { rotatedAt: now },
         });
       }
-      await db.refreshToken.create({
-        data: {
-          accountId: stored.accountId,
-          deviceId: stored.deviceId,
-          tokenHash: hashOf(refreshToken),
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + REFRESH_TOKEN_LIFETIME),
-        },
-      });
+      const claims = { accountId: stored.accountId, deviceId: stored.deviceId };
+      const refreshToken = await issueRefreshToken({ db, claims, now });
       await db.device.update({ where: { id: stored.deviceId }, data: { lastSeenAt: now } });
-      return {
-        accountId: stored.accountId,
-        deviceId: stored.deviceId,
-        email: stored.account.email,
-      };
+      return { claims, email: stored.account.email, refreshToken };
     });
     if (!refreshed) return { status: "signed-out" };
     return {
       status: "refreshed",
-      session: await this.session({ ...refreshed, refreshToken, now }),
+      session: await this.session({ ...refreshed, now }),
     };
   }
 
@@ -209,25 +196,45 @@ export class AuthService {
   }
 
   private async session({
-    accountId,
-    deviceId,
+    claims,
     email,
     refreshToken,
     now,
   }: {
-    accountId: string;
-    deviceId: string;
+    claims: AccessClaims;
     email: string;
     refreshToken: string;
     now: Date;
   }): Promise<Session> {
     const { accessToken, expiresAt } = await issueAccessToken({
-      claims: { accountId, deviceId },
+      claims,
       secret: this.env.AUTH_SECRET,
       now,
     });
     // Stored as an EmailAddress, so it parses as one.
     const account = { email: EmailAddress.parse(email) };
-    return { accessToken, expiresAt, account, deviceId, refreshToken };
+    return { accessToken, expiresAt, account, deviceId: claims.deviceId, refreshToken };
   }
+}
+
+/** Issue a Device a new refresh token, valid for REFRESH_TOKEN_LIFETIME; only its hash is kept. */
+async function issueRefreshToken({
+  db,
+  claims,
+  now,
+}: {
+  db: Prisma.TransactionClient;
+  claims: AccessClaims;
+  now: Date;
+}): Promise<string> {
+  const token = newSecret();
+  await db.refreshToken.create({
+    data: {
+      ...claims,
+      tokenHash: hashOf(token),
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + REFRESH_TOKEN_LIFETIME),
+    },
+  });
+  return token;
 }

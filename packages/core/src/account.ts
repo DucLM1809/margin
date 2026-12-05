@@ -6,6 +6,7 @@ import {
   type DeviceDescription,
   type EmailAddress as Email,
 } from "./api/auth";
+import type { Library } from "./library";
 import type { MarginDatabase } from "./storage";
 
 /** Whether this Device is signed in to an Account, and as which address. */
@@ -13,7 +14,8 @@ export type AccountState = { status: "signed-out" } | { status: "signed-in"; ema
 
 /** How asking for a sign-in link went. */
 export type SignInLinkOutcome =
-  | { status: "sent" }
+  /** Sent to the address as the Account knows it (trimmed, lower-cased). */
+  | { status: "sent"; email: Email }
   /** Too many links were asked for that address, or from this network, in the last hour. */
   | { status: "rate-limited" }
   | { status: "not-an-address" }
@@ -40,16 +42,17 @@ const REQUEST_TIMEOUT = 15 * 1000;
 /** Refreshes from every tab of this origin take turns: they share one refresh cookie. */
 const REFRESH_LOCK = "margin-auth-refresh";
 
-/** The Account part of the Library (see Library for what each does). */
-export interface Account {
-  account(): AccountState;
-  onAccountChange(listener: (state: AccountState) => void): () => void;
-  requestSignInLink(email: string): Promise<SignInLinkOutcome>;
-  signInAddress(): Promise<Email | null>;
-  completeSignIn(token: string): Promise<SignInOutcome>;
-  checkAccount(): Promise<AccountState>;
-  signOut(): Promise<void>;
-}
+/** The Account part of the Library. */
+export type Account = Pick<
+  Library,
+  | "account"
+  | "onAccountChange"
+  | "requestSignInLink"
+  | "signInAddress"
+  | "completeSignIn"
+  | "checkAccount"
+  | "signOut"
+>;
 
 /**
  * This Device's Account: its state, kept in the library's database, and its
@@ -146,7 +149,7 @@ export async function openAccount({
       const response = await post({ path: AUTH_PATHS.magicLink, body: { email: address.data } });
       if (response?.status === 202) {
         await write(() => db.settings.put({ key: "signInAddress", value: address.data }));
-        return { status: "sent" };
+        return { status: "sent", email: address.data };
       }
       return response?.status === 429 ? { status: "rate-limited" } : { status: "failed" };
     },
@@ -157,6 +160,8 @@ export async function openAccount({
     },
 
     async completeSignIn(token) {
+      // Signing in again replaces this Device's session; end the old one first.
+      if (state.status === "signed-in") await post({ path: AUTH_PATHS.logout });
       const response = await post({ path: AUTH_PATHS.verify, body: { token, device } });
       if (response?.status === 401) return { status: "link-not-valid" };
       const signedIn = response?.ok ? await sessionIn(response) : null;

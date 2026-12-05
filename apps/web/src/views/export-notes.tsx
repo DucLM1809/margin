@@ -4,7 +4,7 @@ import { useId } from "react";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { saveTextFile } from "../save-file";
-import { useToast } from "../use-toast";
+import { FLOATING_TOAST, useToast } from "../use-toast";
 
 /**
  * Whether there is anything to Export: Highlights still being counted, none,
@@ -83,9 +83,7 @@ export function ExportNotesButton({
           {t("export.nothing")}
         </p>
       ) : null}
-      <Toast className="pointer-events-none fixed inset-x-0 bottom-6 z-30 flex justify-center px-4">
-        {toast}
-      </Toast>
+      <Toast className={FLOATING_TOAST}>{toast}</Toast>
     </div>
   );
 }

@@ -244,7 +244,8 @@ export const en = {
   "settings.readingDefaults.body":
     "Every book opens with these. Change them here or from Aa while you read.",
   "settings.account": "Account",
-  "settings.account.signedOutBody": "Sign in to keep your devices in step.",
+  "settings.account.signedOutBody":
+    "Margin works fully without an account. Sign in with a link sent to your email.",
   "settings.account.signIn": "Sign in",
   "settings.account.signedInAs": "Signed in as",
   "settings.account.signOut": "Sign out",

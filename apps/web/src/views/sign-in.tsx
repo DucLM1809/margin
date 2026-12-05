@@ -123,9 +123,14 @@ function EmailStep({
     event.preventDefault();
     if (sending) return;
     setSending(true);
-    const outcome = await library.requestSignInLink(email);
+    const outcome = await library
+      .requestSignInLink(email)
+      .catch((error: unknown): SignInLinkOutcome => {
+        reportError(error);
+        return { status: "failed" };
+      });
     setSending(false);
-    if (outcome.status === "sent") onSent(email.trim().toLowerCase());
+    if (outcome.status === "sent") onSent(outcome.email);
     else onProblem(outcome.status);
   };
 

@@ -49,7 +49,7 @@ describe("the Account", () => {
     const states = accountStates(library);
     const email = newAddress();
 
-    expect(await library.requestSignInLink(email)).toEqual({ status: "sent" });
+    expect(await library.requestSignInLink(email)).toEqual({ status: "sent", email });
     const signedIn = await library.completeSignIn(await lastSignInToken(email));
 
     expect(signedIn).toEqual({ status: "signed-in", email });
@@ -61,7 +61,10 @@ describe("the Account", () => {
     const library = await freshLibrary();
     const email = newAddress();
 
-    await library.requestSignInLink(`  ${email.toUpperCase()}`);
+    expect(await library.requestSignInLink(`  ${email.toUpperCase()}`)).toEqual({
+      status: "sent",
+      email,
+    });
     await library.completeSignIn(await lastSignInToken(email));
 
     expect(library.account()).toEqual({ status: "signed-in", email });
@@ -134,6 +137,19 @@ describe("the Account", () => {
 
     expect(reopened.account()).toEqual({ status: "signed-out" });
     expect(await reopened.checkAccount()).toEqual({ status: "signed-out" });
+  });
+
+  it("can sign in as another address while signed in, keeping the new session", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    await signIn(library);
+    const second = newAddress();
+
+    await signIn(library, second);
+    library.close();
+    const reopened = await freshLibrary(name);
+
+    expect(await reopened.checkAccount()).toEqual({ status: "signed-in", email: second });
   });
 
   it("can sign in again after signing out", async () => {

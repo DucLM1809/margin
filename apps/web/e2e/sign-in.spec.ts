@@ -145,7 +145,7 @@ test("Settings offers sign-in when signed out, and Sign out keeps every book", a
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
   await expect(books).toHaveCount(1);
   await page.goto("/settings");
-  await expect(accountSection(page)).toContainText("Sign in to keep your devices in step.");
+  await expect(accountSection(page)).toContainText("Margin works fully without an account.");
   await expectNoSeriousAxeIssues(page);
   await accountSection(page).getByRole("link", { name: "Sign in" }).click();
   await expect(heading(page, "Sign in")).toBeVisible();

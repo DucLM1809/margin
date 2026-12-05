@@ -6,4 +6,4 @@ The Sync spec (#85) stores refresh tokens and sign-in link tokens hashed with Ar
 
 - A stolen database copy gives no usable token: the hashes can't be reversed, and each token is single-use or short-lived anyway.
 - If a secret a person chooses ever arrives (a password), it gets a slow hash of its own; this decision covers only server-made random tokens.
-- A refresh token that comes back within a minute of being rotated is taken back rather than revoking the Device: a reload during a refresh can lose the answer and keep the old cookie. Later than that, it revokes the Device, as the spec asks.
+- The IP addresses kept for the per-IP rate limit are stored as an HMAC keyed with the API's secret, not a plain hash: there are few enough IPv4 addresses to hash them all.

@@ -23,7 +23,7 @@ model Account {
   refreshTokens RefreshToken[]
 }
 
-/// One browser signed in to an Account. Signing out revokes it for good;
+/// A Device (CONTEXT.md) signed in to an Account. Signing out revokes it for good;
 /// signing in again registers a new one.
 model Device {
   id         String    @id @default(uuid()) @db.Uuid
@@ -48,7 +48,7 @@ model MagicLink {
   id        String    @id @default(uuid()) @db.Uuid
   email     String
   tokenHash String    @unique
-  /// Hash of the address that asked for it, for the per-IP rate limit.
+  /// Keyed hash (HMAC) of the IP address that asked for it, for the per-IP rate limit.
   ipHash    String
   createdAt DateTime
   expiresAt DateTime
