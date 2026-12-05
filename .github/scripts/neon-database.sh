@@ -20,14 +20,35 @@
 # `migrate deploy` builds it from every migration. Every call that writes
 # refuses the project's default branch, which production runs on.
 set -euo pipefail
+shopt -s inherit_errexit
 
 command=$1
 name=${2:-}
 base="https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID"
 
+# Call the Neon API and print the response body. A 423 means an operation on
+# the project, such as a branch still being created, is running; wait and
+# try again. Any other error status fails with Neon's message.
 neon() {
-  curl --silent --show-error --fail-with-body \
-    -H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json" "$@"
+  local attempt response status
+  for attempt in 1 2 3 4 5 6 7 8; do
+    response=$(curl --silent --show-error --write-out '\n%{http_code}' \
+      -H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json" "$@") || return 1
+    status=${response##*$'\n'}
+    response=${response%$'\n'*}
+    if [ "$status" = 423 ]; then
+      sleep $((attempt * 2))
+      continue
+    fi
+    if [ "$status" -ge 400 ]; then
+      echo "Neon API returned $status: $response" >&2
+      return 1
+    fi
+    printf '%s\n' "$response"
+    return 0
+  done
+  echo "Neon API still locked after $attempt attempts" >&2
+  return 1
 }
 
 # Print the connection URI of database $2 on branch $1, as its owner;
