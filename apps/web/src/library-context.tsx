@@ -1,5 +1,6 @@
 import {
   openLibrary,
+  type AccountState,
   type Book,
   type ImportOutcome,
   type Library,
@@ -13,6 +14,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { Splash } from "./views/splash";
@@ -73,6 +75,8 @@ export interface LibraryState {
   needsWelcome: boolean;
   /** Record that the welcome has been shown, so later launches go straight to the library. */
   markWelcomed: () => void;
+  /** Whether this Device is signed in to an Account, kept up to date. */
+  account: AccountState;
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
@@ -236,6 +240,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void openedLibrary.markWelcomed().catch(() => {});
   }, [openedLibrary]);
 
+  const account = useAccount(openedLibrary);
+
   const shelfLoad = useMemo((): ShelfLoad => {
     switch (shelf.status) {
       case "loading":
@@ -271,6 +277,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             setFavorite,
             changeReadingSettings,
             markWelcomed,
+            account,
           },
         };
       default: {
@@ -289,10 +296,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setFavorite,
     changeReadingSettings,
     markWelcomed,
+    account,
   ]);
 
   if (!load) return <Splash />;
   return <LibraryContext value={load}>{children}</LibraryContext>;
+}
+
+const SIGNED_OUT: AccountState = { status: "signed-out" };
+
+/** The open library's Account state, kept up to date; signed out until it opens. */
+function useAccount(library: Library | undefined): AccountState {
+  const subscribe = useCallback(
+    (onChange: () => void) => library?.onAccountChange(onChange) ?? (() => {}),
+    [library],
+  );
+  return useSyncExternalStore(subscribe, () => library?.account() ?? SIGNED_OUT);
 }
 
 /** Whether the library opened or failed to; for views that show the failure. */

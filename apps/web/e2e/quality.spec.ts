@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import { lastLink, newAddress } from "./mail-sink";
 import {
   dragOver,
   highlight,
@@ -14,7 +15,7 @@ import {
 } from "./highlighting";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
-// Phases 1 and 2:
+// Phases 1 to 3:
 // axe-core, layout from 360 px to the desktop artboards, and a keyboard-only pass.
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -208,8 +209,8 @@ async function expectKeyboardReachable(page: Page) {
   expect([...unringed], "controls without a visible 2 px focus ring").toEqual([]);
 }
 
-/** Every quality check on the page as it stands. */
-async function expectPassesQualityChecks(page: Page) {
+/** Every quality check on the page as it stands; `keyboard: false` for a screen with no controls. */
+async function expectPassesQualityChecks(page: Page, { keyboard = true } = {}) {
   // A sheet rising into place is still fading in; check it where it settles.
   await page.evaluate(() =>
     Promise.all(
@@ -225,7 +226,7 @@ async function expectPassesQualityChecks(page: Page) {
   );
   expect(overflow, "sideways scrolling").toBeLessThanOrEqual(0);
   expect(await page.evaluate(elementsOutsideWindow), "content past the window's sides").toEqual([]);
-  await expectKeyboardReachable(page);
+  if (keyboard) await expectKeyboardReachable(page);
 }
 
 for (const width of WIDTHS) {
@@ -239,6 +240,78 @@ for (const width of WIDTHS) {
     test("welcome", async ({ page }) => {
       await page.goto("/");
       await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("sign-in: email, its error, Check your inbox, and a link that no longer works", async ({
+      page,
+    }) => {
+      await page.goto("/sign-in");
+      const email = page.getByRole("textbox", { name: "Email" });
+      await expect(email).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await email.fill("not an address");
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("alert")).toHaveText(/doesn’t look like an email address/);
+      await expectPassesQualityChecks(page);
+
+      await email.fill(newAddress());
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      await page.goto("/sign-in/link#token=no-longer-works");
+      await expect(page.getByRole("heading", { name: "This link no longer works" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+    });
+
+    test("a sign-in link while it signs in, and when the API can't be reached", async ({
+      page,
+    }) => {
+      // Hold the first answer, so "Signing you in…" stays; then fail the next.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      await page.route("**/api/v1/auth/verify", async (route) => {
+        calls++;
+        if (calls === 1) await held;
+        await route.fulfill({ status: 503, json: {} });
+      });
+      await page.goto("/sign-in/link#token=held-then-failed");
+      await expect(page.getByRole("heading", { name: "Signing you in…" })).toBeVisible();
+      // Nothing to press while it signs in, so no keyboard pass.
+      await expectPassesQualityChecks(page, { keyboard: false });
+
+      release();
+      await expect(
+        page.getByRole("heading", { name: "Margin couldn’t sign you in" }),
+      ).toBeVisible();
+      await expectPassesQualityChecks(page);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Margin couldn’t sign you in" }),
+      ).toBeVisible();
+      expect(calls).toBe(2);
+    });
+
+    test("Settings, signed out and signed in", async ({ page }) => {
+      await page.goto("/settings");
+      const account = page.getByRole("region", { name: "Account" });
+      await expect(account.getByRole("link", { name: "Sign in" })).toBeVisible();
+      await expectPassesQualityChecks(page);
+
+      const address = newAddress();
+      await account.getByRole("link", { name: "Sign in" }).click();
+      await page.getByRole("textbox", { name: "Email" }).fill(address);
+      await page.getByRole("button", { name: "Send link" }).click();
+      await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+      await page.goto(await lastLink(page, address));
+      await expect(page.getByRole("status").filter({ hasText: "Signed in as" })).toBeVisible();
+      await page.goto("/settings");
+      await expect(account.getByRole("button", { name: "Sign out" })).toBeVisible();
       await expectPassesQualityChecks(page);
     });
 

@@ -12,7 +12,9 @@ name: Deploy
 # direct URL from .github/scripts/neon-database.sh (Vercel's copy is sensitive,
 # so `vercel pull` can't read it).
 #
-# Needs secrets NEON_API_KEY and NEON_PROJECT_ID besides the Vercel ones.
+# Needs secrets NEON_API_KEY and NEON_PROJECT_ID besides the Vercel ones. The
+# Vercel project's own environment (Production and Preview) needs AUTH_SECRET,
+# RESEND_API_KEY and MAIL_FROM for sign-in; without them the API won't start.
 
 on:
   pull_request:

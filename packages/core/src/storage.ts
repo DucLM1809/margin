@@ -71,7 +71,11 @@ export type SettingRecord =
   /** The Reading settings; the value is parsed on the way out, as an older version may have saved it. */
   | { key: "reading"; value: unknown }
   /** Present once the welcome has been shown on this Device. */
-  | { key: "welcomed"; value: true };
+  | { key: "welcomed"; value: true }
+  /** The Account this Device is signed in to, and its Device id; parsed on the way out. */
+  | { key: "account"; value: unknown }
+  /** The address a sign-in link was last sent to, until sign-in; parsed on the way out. */
+  | { key: "signInAddress"; value: unknown };
 
 /** A change waiting to sync, in the order made (`seq`). */
 export type OutboxRecord = PendingChange & { seq: number };

@@ -12,7 +12,10 @@ export interface ScopedModel {
  * A model missing here can't be queried through an Account's client at all,
  * so a new model fails closed until it is listed.
  */
-export const ACCOUNT_SCOPED_MODELS: Partial<Record<Prisma.ModelName, ScopedModel>> = {};
+export const ACCOUNT_SCOPED_MODELS: Partial<Record<Prisma.ModelName, ScopedModel>> = {
+  Device: { tombstones: false },
+  RefreshToken: { tombstones: false },
+};
 
 const scopedModels = new Map<string, ScopedModel>(Object.entries(ACCOUNT_SCOPED_MODELS));
 

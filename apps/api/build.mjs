@@ -1,6 +1,7 @@
 // Bundles the Vercel Function entry (src/vercel.ts) with the workspace code it
 // imports (@margin/core's TypeScript source, the generated Prisma client) into
-// dist/vercel.mjs. npm dependencies stay external; Vercel traces them.
+// dist/vercel.mjs, or the file named by the first argument. npm dependencies
+// stay external; Vercel traces them.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -10,7 +11,7 @@ const external = Object.keys(pkg.dependencies).filter((name) => !name.startsWith
 
 await build({
   entryPoints: ["src/vercel.ts"],
-  outfile: "dist/vercel.mjs",
+  outfile: process.argv[2] ?? "dist/vercel.mjs",
   bundle: true,
   platform: "node",
   format: "esm",

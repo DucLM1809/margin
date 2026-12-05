@@ -1,3 +1,12 @@
+import {
+  openAccount,
+  type AccountState,
+  type SignInLinkOutcome,
+  type SignInOutcome,
+} from "./account";
+import { API_BASE_PATH } from "./api";
+import type { EmailAddress } from "./api/auth";
+import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
@@ -174,6 +183,40 @@ export interface Library {
   needsWelcome(): Promise<boolean>;
   /** Record that the welcome has been shown, so later launches skip it. */
   markWelcomed(): Promise<void>;
+  /**
+   * Whether this Device is signed in to an Account, and as which address.
+   * Read from this Device when the library opens; `checkAccount` asks the API.
+   */
+  account(): AccountState;
+  /**
+   * Call `listener` with the Account state now and whenever it changes, until
+   * the returned function is called.
+   */
+  onAccountChange(listener: (state: AccountState) => void): () => void;
+  /**
+   * Email a sign-in link to an address; it works once, for 15 minutes. The
+   * answer is the same whether or not the address has an Account yet.
+   */
+  requestSignInLink(email: string): Promise<SignInLinkOutcome>;
+  /** The address a sign-in link was last sent to from this Device, until it signs in. */
+  signInAddress(): Promise<EmailAddress | null>;
+  /**
+   * Sign in with the token of a link sent to the reader's email, registering
+   * this Device on the Account (made on its first sign-in).
+   */
+  completeSignIn(token: string): Promise<SignInOutcome>;
+  /**
+   * Ask the API whether this Device is still signed in, renewing its session.
+   * A Device whose session has ended (signed out elsewhere) becomes signed
+   * out; one that can't reach the API stays as it was. The library also does
+   * this when it opens.
+   */
+  checkAccount(): Promise<AccountState>;
+  /**
+   * Take this Device off its Account. Every Book, Highlight, Note, Bookmark
+   * and Reading position stays on the Device.
+   */
+  signOut(): Promise<void>;
   /** A Book's cover image, or null when it has a Generated cover or is removed. */
   cover(bookId: string): Promise<Blob | null>;
   /**
@@ -192,6 +235,8 @@ export interface Library {
 export interface OpenLibraryOptions {
   /** Storage name; defaults to the app's library. Tests pass a unique one. */
   name?: string;
+  /** Where the API is; defaults to its base path on this origin (ADR-0006). */
+  apiBase?: string;
 }
 
 const DEFAULT_NAME = "margin";
@@ -212,6 +257,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     writes = done.catch(() => {});
     return done;
   }
+
+  const account = await openAccount({
+    db,
+    apiBase: options.apiBase ?? API_BASE_PATH,
+    device: describeDevice(navigator),
+    write,
+  });
+  // Renew the session in the background: the library works without it.
+  void account.checkAccount().catch(() => {});
 
   // Strictly increasing, so the order Books were added or opened in is never a tie.
   let lastStamp = 0;
@@ -488,6 +542,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   }
 
   return {
+    ...account,
     async books() {
       return (await listBooks())
         .sort((a, b) => a.record.addedAt - b.record.addedAt)

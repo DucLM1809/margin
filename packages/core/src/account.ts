@@ -1,0 +1,203 @@
+import { z } from "zod";
+import {
+  AUTH_PATHS,
+  EmailAddress,
+  SessionResponse,
+  type DeviceDescription,
+  type EmailAddress as Email,
+} from "./api/auth";
+import type { Library } from "./library";
+import type { MarginDatabase } from "./storage";
+
+/** Whether this Device is signed in to an Account, and as which address. */
+export type AccountState = { status: "signed-out" } | { status: "signed-in"; email: Email };
+
+/** How asking for a sign-in link went. */
+export type SignInLinkOutcome =
+  /** Sent to the address as the Account knows it (trimmed, lower-cased). */
+  | { status: "sent"; email: Email }
+  /** Too many links were asked for that address, or from this network, in the last hour. */
+  | { status: "rate-limited" }
+  | { status: "not-an-address" }
+  /** The API couldn't be reached, or failed. */
+  | { status: "failed" };
+
+/** How completing sign-in with a link's token went. */
+export type SignInOutcome =
+  | { status: "signed-in"; email: Email }
+  /** The link expired, was used already, or was never sent. */
+  | { status: "link-not-valid" }
+  /** The API couldn't be reached, or failed. */
+  | { status: "failed" };
+
+/** What this Device keeps about its Account: settings key "account". */
+const StoredAccount = z.object({ email: EmailAddress, deviceId: z.uuid() });
+
+/** A session is refreshed this long before its access token runs out (ms). */
+const REFRESH_MARGIN = 60 * 1000;
+
+/** How long a request to the API may take before it counts as unreachable (ms). */
+const REQUEST_TIMEOUT = 15 * 1000;
+
+/** Refreshes from every tab of this origin take turns: they share one refresh cookie. */
+const REFRESH_LOCK = "margin-auth-refresh";
+
+/** The Account part of the Library. */
+export type Account = Pick<
+  Library,
+  | "account"
+  | "onAccountChange"
+  | "requestSignInLink"
+  | "signInAddress"
+  | "completeSignIn"
+  | "checkAccount"
+  | "signOut"
+>;
+
+/**
+ * This Device's Account: its state, kept in the library's database, and its
+ * session with the API. The access token stays in memory; the refresh token
+ * is an httpOnly cookie the browser keeps, so a reload restores the session.
+ */
+export async function openAccount({
+  db,
+  apiBase,
+  device,
+  write,
+}: {
+  db: MarginDatabase;
+  /** Where the API is, such as "/api/v1" on this origin. */
+  apiBase: string;
+  /** How this Device introduces itself when it signs in. */
+  device: DeviceDescription;
+  /** The library's write queue, so Account writes keep their order with the rest. */
+  write: <T>(change: () => Promise<T>) => Promise<T>;
+}): Promise<Account> {
+  const stored = StoredAccount.safeParse((await db.settings.get("account"))?.value);
+  let state: AccountState = stored.success
+    ? { status: "signed-in", email: stored.data.email }
+    : { status: "signed-out" };
+  let session: { accessToken: string; expiresAt: number } | null = null;
+  // Counts sign-ins and sign-outs, so a refresh that answers after one doesn't undo it.
+  let epoch = 0;
+  let checking: Promise<AccountState> | null = null;
+  const listeners = new Set<(state: AccountState) => void>();
+
+  function setState(next: AccountState): void {
+    state = next;
+    for (const listener of listeners) listener(state);
+  }
+
+  /** POST to the API; null when it can't be reached. */
+  async function post({ path, body }: { path: string; body?: unknown }): Promise<Response | null> {
+    try {
+      return await fetch(`${apiBase}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+        credentials: "include",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function sessionIn(response: Response): Promise<SessionResponse | null> {
+    const parsed = SessionResponse.safeParse(await response.json().catch(() => null));
+    return parsed.success ? parsed.data : null;
+  }
+
+  async function forget(): Promise<void> {
+    epoch++;
+    session = null;
+    await write(() => db.settings.delete("account"));
+    if (state.status !== "signed-out") setState({ status: "signed-out" });
+  }
+
+  async function refresh(): Promise<AccountState> {
+    if (state.status === "signed-out") return state;
+    const started = epoch;
+    const response = await inTurn(async () => {
+      // Another tab may have refreshed while this one waited its turn; the
+      // cookie it got is this one's too, so refreshing again is safe.
+      if (session && session.expiresAt - Date.now() > REFRESH_MARGIN) return null;
+      return post({ path: AUTH_PATHS.refresh });
+    });
+    if (started !== epoch || response === null) return state;
+    if (response.status === 401) {
+      await forget();
+      return state;
+    }
+    const refreshed = response.ok ? await sessionIn(response) : null;
+    if (refreshed && started === epoch) session = refreshed;
+    return state;
+  }
+
+  return {
+    account: () => state,
+
+    onAccountChange(listener) {
+      listeners.add(listener);
+      listener(state);
+      return () => listeners.delete(listener);
+    },
+
+    async requestSignInLink(email) {
+      const address = EmailAddress.safeParse(email);
+      if (!address.success) return { status: "not-an-address" };
+      const response = await post({ path: AUTH_PATHS.magicLink, body: { email: address.data } });
+      if (response?.status === 202) {
+        await write(() => db.settings.put({ key: "signInAddress", value: address.data }));
+        return { status: "sent", email: address.data };
+      }
+      return response?.status === 429 ? { status: "rate-limited" } : { status: "failed" };
+    },
+
+    async signInAddress() {
+      const address = EmailAddress.safeParse((await db.settings.get("signInAddress"))?.value);
+      return address.success ? address.data : null;
+    },
+
+    async completeSignIn(token) {
+      // Signed in already, the refresh cookie goes with this request, and the
+      // API signs out the earlier Device once the new sign-in has worked.
+      const response = await post({ path: AUTH_PATHS.verify, body: { token, device } });
+      if (response?.status === 401) return { status: "link-not-valid" };
+      const signedIn = response?.ok ? await sessionIn(response) : null;
+      if (!signedIn) return { status: "failed" };
+      epoch++;
+      const { accessToken, expiresAt, account, deviceId } = signedIn;
+      session = { accessToken, expiresAt };
+      await write(() =>
+        db.transaction("rw", db.settings, async () => {
+          await db.settings.put({ key: "account", value: { email: account.email, deviceId } });
+          await db.settings.delete("signInAddress");
+        }),
+      );
+      setState({ status: "signed-in", email: account.email });
+      return { status: "signed-in", email: account.email };
+    },
+
+    checkAccount() {
+      if (state.status === "signed-out") return Promise.resolve(state);
+      checking ??= refresh().finally(() => {
+        checking = null;
+      });
+      return checking;
+    },
+
+    async signOut() {
+      // Signed out here whether or not the API hears of it.
+      await post({ path: AUTH_PATHS.logout });
+      await forget();
+    },
+  };
+}
+
+/** Run `task` when no other tab of this origin is refreshing. */
+async function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  // Without Web Locks (older browsers), tabs refresh as they please.
+  if (typeof navigator.locks === "undefined") return task();
+  return navigator.locks.request(REFRESH_LOCK, task);
+}

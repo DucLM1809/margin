@@ -11,3 +11,66 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+/// Whose Devices sync together; known by the email address it signs in with.
+model Account {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// Trimmed and lower-cased (EmailAddress in @margin/core/api).
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  devices       Device[]
+  refreshTokens RefreshToken[]
+}
+
+/// A Device (CONTEXT.md) signed in to an Account. Signing out revokes it for good;
+/// signing in again registers a new one.
+model Device {
+  id         String    @id @default(uuid()) @db.Uuid
+  accountId  String    @db.Uuid
+  /// As the Device introduced itself, such as "Chrome on Mac".
+  name       String
+  /// phone, tablet or computer (DeviceKind in @margin/core/api).
+  kind       String
+  createdAt  DateTime
+  lastSeenAt DateTime
+  revokedAt  DateTime?
+
+  account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([accountId])
+}
+
+/// A sign-in link sent to an address, which may not have an Account yet.
+/// Only the token's hash is kept.
+model MagicLink {
+  id        String    @id @default(uuid()) @db.Uuid
+  email     String
+  tokenHash String    @unique
+  /// Keyed hash (HMAC) of the IP address that asked for it, for the per-IP rate limit.
+  ipHash    String
+  createdAt DateTime
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([email, createdAt])
+  @@index([ipHash, createdAt])
+}
+
+/// A Device's refresh token. Refreshing rotates it: the old one is marked
+/// rotated and a new one issued. Only the token's hash is kept.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  accountId String    @db.Uuid
+  deviceId  String    @db.Uuid
+  tokenHash String    @unique
+  createdAt DateTime
+  expiresAt DateTime
+  rotatedAt DateTime?
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+}

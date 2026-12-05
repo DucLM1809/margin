@@ -1,5 +1,11 @@
 import { afterEach, vi } from "vitest";
-import { openLibrary, type Book, type Library, type ReadingBook } from "../src/index";
+import {
+  openLibrary,
+  type Book,
+  type Library,
+  type OpenLibraryOptions,
+  type ReadingBook,
+} from "../src/index";
 
 const opened = new Map<string, Library[]>();
 
@@ -7,8 +13,11 @@ const opened = new Map<string, Library[]>();
  * A Library on its own empty database and OPFS directory, destroyed after the
  * test. Passing the name of one already opened reopens that library.
  */
-export async function freshLibrary(name = `test-${crypto.randomUUID()}`): Promise<Library> {
-  const library = await openLibrary({ name });
+export async function freshLibrary(
+  name = `test-${crypto.randomUUID()}`,
+  options: Omit<OpenLibraryOptions, "name"> = {},
+): Promise<Library> {
+  const library = await openLibrary({ ...options, name });
   opened.set(name, [...(opened.get(name) ?? []), library]);
   return library;
 }

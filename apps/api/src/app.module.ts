@@ -1,15 +1,27 @@
 import { Module, type DynamicModule } from "@nestjs/common";
+import { AuthController } from "./auth/auth.controller";
+import { AUTH_CONTEXT, AuthService, type AuthContext } from "./auth/auth.service";
 import { Database } from "./database";
-import type { Env } from "./env";
 import { HealthController } from "./health.controller";
+
+/** What the API is made of: its environment, its email and its clock. */
+export type AppContext = AuthContext & {
+  /** More modules, such as the test-only mail sink. */
+  modules?: DynamicModule[];
+};
 
 @Module({})
 export class AppModule {
-  static register(env: Env): DynamicModule {
+  static register({ modules = [], ...context }: AppContext): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController],
-      providers: [{ provide: Database, useFactory: () => new Database(env) }],
+      imports: modules,
+      controllers: [HealthController, AuthController],
+      providers: [
+        { provide: Database, useFactory: () => new Database(context.env) },
+        { provide: AUTH_CONTEXT, useValue: context },
+        AuthService,
+      ],
     };
   }
 }
