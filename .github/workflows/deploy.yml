@@ -22,9 +22,13 @@ on:
   push:
     branches: [main]
 
+# One group per PR, and one for main. A merged PR's close event runs with
+# github.ref set to main, as the push to main does; sharing main's group, its
+# database cleanup was cancelled by that push and left the PR's Neon branch
+# behind. Cleanup itself is never cancelled.
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
 
 env:
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
