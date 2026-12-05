@@ -1,14 +1,19 @@
 import {
   ContentHash,
   DeviceId,
-  isNewerPosition,
+  DeviceKind,
+  isNewerChange,
   SyncCursor,
   type BookIdChange,
+  type ChangeStamp,
   type PullQuery,
   type PullResponse,
+  type PushedBook,
+  type PushedBookChange,
   type PushRequest,
   type PushResponse,
   type SyncedBook,
+  type SyncedBookStatus,
   type SyncedReadingPosition,
 } from "@margin/core/api";
 import { Inject, Injectable } from "@nestjs/common";
@@ -17,7 +22,10 @@ import { AUTH_CONTEXT, type AuthContext } from "../auth/auth.service";
 import type { Clock } from "../clock";
 import { Database } from "../database";
 import type { Book, ReadingPosition } from "../generated/prisma/client";
-import { ChangeEntity } from "../generated/prisma/enums";
+import { BookStatus, ChangeEntity } from "../generated/prisma/enums";
+
+/** An Account's view of the database, or a transaction on it. */
+type AccountDatabase = ReturnType<Database["forAccount"]>;
 
 /** How a push went: stored whole, or refused whole. */
 export type PushOutcome = { status: "pushed"; response: PushResponse } | { status: "conflict" };
@@ -40,8 +48,9 @@ export class SyncService {
   /**
    * Store what a Device pushed, in one transaction: every record or none.
    * A Book whose content hash the Account knows keeps the id it is known by;
-   * a Reading position is kept only when it is newer than the one stored.
-   * Every record that changes is appended to the change log.
+   * a change to a Book's field, or a Reading position, is kept only when it
+   * is newer than the one stored. Every record that changes is appended to
+   * the change log.
    */
   async push({
     claims,
@@ -75,19 +84,42 @@ export class SyncService {
           }
           // An id the Account already uses for another file.
           if (await tx.book.findFirst({ where: { id: book.id } })) throw new PushConflict();
-          await tx.book.create({ data: { ...bookData(book), accountId, createdAt: now } });
+          await tx.book.create({
+            data: {
+              ...newBookData({ book, deviceId: claims.deviceId }),
+              accountId,
+              createdAt: now,
+            },
+          });
           keptId.set(book.id, book.id);
           changes.push({ entity: ChangeEntity.book, entityId: book.id });
         }
 
-        const kept: SyncedReadingPosition[] = [];
+        // Books whose stored field won over a change pushed to it.
+        const keptBooks = new Set<string>();
+        for (const pushed of request.bookChanges) {
+          const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
+          const stored = await tx.book.findFirst({ where: { id: bookId } });
+          if (!stored) throw new PushConflict();
+          const change = { updatedAt: pushed.updatedAt, deviceId: claims.deviceId };
+          const than = fieldStamp({ book: stored, field: pushed.field });
+          if (!isNewerChange({ change, than })) {
+            if (!isSameChange({ change, as: than })) keptBooks.add(bookId);
+            continue;
+          }
+          keptBooks.delete(bookId);
+          await tx.book.updateMany({ where: { id: bookId }, data: fieldData({ pushed, change }) });
+          changes.push({ entity: ChangeEntity.book, entityId: bookId });
+        }
+
+        const kept: ReadingPosition[] = [];
         for (const pushed of request.readingPositions) {
           const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
           if (!(await tx.book.findFirst({ where: { id: bookId } }))) throw new PushConflict();
           const position = { ...pushed, bookId, deviceId: claims.deviceId };
           const stored = await tx.readingPosition.findFirst({ where: { bookId } });
-          if (stored && !isNewerPosition({ position, than: toSyncedPosition(stored) })) {
-            if (!isStored({ position, as: stored })) kept.push(toSyncedPosition(stored));
+          if (stored && !isNewerChange({ change: position, than: positionStamp(stored) })) {
+            if (!isStored({ position, as: stored })) kept.push(stored);
             continue;
           }
           const data = { ...position, accountId, updatedAt: new Date(position.updatedAt) };
@@ -110,10 +142,15 @@ export class SyncService {
         });
         // Positions superseded later in this same push aren't worth sending back.
         const latest = new Map(kept.map((position) => [position.bookId, position]));
+        const [books, positions] = await Promise.all([
+          tx.book.findMany({ where: { id: { in: [...keptBooks] } } }),
+          withDeviceKinds({ db: tx, positions: [...latest.values()] }),
+        ]);
         return {
           cursor: SyncCursor.parse(after),
           bookIds,
-          readingPositions: [...latest.values()],
+          books: books.map(toSyncedBook),
+          readingPositions: positions,
         } satisfies PushResponse;
       });
       return { status: "pushed", response };
@@ -143,15 +180,80 @@ export class SyncService {
     ]);
     return {
       books: books.map(toSyncedBook),
-      readingPositions: positions.map(toSyncedPosition),
+      readingPositions: await withDeviceKinds({ db, positions }),
       cursor: SyncCursor.parse(page.at(-1)?.seq ?? query.since),
       more: logged.length > query.limit,
     };
   }
 }
 
-function bookData(book: SyncedBook) {
-  return { ...book, addedAt: new Date(book.addedAt) };
+/** The columns of a Book first pushed by `deviceId`, its Favorite and status changed on no Device. */
+function newBookData({ book, deviceId }: { book: PushedBook; deviceId: DeviceId }) {
+  const never = new Date(0);
+  return {
+    ...book,
+    addedAt: new Date(book.addedAt),
+    favorite: false,
+    favoriteUpdatedAt: never,
+    favoriteDeviceId: deviceId,
+    status: BookStatus.NEW,
+    finishedAt: null,
+    statusUpdatedAt: never,
+    statusDeviceId: deviceId,
+  };
+}
+
+/** The change a stored Book's field holds. */
+function fieldStamp({
+  book,
+  field,
+}: {
+  book: Book;
+  field: PushedBookChange["field"];
+}): ChangeStamp {
+  switch (field) {
+    case "favorite":
+      return stampOf({ updatedAt: book.favoriteUpdatedAt, deviceId: book.favoriteDeviceId });
+    case "status":
+      return stampOf({ updatedAt: book.statusUpdatedAt, deviceId: book.statusDeviceId });
+    default: {
+      const _exhaustive: never = field;
+      return _exhaustive;
+    }
+  }
+}
+
+function stampOf({ updatedAt, deviceId }: { updatedAt: Date; deviceId: string }): ChangeStamp {
+  return { updatedAt: updatedAt.getTime(), deviceId: DeviceId.parse(deviceId) };
+}
+
+/** The columns a change to one of a Book's fields writes. */
+function fieldData({ pushed, change }: { pushed: PushedBookChange; change: ChangeStamp }) {
+  const updatedAt = new Date(change.updatedAt);
+  switch (pushed.field) {
+    case "favorite":
+      return {
+        favorite: pushed.value,
+        favoriteUpdatedAt: updatedAt,
+        favoriteDeviceId: change.deviceId,
+      };
+    case "status":
+      return {
+        status: pushed.value.status,
+        finishedAt: pushed.value.status === "FINISHED" ? new Date(pushed.value.finishedAt) : null,
+        statusUpdatedAt: updatedAt,
+        statusDeviceId: change.deviceId,
+      };
+    default: {
+      const _exhaustive: never = pushed;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Whether two changes are one: made in the same millisecond on the same Device. */
+function isSameChange({ change, as }: { change: ChangeStamp; as: ChangeStamp }): boolean {
+  return change.updatedAt === as.updatedAt && change.deviceId === as.deviceId;
 }
 
 function toSyncedBook(book: Book): SyncedBook {
@@ -165,10 +267,64 @@ function toSyncedBook(book: Book): SyncedBook {
     chapterCount,
     pageCount,
     addedAt: addedAt.getTime(),
+    favorite: {
+      value: book.favorite,
+      ...stampOf({ updatedAt: book.favoriteUpdatedAt, deviceId: book.favoriteDeviceId }),
+    },
+    status: {
+      value: syncedStatus(book),
+      ...stampOf({ updatedAt: book.statusUpdatedAt, deviceId: book.statusDeviceId }),
+    },
   };
 }
 
-function toSyncedPosition(position: ReadingPosition): SyncedReadingPosition {
+/** A stored Book's status as it syncs; a Finished one stored without its time was finished at 0. */
+function syncedStatus({ status, finishedAt }: Book): SyncedBookStatus {
+  switch (status) {
+    case BookStatus.NEW:
+    case BookStatus.READING:
+      return { status };
+    case BookStatus.FINISHED:
+      return { status, finishedAt: finishedAt?.getTime() ?? 0 };
+    default: {
+      const _exhaustive: never = status;
+      return _exhaustive;
+    }
+  }
+}
+
+/** When, and on which Device, a stored Reading position was recorded. */
+function positionStamp(position: ReadingPosition): ChangeStamp {
+  return stampOf(position);
+}
+
+/** Stored Reading positions as they sync, each with its Device's kind. */
+async function withDeviceKinds({
+  db,
+  positions,
+}: {
+  db: Pick<AccountDatabase, "device">;
+  positions: readonly ReadingPosition[];
+}): Promise<SyncedReadingPosition[]> {
+  if (positions.length === 0) return [];
+  const devices = await db.device.findMany({
+    where: { id: { in: [...new Set(positions.map(({ deviceId }) => deviceId))] } },
+  });
+  const kindOf = new Map(devices.map(({ id, kind }) => [id, DeviceKind.parse(kind)]));
+  return positions.flatMap((position) => {
+    const deviceKind = kindOf.get(position.deviceId);
+    // Every Device that records a position is the Account's, and kept with it.
+    return deviceKind ? [toSyncedPosition({ position, deviceKind })] : [];
+  });
+}
+
+function toSyncedPosition({
+  position,
+  deviceKind,
+}: {
+  position: ReadingPosition;
+  deviceKind: DeviceKind;
+}): SyncedReadingPosition {
   const { bookId, cfi, chapter, page, fraction, updatedAt, deviceId } = position;
   return {
     bookId,
@@ -178,6 +334,7 @@ function toSyncedPosition(position: ReadingPosition): SyncedReadingPosition {
     fraction,
     updatedAt: updatedAt.getTime(),
     deviceId: DeviceId.parse(deviceId),
+    deviceKind,
   };
 }
 
@@ -186,7 +343,7 @@ function isStored({
   position,
   as,
 }: {
-  position: SyncedReadingPosition;
+  position: Omit<SyncedReadingPosition, "deviceKind">;
   as: ReadingPosition;
 }): boolean {
   return (

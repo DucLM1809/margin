@@ -2,13 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   ApiError,
   ContentHash,
+  DeviceId,
   EmailAddress,
   PullResponse,
   PushResponse,
   SessionResponse,
+  type DeviceKind,
+  type PushedBook,
+  type PushedBookChange,
   type PushedReadingPosition,
   type PushRequest,
   type SyncedBook,
+  type SyncedBookStatus,
+  type SyncedReadingPosition,
 } from "@margin/core/api";
 import { describe, expect, it } from "vitest";
 import { startTestApi, type TestApi } from "./support/api";
@@ -20,6 +26,7 @@ const TIME = Date.UTC(2026, 11, 1);
 interface Device {
   api: TestApi;
   deviceId: string;
+  kind: DeviceKind;
   accessToken: string;
   /** Its refresh cookie, `name=value`. */
   cookie: string;
@@ -44,7 +51,13 @@ function post({
 }
 
 /** Sign a new Device in to the Account of `email`. */
-async function signIn(api: TestApi, email = `reader-${randomUUID()}@example.com`): Promise<Device> {
+async function signIn(
+  api: TestApi,
+  {
+    email = `reader-${randomUUID()}@example.com`,
+    kind = "computer",
+  }: { email?: string; kind?: DeviceKind } = {},
+): Promise<Device> {
   const address = EmailAddress.parse(email);
   expect((await post({ api, path: "/auth/magic-link", body: { email: address } })).status).toBe(
     202,
@@ -55,18 +68,21 @@ async function signIn(api: TestApi, email = `reader-${randomUUID()}@example.com`
   const response = await post({
     api,
     path: "/auth/verify",
-    body: { token, device: { name: "Chrome on Mac", kind: "computer" } },
+    body: { token, device: { name: "A browser", kind } },
   });
   expect(response.status).toBe(200);
   const session = SessionResponse.parse(await response.json());
   const cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-  return { api, deviceId: session.deviceId, accessToken: session.accessToken, cookie };
+  return { api, deviceId: session.deviceId, kind, accessToken: session.accessToken, cookie };
 }
 
-/** Two Devices signed in to one Account. */
+/** Two Devices signed in to one Account: a computer and a phone. */
 async function twoDevices(api: TestApi): Promise<[Device, Device]> {
   const email = `reader-${randomUUID()}@example.com`;
-  return [await signIn(api, email), await signIn(api, email)];
+  return [
+    await signIn(api, { email, kind: "computer" }),
+    await signIn(api, { email, kind: "phone" }),
+  ];
 }
 
 function bearer(device: Device) {
@@ -78,7 +94,7 @@ function push(device: Device, body: Partial<Record<keyof PushRequest, unknown[]>
   return post({
     api: device.api,
     path: "/sync",
-    body: { books: [], readingPositions: [], ...body },
+    body: { books: [], bookChanges: [], readingPositions: [], ...body },
     headers: bearer(device),
   });
 }
@@ -120,7 +136,7 @@ async function pulledAll(device: Device, limit: number): Promise<PullResponse[]>
 }
 
 /** A Book as a Device pushes it; a new file unless `file` names one. */
-function book(file: string = randomUUID()): SyncedBook {
+function book(file: string = randomUUID()): PushedBook {
   return {
     id: randomUUID(),
     contentHash: ContentHash.parse(createHash("sha256").update(file).digest("hex")),
@@ -131,6 +147,51 @@ function book(file: string = randomUUID()): SyncedBook {
     pageCount: 318,
     addedAt: TIME,
   };
+}
+
+/**
+ * A Book as a pull answers with it, pushed by `by` and its Favorite and
+ * status changed on no Device.
+ */
+function synced(pushedBook: PushedBook, by: Device): SyncedBook {
+  return {
+    ...pushedBook,
+    favorite: { value: false, updatedAt: 0, deviceId: deviceIdOf(by) },
+    status: { value: { status: "NEW" }, updatedAt: 0, deviceId: deviceIdOf(by) },
+  };
+}
+
+function deviceIdOf(device: Device): DeviceId {
+  return DeviceId.parse(device.deviceId);
+}
+
+/** A Reading position as a pull answers with it, recorded on `on`. */
+function recorded(pushedPosition: PushedReadingPosition, on: Device): SyncedReadingPosition {
+  return { ...pushedPosition, deviceId: deviceIdOf(on), deviceKind: on.kind };
+}
+
+function favorite({
+  bookId,
+  value,
+  updatedAt = TIME,
+}: {
+  bookId: string;
+  value: boolean;
+  updatedAt?: number;
+}): PushedBookChange {
+  return { bookId, field: "favorite", value, updatedAt };
+}
+
+function status({
+  bookId,
+  value,
+  updatedAt = TIME,
+}: {
+  bookId: string;
+  value: SyncedBookStatus;
+  updatedAt?: number;
+}): PushedBookChange {
+  return { bookId, field: "status", value, updatedAt };
 }
 
 function position(
@@ -196,8 +257,8 @@ describe("POST /sync and GET /sync", () => {
     await pushed(laptop, { books: [pushedBook], readingPositions: [pushedPosition] });
     const page = await pulled(phone);
 
-    expect(page.books).toEqual([pushedBook]);
-    expect(page.readingPositions).toEqual([{ ...pushedPosition, deviceId: laptop.deviceId }]);
+    expect(page.books).toEqual([synced(pushedBook, laptop)]);
+    expect(page.readingPositions).toEqual([recorded(pushedPosition, laptop)]);
     expect(page.more).toBe(false);
   });
 
@@ -215,7 +276,7 @@ describe("POST /sync and GET /sync", () => {
     const page = await pulled(laptop, { since: cursor });
 
     expect(cursor).toBe(2);
-    expect(page.books).toEqual([second]);
+    expect(page.books).toEqual([synced(second, phone)]);
     expect(page.readingPositions).toEqual([]);
     expect(page.cursor).toBe(3);
   });
@@ -229,7 +290,9 @@ describe("POST /sync and GET /sync", () => {
     const pages = await pulledAll(phone, 3);
 
     expect(pages.map(({ more }) => more)).toEqual([true, true, true, false]);
-    expect(pages.flatMap((page) => page.books)).toEqual(expect.arrayContaining(books));
+    expect(pages.flatMap((page) => page.books)).toEqual(
+      expect.arrayContaining(books.map((each) => synced(each, laptop))),
+    );
     expect(pages.flatMap((page) => page.books)).toHaveLength(5);
     expect(pages.flatMap((page) => page.readingPositions)).toHaveLength(5);
     expect(pages.at(-1)?.cursor).toBe(10);
@@ -289,9 +352,7 @@ describe("Accounts", () => {
     });
 
     expect(response.status).toBe(409);
-    expect((await pulled(theirs)).readingPositions).toEqual([
-      { ...theirPosition, deviceId: theirs.deviceId },
-    ]);
+    expect((await pulled(theirs)).readingPositions).toEqual([recorded(theirPosition, theirs)]);
   });
 });
 
@@ -372,9 +433,9 @@ describe("Book identity", () => {
     const page = await pulled(laptop);
 
     expect(response.bookIds).toEqual([{ pushed: onPhone.id, kept: onLaptop.id }]);
-    expect(page.books).toEqual([onLaptop]);
+    expect(page.books).toEqual([synced(onLaptop, laptop)]);
     expect(page.readingPositions).toEqual([
-      { ...position(onLaptop.id, { updatedAt: TIME + MINUTE }), deviceId: phone.deviceId },
+      recorded(position(onLaptop.id, { updatedAt: TIME + MINUTE }), phone),
     ]);
   });
 });
@@ -391,7 +452,7 @@ describe("a Reading position", () => {
     await pushed(phone, { readingPositions: [newer] });
     const response = await pushed(laptop, { readingPositions: [older] });
 
-    const kept = { ...newer, deviceId: phone.deviceId };
+    const kept = recorded(newer, phone);
     expect(response.readingPositions).toEqual([kept]);
     expect((await pulled(laptop)).readingPositions).toEqual([kept]);
   });
@@ -408,9 +469,7 @@ describe("a Reading position", () => {
     await pushed(phone, { readingPositions: [fromPhone] });
 
     const winner =
-      laptop.deviceId > phone.deviceId
-        ? { ...fromLaptop, deviceId: laptop.deviceId }
-        : { ...fromPhone, deviceId: phone.deviceId };
+      laptop.deviceId > phone.deviceId ? recorded(fromLaptop, laptop) : recorded(fromPhone, phone);
     expect((await pulled(laptop)).readingPositions).toEqual([winner]);
   });
 
@@ -428,6 +487,144 @@ describe("a Reading position", () => {
       readingPositions: [position(shared.id)],
     });
 
-    expect(again).toEqual({ cursor: first.cursor, bookIds: [], readingPositions: [] });
+    expect(again).toEqual({ cursor: first.cursor, bookIds: [], books: [], readingPositions: [] });
+  });
+});
+
+describe("a Book's Favorite and Book status", () => {
+  it("keep each Device's change to a different field, whatever order they are pushed in", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+    const finished = { status: "FINISHED", finishedAt: TIME + 2 * MINUTE } as const;
+
+    // The phone's change is the newer, but arrives first.
+    await pushed(phone, {
+      bookChanges: [status({ bookId: shared.id, value: finished, updatedAt: TIME + 2 * MINUTE })],
+    });
+    await pushed(laptop, {
+      bookChanges: [favorite({ bookId: shared.id, value: true, updatedAt: TIME + MINUTE })],
+    });
+
+    expect((await pulled(phone)).books).toEqual([
+      {
+        ...shared,
+        favorite: { value: true, updatedAt: TIME + MINUTE, deviceId: deviceIdOf(laptop) },
+        status: { value: finished, updatedAt: TIME + 2 * MINUTE, deviceId: deviceIdOf(phone) },
+      },
+    ]);
+  });
+
+  it("keep the newest change to one field, answering an older push with the Book as kept", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+
+    await pushed(phone, {
+      bookChanges: [
+        status({ bookId: shared.id, value: { status: "READING" }, updatedAt: TIME + 2 * MINUTE }),
+      ],
+    });
+    const response = await pushed(laptop, {
+      bookChanges: [
+        status({
+          bookId: shared.id,
+          value: { status: "FINISHED", finishedAt: TIME },
+          updatedAt: TIME + MINUTE,
+        }),
+      ],
+    });
+
+    const kept: SyncedBook = {
+      ...synced(shared, laptop),
+      status: {
+        value: { status: "READING" },
+        updatedAt: TIME + 2 * MINUTE,
+        deviceId: deviceIdOf(phone),
+      },
+    };
+    expect(response.books).toEqual([kept]);
+    expect((await pulled(laptop)).books).toEqual([kept]);
+  });
+
+  it("changed in the same millisecond on two Devices go to the larger Device id", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+
+    await pushed(laptop, { bookChanges: [favorite({ bookId: shared.id, value: true })] });
+    await pushed(phone, { bookChanges: [favorite({ bookId: shared.id, value: false })] });
+
+    const [winner, value] = laptop.deviceId > phone.deviceId ? [laptop, true] : [phone, false];
+    expect((await pulled(laptop)).books[0]?.favorite).toEqual({
+      value,
+      updatedAt: TIME,
+      deviceId: deviceIdOf(winner),
+    });
+  });
+
+  it("follow a Book to the id the Account keeps it by", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const onLaptop = book("the same file");
+    const onPhone = { ...book("the same file"), id: randomUUID() };
+    await pushed(laptop, { books: [onLaptop] });
+
+    await pushed(phone, {
+      books: [onPhone],
+      bookChanges: [favorite({ bookId: onPhone.id, value: true })],
+    });
+
+    expect((await pulled(laptop)).books).toEqual([
+      {
+        ...synced(onLaptop, laptop),
+        favorite: { value: true, updatedAt: TIME, deviceId: deviceIdOf(phone) },
+      },
+    ]);
+  });
+
+  it("are refused for a Book the Account doesn't know", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    const response = await push(device, {
+      bookChanges: [favorite({ bookId: randomUUID(), value: true })],
+    });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("aren't logged again when the same change is pushed again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const shared = book();
+    const first = await pushed(laptop, {
+      books: [shared],
+      bookChanges: [favorite({ bookId: shared.id, value: true })],
+    });
+
+    const again = await pushed(laptop, {
+      bookChanges: [favorite({ bookId: shared.id, value: true })],
+    });
+
+    expect(again).toEqual({ cursor: first.cursor, bookIds: [], books: [], readingPositions: [] });
+  });
+
+  it("refuse a Finished status without its finished time", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+    const shared = book();
+    await pushed(device, { books: [shared] });
+
+    const response = await push(device, {
+      bookChanges: [
+        { bookId: shared.id, field: "status", value: { status: "FINISHED" }, updatedAt: TIME },
+      ],
+    });
+
+    expect(response.status).toBe(400);
   });
 });

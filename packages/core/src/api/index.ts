@@ -26,12 +26,15 @@ export { HealthResponse } from "./health";
 export {
   BOOK_TEXT_LIMIT,
   BookIdChange,
+  ChangeStamp,
   ContentHash,
-  isNewerPosition,
+  isNewerChange,
   PULL_LIMIT,
   PullQuery,
   PullResponse,
   PUSH_LIMIT,
+  PushedBook,
+  PushedBookChange,
   PushedReadingPosition,
   PushRequest,
   PushResponse,
@@ -39,5 +42,6 @@ export {
   SYNC_PATH,
   SyncCursor,
   SyncedBook,
+  SyncedBookStatus,
   SyncedReadingPosition,
 } from "./sync";

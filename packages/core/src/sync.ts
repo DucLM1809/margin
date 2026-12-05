@@ -3,16 +3,20 @@ import type { ApiSession, AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
-  isNewerPosition,
+  isNewerChange,
   PullResponse,
+  PushedBook,
   PushedReadingPosition,
   PushResponse,
   START_CURSOR,
   SYNC_PATH,
   SyncCursor,
-  SyncedBook,
   type BookIdChange,
+  type ChangeStamp,
+  type PushedBookChange,
   type PushRequest,
+  type SyncedBook,
+  type SyncedBookStatus,
   type SyncedReadingPosition,
 } from "./api/sync";
 import { generatedCover } from "./book";
@@ -22,6 +26,8 @@ import {
   changeBookId,
   tablesNamingBooks,
   type BookRecord,
+  type FieldChange,
+  type MadeOn,
   type MarginDatabase,
   type ReadingPositionRecord,
   type WriteQueue,
@@ -44,6 +50,8 @@ export type SyncedChange =
   | { kind: "book-added"; bookId: string }
   /** A Book here took the id the Account knows it by: the same file imported on another Device. */
   | { kind: "book-id-changed"; from: string; to: string }
+  /** A Book's Favorite or Book status, changed on another Device. */
+  | { kind: "book-changed"; bookId: string }
   /** A Book's Reading position, recorded on another Device. */
   | { kind: "reading-position"; bookId: string; cfi: string };
 
@@ -190,7 +198,7 @@ export function startSync({
           db,
           deviceId,
           bookIds: response.value.bookIds,
-          books: [],
+          books: response.value.books,
           positions: response.value.readingPositions,
         });
         await db.outbox.bulkDelete(units.map(({ seq }) => seq));
@@ -331,10 +339,11 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
 /**
  * How far Sync has got for the Device signed in here. A Device new to Sync
  * (the first sign-in, or signed in again) starts pulling from the beginning,
- * and first sends what was made here: every Book imported here and every
- * Reading position recorded here, so a library kept before signing in merges
- * into the Account's. What came from another Device (perhaps on another
- * Account) isn't sent.
+ * and first sends what was made here: every Book imported here with the
+ * changes made here to its Favorite and Book status, and every Reading
+ * position recorded here, so a library kept before signing in merges into
+ * the Account's. What came from another Device (perhaps on another Account)
+ * isn't sent.
  */
 async function syncStateFor({
   db,
@@ -348,13 +357,20 @@ async function syncStateFor({
     if (state?.deviceId === deviceId) return state;
     const at = Date.now();
     const [books, positions] = await Promise.all([
-      db.books.filter((book) => book.presence.kind !== "elsewhere").primaryKeys(),
+      db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
       db.readingPositions
         .filter((position) => position.recordedOn.kind === "this-device")
         .primaryKeys(),
     ]);
     await db.outbox.bulkAdd([
-      ...books.map((id): PendingChange => ({ entity: "book", id, kind: "put", at })),
+      ...books.flatMap(({ id, fieldChanges }): PendingChange[] => [
+        { entity: "book", id, kind: "put", at },
+        ...BOOK_FIELDS.flatMap((field): PendingChange[] =>
+          fieldChanges[field].madeOn.kind === "this-device"
+            ? [{ entity: "book", id, kind: field, at }]
+            : [],
+        ),
+      ]),
       ...positions.map((id): PendingChange => ({ entity: "readingPosition", id, kind: "put", at })),
     ]);
     const fresh: SyncState = { deviceId, cursor: START_CURSOR };
@@ -369,16 +385,19 @@ async function nextUnits(db: MarginDatabase): Promise<PushUnit[]> {
     const entries = await db.outbox.orderBy("seq").filter(isSent).limit(PUSH_BATCH).toArray();
     return Promise.all(
       entries.map(async (entry): Promise<PushUnit> => {
-        const request: PushRequest = { books: [], readingPositions: [] };
-        // A Reading position goes with its Book, so the API always knows which Book it is for.
+        const request: PushRequest = { books: [], bookChanges: [], readingPositions: [] };
+        // A change goes with its Book, so the API always knows which Book it is for.
         const book = await db.books.get(entry.id);
-        const synced = book ? syncedBookOf(book) : null;
-        if (!synced) return { seq: entry.seq, request };
-        request.books.push(synced);
+        const pushedBook = book ? pushedBookOf(book) : null;
+        if (!book || !pushedBook) return { seq: entry.seq, request };
+        request.books.push(pushedBook);
         if (entry.entity === "readingPosition") {
           const position = await db.readingPositions.get(entry.id);
           const pushed = position ? PushedReadingPosition.safeParse(position) : null;
           if (pushed?.success) request.readingPositions.push(pushed.data);
+        } else if (entry.entity === "book" && entry.kind !== "put") {
+          const change = bookChangeOf({ book, field: entry.kind });
+          if (change) request.bookChanges.push(change);
         }
         return { seq: entry.seq, request };
       }),
@@ -387,13 +406,13 @@ async function nextUnits(db: MarginDatabase): Promise<PushUnit[]> {
 }
 
 /**
- * A Book as it syncs: titles, authors and languages longer than the API
+ * A Book as it is pushed: titles, authors and languages longer than the API
  * takes cut short. Null only for a record this Library never makes (an id
  * that isn't a UUID, a content hash that isn't SHA-256), which can't sync.
  */
-function syncedBookOf(book: BookRecord): SyncedBook | null {
+function pushedBookOf(book: BookRecord): PushedBook | null {
   const cut = (text: string) => text.slice(0, BOOK_TEXT_LIMIT);
-  const synced = SyncedBook.safeParse({
+  const synced = PushedBook.safeParse({
     ...book,
     title: cut(book.title),
     author: book.author === null ? null : cut(book.author),
@@ -402,21 +421,72 @@ function syncedBookOf(book: BookRecord): SyncedBook | null {
   return synced.success ? synced.data : null;
 }
 
-/** One push of several units' records, each record once. */
+/** The fields of a Book that sync field by field. */
+const BOOK_FIELDS = ["favorite", "status"] as const satisfies readonly PushedBookChange["field"][];
+
+/**
+ * The change a Book's field holds, as it is pushed; null when the change
+ * was made on another Device, which sent it already.
+ */
+function bookChangeOf({
+  book,
+  field,
+}: {
+  book: BookRecord;
+  field: PushedBookChange["field"];
+}): PushedBookChange | null {
+  const { at, madeOn } = book.fieldChanges[field];
+  if (madeOn.kind !== "this-device") return null;
+  switch (field) {
+    case "favorite":
+      return { bookId: book.id, field, value: book.favorite, updatedAt: at };
+    case "status":
+      return { bookId: book.id, field, value: syncedStatusOf({ book, at }), updatedAt: at };
+    default: {
+      const _exhaustive: never = field;
+      return _exhaustive;
+    }
+  }
+}
+
+/** A Book's status as it syncs; Finished without a finished time was finished when it changed. */
+function syncedStatusOf({ book, at }: { book: BookRecord; at: number }): SyncedBookStatus {
+  switch (book.status) {
+    case "NEW":
+    case "READING":
+      return { status: book.status };
+    case "FINISHED":
+      return { status: book.status, finishedAt: book.finishedAt ?? at };
+    default: {
+      const _exhaustive: never = book.status;
+      return _exhaustive;
+    }
+  }
+}
+
+/** One push of several units' records, each record (and each Book's field) once. */
 function mergedRequest(units: readonly PushUnit[]): PushRequest {
-  const books = new Map<string, SyncedBook>();
+  const books = new Map<string, PushedBook>();
+  const changes = new Map<string, PushedBookChange>();
   const positions = new Map<string, PushRequest["readingPositions"][number]>();
   for (const { request } of units) {
     for (const book of request.books) books.set(book.id, book);
+    for (const change of request.bookChanges)
+      changes.set(`${change.bookId}/${change.field}`, change);
     for (const position of request.readingPositions) positions.set(position.bookId, position);
   }
-  return { books: [...books.values()], readingPositions: [...positions.values()] };
+  return {
+    books: [...books.values()],
+    bookChanges: [...changes.values()],
+    readingPositions: [...positions.values()],
+  };
 }
 
 /**
  * Apply what the API answered: Books taking the ids the Account keeps them
- * by, Books from other Devices, and Reading positions newer than the ones
- * here. Call inside one transaction over the tables naming Books.
+ * by, Books from other Devices with their fields newer than the ones here,
+ * and Reading positions newer than the ones here. Call inside one
+ * transaction over the tables naming Books.
  */
 async function applyFromServer({
   db,
@@ -435,7 +505,7 @@ async function applyFromServer({
   for (const { pushed, kept } of bookIds) {
     applied.push(...(await renameBook({ db, from: pushed, to: kept })));
   }
-  for (const book of books) applied.push(...(await applyBook({ db, book })));
+  for (const book of books) applied.push(...(await applyBook({ db, book, deviceId })));
   for (const position of positions) {
     applied.push(...(await applyPosition({ db, position, deviceId })));
   }
@@ -455,35 +525,132 @@ async function renameBook({
 }
 
 /**
- * Keep a Book another Device pushed: known here already by its id, nothing
- * changes; known by its file under another id, it takes the Account's id; else
- * it is Not on this Device until its file is imported here.
+ * Keep a Book as the API has it: known here by its file under another id, it
+ * first takes the Account's id; known here, each of its fields newer than
+ * the one here replaces it; else it is Not on this Device until its file is
+ * imported here.
  */
 async function applyBook({
   db,
   book,
+  deviceId,
 }: {
   db: MarginDatabase;
   book: SyncedBook;
+  /** This Device's id, for changes made here. */
+  deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
-  if (await db.books.get(book.id)) return [];
-  const local = await db.books.where("contentHash").equals(book.contentHash).first();
-  if (local) return renameBook({ db, from: local.id, to: book.id });
-  const record: BookRecord = {
-    ...book,
+  const applied: SyncedChange[] = [];
+  if (!(await db.books.get(book.id))) {
+    const byFile = await db.books.where("contentHash").equals(book.contentHash).first();
+    if (byFile) applied.push(...(await renameBook({ db, from: byFile.id, to: book.id })));
+  }
+  const local = await db.books.get(book.id);
+  if (!local) {
+    await db.books.add(newBookRecord({ book, deviceId }));
+    return [...applied, { kind: "book-added", bookId: book.id }];
+  }
+  const updated = withNewerFields({ local, book, deviceId });
+  if (!updated) return applied;
+  await db.books.put(updated);
+  return [...applied, { kind: "book-changed", bookId: book.id }];
+}
+
+/** A Book from another Device as it is kept here: Not on this Device. */
+function newBookRecord({ book, deviceId }: { book: SyncedBook; deviceId: DeviceId }): BookRecord {
+  const { favorite, status, ...facts } = book;
+  return {
+    ...facts,
     cover: generatedCover(book.contentHash),
     coverType: null,
-    status: "NEW",
-    favorite: false,
+    ...statusFields(status.value),
+    favorite: favorite.value,
     lastOpenedAt: null,
-    finishedAt: null,
     updatedAt: Date.now(),
-    // Older than any change made here, until Book status and Favorites sync.
-    fieldTimes: { favorite: 0, status: 0 },
+    fieldChanges: {
+      favorite: fieldChangeOf({ stamp: favorite, deviceId }),
+      status: fieldChangeOf({ stamp: status, deviceId }),
+    },
     presence: { kind: "elsewhere" },
   };
-  await db.books.add(record);
-  return [{ kind: "book-added", bookId: book.id }];
+}
+
+/** A Book here with each of the API's fields that is newer, or null when none is. */
+function withNewerFields({
+  local,
+  book,
+  deviceId,
+}: {
+  local: BookRecord;
+  book: SyncedBook;
+  deviceId: DeviceId;
+}): BookRecord | null {
+  const isNewer = (field: PushedBookChange["field"]) =>
+    isNewerChange({
+      change: book[field],
+      than: stampOf({ change: local.fieldChanges[field], deviceId }),
+    });
+  const favorite = isNewer("favorite");
+  const status = isNewer("status");
+  if (!favorite && !status) return null;
+  return {
+    ...local,
+    ...(favorite ? { favorite: book.favorite.value } : {}),
+    ...(status ? statusFields(book.status.value) : {}),
+    updatedAt: Date.now(),
+    fieldChanges: {
+      favorite: favorite
+        ? fieldChangeOf({ stamp: book.favorite, deviceId })
+        : local.fieldChanges.favorite,
+      status: status ? fieldChangeOf({ stamp: book.status, deviceId }) : local.fieldChanges.status,
+    },
+  };
+}
+
+/** A synced Book status as a Book record keeps it. */
+function statusFields(value: SyncedBookStatus): Pick<BookRecord, "status" | "finishedAt"> {
+  switch (value.status) {
+    case "NEW":
+    case "READING":
+      return { status: value.status, finishedAt: null };
+    case "FINISHED":
+      return { status: value.status, finishedAt: value.finishedAt };
+    default: {
+      const _exhaustive: never = value;
+      return _exhaustive;
+    }
+  }
+}
+
+/** A change from the API as a Book record keeps it. */
+function fieldChangeOf({
+  stamp,
+  deviceId,
+}: {
+  stamp: ChangeStamp;
+  deviceId: DeviceId;
+}): FieldChange {
+  return { at: stamp.updatedAt, madeOn: madeOnOf({ madeBy: stamp.deviceId, deviceId }) };
+}
+
+/** Which Device a change was made on, as this Device (`deviceId`) keeps it. */
+function madeOnOf({ madeBy, deviceId }: { madeBy: DeviceId; deviceId: DeviceId }): MadeOn {
+  return madeBy === deviceId ? { kind: "this-device" } : { kind: "other-device", deviceId: madeBy };
+}
+
+/** When, and on which Device, a change to a Book here was made. */
+function stampOf({ change, deviceId }: { change: FieldChange; deviceId: DeviceId }): ChangeStamp {
+  const { madeOn } = change;
+  switch (madeOn.kind) {
+    case "this-device":
+      return { updatedAt: change.at, deviceId };
+    case "other-device":
+      return { updatedAt: change.at, deviceId: madeOn.deviceId };
+    default: {
+      const _exhaustive: never = madeOn;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Keep a Reading position from the API when it is newer than the one here. */
@@ -498,7 +665,7 @@ async function applyPosition({
   deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
   const local = await db.readingPositions.get(position.bookId);
-  if (local && !isNewerPosition({ position, than: syncedPositionOf({ local, deviceId }) })) {
+  if (local && !isNewerChange({ change: position, than: positionStampOf({ local, deviceId }) })) {
     return [];
   }
   const { bookId, cfi, chapter, page, fraction, updatedAt } = position;
@@ -512,20 +679,20 @@ async function applyPosition({
     recordedOn:
       position.deviceId === deviceId
         ? { kind: "this-device" }
-        : { kind: "other-device", deviceId: position.deviceId },
+        : { kind: "other-device", deviceId: position.deviceId, deviceKind: position.deviceKind },
   });
   return [{ kind: "reading-position", bookId, cfi }];
 }
 
 /** When, and on which Device, a Reading position here was recorded. */
-function syncedPositionOf({
+function positionStampOf({
   local,
   deviceId,
 }: {
   local: ReadingPositionRecord;
   /** This Device's id. */
   deviceId: DeviceId;
-}): Pick<SyncedReadingPosition, "updatedAt" | "deviceId"> {
+}): ChangeStamp {
   const { recordedOn } = local;
   switch (recordedOn.kind) {
     case "this-device":

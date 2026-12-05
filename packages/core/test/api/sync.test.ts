@@ -1,7 +1,7 @@
 import { isRangeCfi } from "@margin/epub";
 import { Dexie } from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Library, SyncedChange } from "../../src/index";
+import { shelfCounts, type Library, type SyncedChange } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
 import { importOne, openOne } from "../library-helper";
@@ -365,10 +365,7 @@ describe("A change the API refuses", () => {
     await phone.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
 
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
-    // Book status waits for the slice that syncs it; nothing that syncs now is left.
-    expect(await phone.library.pendingChanges()).toEqual([
-      expect.objectContaining({ entity: "book", id: book.id, kind: "status" }),
-    ]);
+    expect(await phone.library.pendingChanges()).toEqual([]);
     expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
     expect(await openedAt(laptop.library, book.id)).toBe(cfi);
   });
@@ -407,5 +404,208 @@ describe("Sync now", () => {
     expect(await laptop.library.pendingChanges()).toContainEqual(
       expect.objectContaining({ entity: "readingPosition", id: book.id }),
     );
+  });
+});
+
+describe("Favorites and Book status", () => {
+  /** Two Devices on one Account, each with the same Book imported and synced. */
+  async function sharedBook() {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    await importOne(phone.library, file);
+    await syncAll(laptop, phone);
+    return { laptop, phone, book, file };
+  }
+
+  it("keeps a Favorite set on one Device and Finished marked on another, both offline", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    const changes = syncedChanges(laptop.library);
+    await Promise.all([laptop.goOffline(), phone.goOffline()]);
+
+    await laptop.library.setFavorite({ bookId: book.id, favorite: true });
+    await nextMillisecond();
+    await phone.library.markFinished(book.id);
+    await Promise.all([laptop.goOnline(), phone.goOnline()]);
+    await syncAll(laptop, phone);
+
+    const onPhone = await onlyBook(phone.library);
+    expect(onPhone).toMatchObject({ favorite: true, status: "FINISHED" });
+    expect(onPhone.finishedAt).toEqual(expect.any(Number));
+    expect(await onlyBook(laptop.library)).toMatchObject({
+      favorite: true,
+      status: "FINISHED",
+      finishedAt: onPhone.finishedAt,
+    });
+    expect(changes).toContainEqual({ kind: "book-changed", bookId: book.id });
+    for (const library of [laptop.library, phone.library]) {
+      expect(shelfCounts(await library.books())).toMatchObject({
+        reading: 0,
+        new: 0,
+        finished: 1,
+        favorites: 1,
+      });
+    }
+  });
+
+  it("keeps the newer change when both Devices change one field, whichever sends first", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    await Promise.all([laptop.goOffline(), phone.goOffline()]);
+
+    // The laptop marks it Finished; later the phone reads on, and sends first.
+    await laptop.library.markFinished(book.id);
+    await nextMillisecond();
+    await phone.library.recordPosition({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      cause: "page-turn",
+    });
+    await laptop.library.setFavorite({ bookId: book.id, favorite: true });
+    await nextMillisecond();
+    await phone.library.setFavorite({ bookId: book.id, favorite: true });
+    await phone.library.setFavorite({ bookId: book.id, favorite: false });
+    await phone.goOnline();
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    await laptop.goOnline();
+    await syncAll(laptop, phone);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await onlyBook(library)).toMatchObject({
+        status: "READING",
+        finishedAt: null,
+        favorite: false,
+      });
+    }
+  });
+
+  it("carries the finished time with Finished, and Finished → Reading on further reading", async () => {
+    const { laptop, phone, book } = await sharedBook();
+
+    await laptop.library.markFinished(book.id);
+    await syncAll(laptop, phone);
+    const finished = await onlyBook(laptop.library);
+
+    expect(finished.finishedAt).toEqual(expect.any(Number));
+    expect(await onlyBook(phone.library)).toMatchObject({
+      status: "FINISHED",
+      finishedAt: finished.finishedAt,
+    });
+
+    await phone.library.recordPosition({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 2, offset: 100 }),
+      cause: "page-turn",
+    });
+    await syncAll(phone, laptop);
+
+    expect(await onlyBook(laptop.library)).toMatchObject({ status: "READING", finishedAt: null });
+  });
+
+  it("sends a Favorite at once", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    const changes = syncedChanges(phone.library);
+
+    // Neither Device is asked to sync.
+    await laptop.library.setFavorite({ bookId: book.id, favorite: true });
+
+    await vi.waitFor(
+      () => expect(changes).toContainEqual({ kind: "book-changed", bookId: book.id }),
+      { timeout: 15_000, interval: 200 },
+    );
+    expect(await onlyBook(phone.library)).toMatchObject({ favorite: true });
+  }, 30_000);
+
+  it("come with a Book from another Device when its file is imported here", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    await laptop.library.setFavorite({ bookId: book.id, favorite: true });
+    await laptop.library.markFinished(book.id);
+    await syncAll(laptop, phone);
+
+    const imported = await importOne(phone.library, file);
+
+    expect(imported).toMatchObject({ id: book.id, favorite: true, status: "FINISHED" });
+    expect(imported.finishedAt).toBe((await onlyBook(laptop.library)).finishedAt);
+  });
+
+  it("made before signing in merge with the other Device's", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const file = buildEpub(BOOK);
+    const onLaptop = await importOne(laptop.library, file);
+    const onPhone = await importOne(phone.library, file);
+    await laptop.library.setFavorite({ bookId: onLaptop.id, favorite: true });
+    await phone.library.markFinished(onPhone.id);
+
+    await signIn(laptop.library, email);
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    await signIn(phone.library, email);
+    await syncAll(phone, laptop);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await onlyBook(library)).toMatchObject({
+        id: onLaptop.id,
+        favorite: true,
+        status: "FINISHED",
+      });
+    }
+  });
+});
+
+describe("Where and when a Book was last read", () => {
+  it("names the other Device's kind, and lists a Book read only there among the recent ones", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    await importOne(phone.library, file);
+    await syncAll(laptop, phone);
+    const before = Date.now();
+
+    await laptop.library.recordPosition({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      cause: "page-turn",
+    });
+    await syncAll(laptop, phone);
+
+    const [read, ...others] = await phone.library.recent();
+    expect(others).toEqual([]);
+    // The test browser introduces itself as a computer.
+    expect(read?.lastRead?.on).toEqual({ kind: "other-device", deviceKind: "computer" });
+    expect(read?.lastRead?.at).toBeGreaterThanOrEqual(before);
+    expect((await onlyBook(laptop.library)).lastRead).toEqual({
+      at: read?.lastRead?.at,
+      on: { kind: "this-device" },
+    });
+  });
+
+  it("puts the Book read most recently on any Device first", async () => {
+    const [laptop, phone] = await twoDevices();
+    const second = buildEpub({ ...BOOK, title: "Three More Chapters" });
+    const readHere = await importOne(phone.library, buildEpub(BOOK));
+    await importOne(phone.library, second);
+    await importOne(laptop.library, second);
+    await syncAll(phone, laptop);
+    // Whichever Device's id the Account kept for the file both imported.
+    const readThere = (await phone.library.books()).find(({ id }) => id !== readHere.id);
+    if (!readThere) throw new Error("No second Book");
+    await openOne(phone.library, readHere.id);
+    await phone.library.recordPosition({
+      bookId: readHere.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      cause: "page-turn",
+    });
+    await nextMillisecond();
+
+    await laptop.library.recordPosition({
+      bookId: readThere.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      cause: "page-turn",
+    });
+    await syncAll(laptop, phone);
+
+    expect((await phone.library.recent()).map(({ id }) => id)).toEqual([readThere.id, readHere.id]);
   });
 });

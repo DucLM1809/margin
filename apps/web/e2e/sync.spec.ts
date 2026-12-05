@@ -18,9 +18,28 @@ async function footerPage(page: Page): Promise<number> {
   return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
 }
 
-/** A new Device: a browser context of its own, at a desktop width. */
-async function newDevice({ browser, baseURL }: { browser: Browser; baseURL: string }) {
-  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+/** How Safari on an iPhone introduces itself. */
+const IPHONE_SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+/**
+ * A new Device: a browser context of its own, at a desktop width. One given
+ * a user agent introduces itself by it, as another kind of Device.
+ */
+async function newDevice({
+  browser,
+  baseURL,
+  userAgent,
+}: {
+  browser: Browser;
+  baseURL: string;
+  userAgent?: string;
+}) {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 1280, height: 800 },
+    ...(userAgent ? { userAgent } : {}),
+  });
   return context.newPage();
 }
 
@@ -34,8 +53,8 @@ async function signIn(page: Page, email: string) {
   await expect(page).toHaveURL("/library");
 }
 
-/** Import the numbered-lines fixture and open it in the reader. */
-async function importAndOpen(page: Page) {
+/** Import the numbered-lines fixture, ending in the library with its card. */
+async function importBook(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Choose files" }).click();
@@ -43,10 +62,55 @@ async function importAndOpen(page: Page) {
   await page.getByRole("link", { name: "Go to library" }).click();
   const card = page.getByRole("list", { name: "Books" }).getByRole("listitem");
   await expect(card).toHaveCount(1);
+  return card;
+}
+
+/** Import the numbered-lines fixture and open it in the reader. */
+async function importAndOpen(page: Page) {
+  const card = await importBook(page);
   await card.getByRole("link").click();
   await readFromDetail(page);
   await expect(footer(page)).toContainText("Page 1 of 24");
 }
+
+/** Turn one Page forward in the reader, waiting for the next Screen. */
+async function turnPage(page: Page) {
+  const before = (await footer(page).textContent()) ?? "";
+  // A key pressed before the Book is shown turns nothing: press again.
+  await expect(async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(footer(page)).not.toHaveText(before, { timeout: 1_000 });
+  }).toPass();
+}
+
+/** The library's Continue reading band. */
+const continueReading = (page: Page) => page.getByRole("region", { name: "Continue reading" });
+
+test("Continue reading says where and when each Book was last read", async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Two Devices of their own");
+  if (!baseURL) throw new Error("No baseURL");
+  const email = newAddress();
+  const phone = await newDevice({ browser, baseURL, userAgent: IPHONE_SAFARI });
+  const desktop = await newDevice({ browser, baseURL });
+  await signIn(phone, email);
+  await signIn(desktop, email);
+  // On the desktop the Book is imported, never opened.
+  await importBook(desktop);
+  await expect(continueReading(desktop)).toHaveCount(0);
+
+  await importAndOpen(phone);
+  await turnPage(phone);
+
+  // Sync brings the phone's Reading position; the library shows it as it arrives.
+  await expect(continueReading(desktop)).toContainText("On your phone, just now", {
+    timeout: 15_000,
+  });
+  await phone.goto("/library");
+  await expect(continueReading(phone)).toContainText("Here, just now");
+});
 
 test("a Page turn on one Device shows the same Page on the other within 10 seconds", async ({
   browser,
@@ -65,12 +129,7 @@ test("a Page turn on one Device shows the same Page on the other within 10 secon
 
   // One Page turn at a time, each waiting for its Screen.
   for (let turn = 0; turn < 40 && (await footerPage(laptop)) < 4; turn++) {
-    const before = (await footer(laptop).textContent()) ?? "";
-    // A key pressed before the Book is shown turns nothing: press again.
-    await expect(async () => {
-      await laptop.keyboard.press("ArrowRight");
-      await expect(footer(laptop)).not.toHaveText(before, { timeout: 1_000 });
-    }).toPass();
+    await turnPage(laptop);
   }
   const reached = await footerPage(laptop);
 

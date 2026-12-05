@@ -5,6 +5,8 @@ import {
   SHELF_FILTERS,
   shelfCounts,
   type Book,
+  type DeviceKind,
+  type LastRead,
   type ShelfCounts,
   type ShelfFilter,
 } from "@margin/core";
@@ -21,7 +23,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { MessageKey } from "../i18n/en";
-import { formatNumber, t, tPlural } from "../i18n/t";
+import { formatNumber, formatTimeAgo, t, tPlural } from "../i18n/t";
 import { useLibrary, type ShelfLoad } from "../library-context";
 import { signedInIn } from "../account-notice";
 import { removedTitleIn } from "../removed-book";
@@ -231,6 +233,9 @@ function LibrarySkeleton() {
               <div className={cn(CONTINUE_LINE.place, "flex items-center")}>
                 <Skeleton tone="forest" className="h-3 w-3/5" />
               </div>
+              <div className={cn(CONTINUE_LINE.lastRead, "flex items-center")}>
+                <Skeleton tone="forest" className="h-3 w-2/5" />
+              </div>
               <Skeleton tone="forest" className={cn(CONTINUE_RESUME, "w-[110px]")} />
             </div>
           </li>
@@ -313,16 +318,17 @@ const CONTINUE_ITEM = "flex min-w-0 gap-[18px]";
 const CONTINUE_COVER = "aspect-[2/3] w-24 shrink-0";
 /**
  * The text column, as tall as its tallest content: a two-line title (2 × 23),
- * author (20), progress (4 + 16), place (16), Resume (44) and four 4 px gaps.
- * A shorter title leaves the room above Resume, so every item is one height,
- * loaded or not.
+ * author (20), progress (4 + 16), place (16), last read (16), Resume (44) and
+ * five 4 px gaps. A shorter title leaves the room above Resume, so every item
+ * is one height, loaded or not.
  */
-const CONTINUE_TEXT = "flex min-h-[162px] min-w-0 flex-1 flex-col gap-1";
+const CONTINUE_TEXT = "flex min-h-[182px] min-w-0 flex-1 flex-col gap-1";
 /** The text column's lines below the title, each a fixed height. */
 const CONTINUE_LINE = {
   author: "h-5",
   progress: "mt-1 h-4",
   place: "h-4",
+  lastRead: "h-4",
 } as const;
 const CONTINUE_RESUME = "mt-auto h-11 self-start";
 /** A slight turn for each cover in the band, as if set down by hand. */
@@ -456,6 +462,15 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefin
             ? t("library.continue.page", { page, pageCount: book.pageCount })
             : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
         </p>
+        {/* Kept when it hasn't been read yet, so the item stays one height. */}
+        <p
+          className={cn(
+            CONTINUE_LINE.lastRead,
+            "m-0 truncate text-[13px] leading-4 text-on-forest-2",
+          )}
+        >
+          {book.lastRead ? lastReadText(book.lastRead) : null}
+        </p>
         <Link
           to={`/read/${book.id}`}
           aria-describedby={titleId}
@@ -470,6 +485,30 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefin
       </div>
     </li>
   );
+}
+
+/** Which Device a Book was last read on, as the band says it. */
+const READ_ON: Record<DeviceKind, MessageKey> = {
+  phone: "library.continue.lastRead.phone",
+  tablet: "library.continue.lastRead.tablet",
+  computer: "library.continue.lastRead.computer",
+};
+
+/** Where and when a Book was last read, such as "On your phone, 2 hours ago". */
+function lastReadText({ at, on }: LastRead): string {
+  const when = formatTimeAgo({ at, now: Date.now() });
+  switch (on.kind) {
+    case "this-device":
+      return t("library.continue.lastRead.here", { when });
+    case "other-device":
+      return t(on.deviceKind ? READ_ON[on.deviceKind] : "library.continue.lastRead.elsewhere", {
+        when,
+      });
+    default: {
+      const _exhaustive: never = on;
+      return _exhaustive;
+    }
+  }
 }
 
 /** DesktopLibrary's row of the Books opened lately; left out at phone width. */
