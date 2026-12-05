@@ -16,7 +16,7 @@ export async function createApi({
   mailer,
   clock = systemClock,
   modules = [],
-  trustProxy = false,
+  trustedProxies = 0,
   logger,
 }: {
   env: Env;
@@ -24,13 +24,20 @@ export async function createApi({
   clock?: Clock;
   /** More modules, such as the test-only mail sink. */
   modules?: DynamicModule[];
-  /** Whether the client's IP address comes from X-Forwarded-For (only behind Vercel's proxy). */
-  trustProxy?: boolean;
+  /**
+   * How many proxies in front of the API to trust for the client's IP
+   * address (X-Forwarded-For): 1 behind Vercel's, which sets it; none
+   * elsewhere. Addresses a client wrote further left are never believed.
+   */
+  trustedProxies?: 0 | 1;
   logger?: Logger;
 }): Promise<NestFastifyApplication> {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register({ env, mailer, clock, modules }),
-    new FastifyAdapter({ trustProxy }),
+    new FastifyAdapter({
+      // Hop 0 is the proxy that connected; trusting it takes the address it saw.
+      trustProxy: (_address: string, hop: number) => hop < trustedProxies,
+    }),
     // Throw instead of exiting the process, so a caller sees why.
     { abortOnError: false, ...(logger === undefined ? {} : { logger }) },
   );
@@ -51,7 +58,7 @@ export async function startApi(source: EnvSource): Promise<NestFastifyApplicatio
   return createApi({
     env,
     mailer: resendMailer({ apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM }),
-    trustProxy: true,
+    trustedProxies: 1,
   });
 }
 

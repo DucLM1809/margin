@@ -70,27 +70,35 @@ export class AuthService {
    * address, or the IP address asking, has been sent too many in the last hour.
    */
   async sendLink({ email, ip }: { email: EmailAddress; ip: string }): Promise<LinkOutcome> {
-    const db = this.database.forSignIn();
     const now = this.clock.now();
     const since = new Date(now.getTime() - HOUR);
     const ipHash = ipKeyOf({ ip, secret: this.env.AUTH_SECRET });
-    const [toAddress, fromIp] = await Promise.all([
-      db.magicLink.count({ where: { email, createdAt: { gt: since, lte: now } } }),
-      db.magicLink.count({ where: { ipHash, createdAt: { gt: since, lte: now } } }),
-    ]);
-    if (toAddress >= this.env.MAGIC_LINKS_PER_ADDRESS || fromIp >= this.env.MAGIC_LINKS_PER_IP) {
-      return { status: "rate-limited" };
-    }
     const token = newSecret();
-    await db.magicLink.create({
-      data: {
-        email,
-        tokenHash: hashOf(token),
-        ipHash,
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + SIGN_IN_LINK_LIFETIME),
-      },
+    const allowed = await this.database.forSignIn().$transaction(async (db) => {
+      // Requests for one address, or from one IP address, take turns, so
+      // requests arriving together can't all pass the count. Always the
+      // address first, then the IP address, so two never wait on each other.
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`address:${email}`}, 0))`;
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ip:${ipHash}`}, 0))`;
+      const [toAddress, fromIp] = await Promise.all([
+        db.magicLink.count({ where: { email, createdAt: { gt: since, lte: now } } }),
+        db.magicLink.count({ where: { ipHash, createdAt: { gt: since, lte: now } } }),
+      ]);
+      if (toAddress >= this.env.MAGIC_LINKS_PER_ADDRESS || fromIp >= this.env.MAGIC_LINKS_PER_IP) {
+        return false;
+      }
+      await db.magicLink.create({
+        data: {
+          email,
+          tokenHash: hashOf(token),
+          ipHash,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + SIGN_IN_LINK_LIFETIME),
+        },
+      });
+      return true;
     });
+    if (!allowed) return { status: "rate-limited" };
     const fragment = new URLSearchParams({ [SIGN_IN_LINK_TOKEN]: token });
     await this.mailer.sendSignInLink({
       to: email,

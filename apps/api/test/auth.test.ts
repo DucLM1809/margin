@@ -143,6 +143,34 @@ describe("POST /auth/magic-link", () => {
     expect((await requestLink(api, email)).status).toBe(202);
   });
 
+  it("behind a proxy, limits by the address the proxy saw, whatever the client claims", async () => {
+    const api = await startTestApi({ MAGIC_LINKS_PER_IP: 2 }, { trustedProxies: 1 });
+    const fromBehind = (claimed: string) =>
+      api.fetch("/auth/magic-link", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          // The client wrote the first address; the proxy added the last.
+          "x-forwarded-for": `${claimed}, 203.0.113.7`,
+        },
+        body: JSON.stringify({ email: newAddress() }),
+      });
+
+    expect((await fromBehind("198.51.100.1")).status).toBe(202);
+    expect((await fromBehind("198.51.100.2")).status).toBe(202);
+    expect((await fromBehind("198.51.100.3")).status).toBe(429);
+  });
+
+  it("holds to the limits when the requests come all at once", async () => {
+    const api = await startTestApi({ MAGIC_LINKS_PER_ADDRESS: 3 });
+    const email = newAddress();
+
+    const responses = await Promise.all(Array.from({ length: 12 }, () => requestLink(api, email)));
+
+    expect(responses.filter((response) => response.status === 202)).toHaveLength(3);
+    expect(responses.filter((response) => response.status === 429)).toHaveLength(9);
+  });
+
   it("limits how many links one IP address asks for in an hour", async () => {
     const api = await startTestApi({ MAGIC_LINKS_PER_IP: 4 });
     for (let sent = 0; sent < 4; sent++) {

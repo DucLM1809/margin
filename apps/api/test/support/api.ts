@@ -51,8 +51,14 @@ export function testEnv(env: Partial<Env> = {}): Env {
   };
 }
 
-/** Start the API on a free port against the run's database, with `env` overriding any part. */
-export async function startTestApi(env: Partial<Env> = {}): Promise<TestApi> {
+/**
+ * Start the API on a free port against the run's database, with `env`
+ * overriding any part, trusting `trustedProxies` proxies in front of it.
+ */
+export async function startTestApi(
+  env: Partial<Env> = {},
+  { trustedProxies = 0 }: { trustedProxies?: 0 | 1 } = {},
+): Promise<TestApi> {
   const sink = mailSink();
   const clock = testClock();
   const app = await createApi({
@@ -60,6 +66,7 @@ export async function startTestApi(env: Partial<Env> = {}): Promise<TestApi> {
     mailer: sink.mailer,
     modules: [sink.module],
     clock,
+    trustedProxies,
     logger: false,
   });
   await app.listen({ port: 0, host: "127.0.0.1" });
