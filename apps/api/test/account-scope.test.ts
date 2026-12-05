@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import { scopedArgs, type AccountScope } from "../src/account-scope";
 import { AccountId } from "../src/account-id";
 
-// No model is Account-owned yet (#88), so these check the rewrite every
-// Account-owned model's queries go through. Later slices test it over HTTP:
-// one Account never reads or writes another's rows.
+// The rewrite every Account-owned model's queries go through. Over HTTP,
+// test/sync.test.ts checks one Account never reads or writes another's rows.
 
 const accountId = AccountId.parse("8f7b0d0e-5a51-4d36-9d0f-0b9d8c1f2a3b");
 const liveRowsOnly: AccountScope = { accountId, tombstones: "hidden" };

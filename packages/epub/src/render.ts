@@ -166,6 +166,12 @@ export interface BookView {
   /** Show the Screen holding the place a CFI points to (a chapter's start, a Bookmark). */
   goTo(cfi: string): Promise<void>;
   /**
+   * Show the Screen holding a Reading position that was saved elsewhere (on
+   * another Device). The Screen change is a "layout", so the reader doesn't
+   * save the Screen's own start over the position it was given.
+   */
+  follow(cfi: string): Promise<void>;
+  /**
    * Restyle the text and lay it out again, keeping the Screen on the
    * character the Screen started with before (the Reading position).
    * Resolves once the new style is in place.
@@ -372,8 +378,8 @@ export async function showBook({
       atEnd: paginator.atEnd,
     });
   }
-  // Set while a Page turn or jump is under way: the Screen changes it causes are that.
-  let moving: Exclude<ScreenChange, "layout"> | null = null;
+  // Set while a Page turn, jump or follow is under way: the Screen changes it causes are that.
+  let moving: ScreenChange | null = null;
 
   // The text on the Screen showing, in the section's document.
   let visible: Range | null = null;
@@ -468,13 +474,7 @@ export async function showBook({
   // quick second tap or key press isn't lost, but holding a key can't pile up turns.
   let moves = Promise.resolve();
   let waiting = 0;
-  const move = ({
-    cause,
-    go,
-  }: {
-    cause: Exclude<ScreenChange, "layout">;
-    go: () => Promise<void>;
-  }) => {
+  const move = ({ cause, go }: { cause: ScreenChange; go: () => Promise<void> }) => {
     waiting++;
     moves = moves
       .then(async () => {
@@ -536,6 +536,8 @@ export async function showBook({
     prev: () => turn({ go: () => paginator.prev(), canTurn: () => !paginator.atStart }),
     goTo: (cfi) =>
       move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
+    follow: (cfi) =>
+      move({ cause: "layout", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     setStyle,
     select({ anchor, focus, words }) {
       const section = currentSection();

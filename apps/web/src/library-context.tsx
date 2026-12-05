@@ -189,6 +189,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }, [openedLibrary, refresh]);
 
+  // Read the shelf again when Sync brings a Book or a Reading position from another Device.
+  useEffect(() => {
+    if (!openedLibrary) return;
+    return openedLibrary.onSyncedChanges(() => {
+      void refresh().catch((error: unknown) => reportError(error));
+    });
+  }, [openedLibrary, refresh]);
+
   const importFiles = useCallback(
     (files: readonly File[]) => {
       if (!openedLibrary) throw new Error("The library is not open yet");

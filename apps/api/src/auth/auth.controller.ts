@@ -2,23 +2,11 @@ import {
   AUTH_PATHS,
   MagicLinkRequest,
   VerifyRequest,
-  type ApiError,
   type MagicLinkResponse,
   type SessionResponse,
 } from "@margin/core/api";
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  HttpCode,
-  HttpException,
-  HttpStatus,
-  Inject,
-  Post,
-  Req,
-  Res,
-} from "@nestjs/common";
-import type { z } from "zod";
+import { Body, Controller, HttpCode, HttpStatus, Inject, Post, Req, Res } from "@nestjs/common";
+import { parseInput, refused } from "../http";
 import { AuthService, type Session } from "./auth.service";
 import { clearRefreshCookie, refreshTokenIn, setRefreshCookie } from "./refresh-cookie";
 
@@ -35,23 +23,6 @@ interface AuthReply {
   header(name: string, value: string): unknown;
 }
 
-/** `body` parsed with `schema`, or a 400. */
-function parseBody<Schema extends z.ZodType>({
-  schema,
-  body,
-}: {
-  schema: Schema;
-  body: unknown;
-}): z.infer<Schema> {
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) throw new BadRequestException();
-  return parsed.data;
-}
-
-function refused({ error, status }: ApiError & { status: HttpStatus }): HttpException {
-  return new HttpException({ error } satisfies ApiError, status);
-}
-
 /** Paths below the auth controller's own (`/auth`). */
 const route = (path: string) => path.replace(/^\/auth\//, "");
 
@@ -62,7 +33,7 @@ export class AuthController {
   @Post(route(AUTH_PATHS.magicLink))
   @HttpCode(HttpStatus.ACCEPTED)
   async magicLink(@Body() body: unknown, @Req() request: AuthRequest): Promise<MagicLinkResponse> {
-    const { email } = parseBody({ schema: MagicLinkRequest, body });
+    const { email } = parseInput({ schema: MagicLinkRequest, input: body });
     const outcome = await this.auth.sendLink({ email, ip: request.ip });
     if (outcome.status === "rate-limited") {
       throw refused({ error: "rate-limited", status: HttpStatus.TOO_MANY_REQUESTS });
@@ -76,7 +47,7 @@ export class AuthController {
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) reply: AuthReply,
   ): Promise<SessionResponse> {
-    const { token, device } = parseBody({ schema: VerifyRequest, body: request.body });
+    const { token, device } = parseInput({ schema: VerifyRequest, input: request.body });
     const replacing = refreshTokenIn(request.headers.cookie);
     const outcome = await this.auth.signIn({
       token,

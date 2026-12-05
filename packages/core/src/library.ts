@@ -39,6 +39,7 @@ import {
 } from "./reading";
 import type { PendingChange } from "./pending-changes";
 import { parseReadingSettings, type ReadingSettings } from "./settings";
+import { startSync, type SyncedChange, type SyncOutcome } from "./sync";
 import {
   bookFileKey,
   coverFileKey,
@@ -226,7 +227,22 @@ export interface Library {
    * Book status). Records stored before changes were kept aren't listed.
    */
   pendingChanges(): Promise<PendingChange[]>;
-  /** Close the library's storage connections. */
+  /**
+   * Sync now: send the changes made here and receive those made on the
+   * Account's other Devices, after any run already under way. Sync also runs
+   * on its own while signed in: when something here changes, every 5 seconds
+   * while the tab is visible, and when the window regains focus or the
+   * network returns. This slice syncs Books (by their file) and Reading
+   * positions.
+   */
+  syncNow(): Promise<SyncOutcome>;
+  /**
+   * Call `listener` whenever Sync changes something here: a Book from another
+   * Device, a Book taking the id the Account knows it by, or a Reading
+   * position recorded on another Device. Until the returned function is called.
+   */
+  onSyncedChanges(listener: (changes: readonly SyncedChange[]) => void): () => void;
+  /** Close the library's storage connections, and stop syncing. */
   close(): void;
   /** Delete this library and everything in it from this Device. */
   destroy(): Promise<void>;
@@ -258,7 +274,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return done;
   }
 
-  const account = await openAccount({
+  const { account, session } = await openAccount({
     db,
     apiBase: options.apiBase ?? API_BASE_PATH,
     device: describeDevice(navigator),
@@ -266,6 +282,14 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   });
   // Renew the session in the background: the library works without it.
   void account.checkAccount().catch(() => {});
+  const sync = startSync({
+    db,
+    name,
+    session,
+    onAccountChange: (listener) =>
+      account.onAccountChange((state) => listener(state.status === "signed-in")),
+    write,
+  });
 
   // Strictly increasing, so the order Books were added or opened in is never a tie.
   let lastStamp = 0;
@@ -346,9 +370,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (existing?.removedAt === null) {
         return { file: file.name, status: "failed", reason: "duplicate" };
       }
-      const book = existing
-        ? await restoreBook({ record: existing, file, facts })
-        : await addBook({ file, facts });
+      if (existing) {
+        return {
+          file: file.name,
+          status: "added",
+          book: await restoreBook({ record: existing, file, facts }),
+        };
+      }
+      const book = await addBook({ file, facts });
+      sync.changed("now");
       return { file: file.name, status: "added", book };
     });
   }
@@ -392,9 +422,21 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       file,
       facts,
       commit: () =>
-        db.transaction("rw", db.books, db.readingPositions, async () => {
-          const restored: BookRecord = { ...record, removedAt: null, updatedAt: Date.now() };
+        db.transaction("rw", db.books, db.bookTexts, db.readingPositions, async () => {
+          // A Book from another Device has no text or cover here yet.
+          const restored: BookRecord = {
+            ...record,
+            cover: facts.cover ? { kind: "image" } : generatedCover(facts.contentHash),
+            coverType: facts.cover?.type ?? null,
+            removedAt: null,
+            updatedAt: Date.now(),
+          };
           await db.books.put(restored);
+          await db.bookTexts.put({
+            bookId: record.id,
+            chapters: facts.chapters,
+            positions: facts.positions,
+          });
           return toBook({ record: restored, position: await db.readingPositions.get(record.id) });
         }),
     });
@@ -463,7 +505,13 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         if (!chapter) return;
         const progress = progressAt(placeOf({ ...text, cfi: chapter.start }));
         const now = Date.now();
-        await db.readingPositions.put({ bookId, cfi: chapter.start, ...progress, updatedAt: now });
+        await db.readingPositions.put({
+          bookId,
+          cfi: chapter.start,
+          ...progress,
+          updatedAt: now,
+          deviceId: null,
+        });
         await db.outbox.add({ entity: "readingPosition", id: bookId, kind: "put", at: now });
         return;
       }
@@ -651,6 +699,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           if (text) await moveReadingPosition({ bookId, text, at });
         }),
       );
+      if (at.kind === "chapter") sync.changed("soon");
       const [record, text, position] = await Promise.all([
         db.books.get(bookId),
         db.bookTexts.get(bookId),
@@ -673,28 +722,36 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         }),
       };
     },
-    recordPosition({ bookId, cfi, cause }) {
-      return write(() =>
+    async recordPosition({ bookId, cfi, cause }) {
+      const recorded = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.readingPositions, db.outbox, async () => {
           const [record, text, saved] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
             db.readingPositions.get(bookId),
           ]);
-          if (!record || record.removedAt !== null || !text) return;
+          if (!record || record.removedAt !== null || !text) return false;
           // Laying out again shows the Screen holding the saved position, which
           // may start earlier; keeping the saved CFI stops it drifting back.
-          if (cause === "layout" && saved) return;
+          if (cause === "layout" && saved) return false;
           const now = Date.now();
           const progress = progressAt(placeOf({ ...text, cfi }));
-          await db.readingPositions.put({ bookId, cfi, ...progress, updatedAt: now });
+          await db.readingPositions.put({
+            bookId,
+            cfi,
+            ...progress,
+            updatedAt: now,
+            deviceId: null,
+          });
           await db.outbox.add({ entity: "readingPosition", id: bookId, kind: "put", at: now });
           const status = statusAfter({ status: record.status, cause });
           if (status !== record.status) {
             await changeStatus({ bookId, status, finishedAt: null, at: now });
           }
+          return true;
         }),
       );
+      if (recorded) sync.changed("soon");
     },
     async bookmarks(bookId) {
       await writes;
@@ -853,10 +910,14 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const records = await db.outbox.orderBy("seq").toArray();
       return records.map(({ seq: _seq, ...change }) => change);
     },
+    syncNow: () => sync.syncNow(),
+    onSyncedChanges: (listener) => sync.onSyncedChanges(listener),
     close() {
+      sync.stop();
       db.close();
     },
     async destroy() {
+      sync.stop();
       await db.delete();
       await FileStore.remove(name);
     },

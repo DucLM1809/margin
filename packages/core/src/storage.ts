@@ -33,6 +33,8 @@ export interface ReadingPositionRecord extends ReadingProgress {
   bookId: string;
   cfi: string;
   updatedAt: number;
+  /** The Device that recorded it, as Sync brought it here; null when recorded on this Device. */
+  deviceId: string | null;
 }
 
 /** A Bookmark, stored as it is handed out, plus when it was deleted. */
@@ -75,7 +77,9 @@ export type SettingRecord =
   /** The Account this Device is signed in to, and its Device id; parsed on the way out. */
   | { key: "account"; value: unknown }
   /** The address a sign-in link was last sent to, until sign-in; parsed on the way out. */
-  | { key: "signInAddress"; value: unknown };
+  | { key: "signInAddress"; value: unknown }
+  /** How far Sync has got for the Device signed in here; parsed on the way out. */
+  | { key: "sync"; value: unknown };
 
 /** A change waiting to sync, in the order made (`seq`). */
 export type OutboxRecord = PendingChange & { seq: number };
@@ -153,6 +157,17 @@ export function openDatabase(name: string): MarginDatabase {
           }),
       ]);
     });
+  // Reading positions name the Device that recorded them; every earlier one was recorded here.
+  db.version(8)
+    .stores({})
+    .upgrade((tx) =>
+      tx
+        .table("readingPositions")
+        .toCollection()
+        .modify((position: unknown) => {
+          if (isObject(position) && !("deviceId" in position)) position.deviceId = null;
+        }),
+    );
   return db;
 }
 

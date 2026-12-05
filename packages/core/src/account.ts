@@ -54,6 +54,31 @@ export type Account = Pick<
   | "signOut"
 >;
 
+/** What answered a request made for the signed-in Device. */
+export type AuthorizedResponse =
+  /** The API answered (with any status but a 401 that refreshing didn't cure). */
+  | { status: "answered"; response: Response }
+  /** This Device isn't signed in, or its session has ended (it is signed out now). */
+  | { status: "signed-out" }
+  /** The API couldn't be reached. */
+  | { status: "unreachable" };
+
+/** The session of the signed-in Device, for the Library's own requests to the API (Sync). */
+export interface ApiSession {
+  /** This Device's id on its Account, or null when signed out. */
+  deviceId(): string | null;
+  /**
+   * Send a request with the access token, refreshing the session first when
+   * the token has run out (as after being offline), and once more if the API
+   * refuses it. A Device whose session has ended is signed out.
+   */
+  request(request: {
+    path: string;
+    method: "GET" | "POST";
+    body?: unknown;
+  }): Promise<AuthorizedResponse>;
+}
+
 /**
  * This Device's Account: its state, kept in the library's database, and its
  * session with the API. The access token stays in memory; the refresh token
@@ -72,11 +97,12 @@ export async function openAccount({
   device: DeviceDescription;
   /** The library's write queue, so Account writes keep their order with the rest. */
   write: <T>(change: () => Promise<T>) => Promise<T>;
-}): Promise<Account> {
+}): Promise<{ account: Account; session: ApiSession }> {
   const stored = StoredAccount.safeParse((await db.settings.get("account"))?.value);
   let state: AccountState = stored.success
     ? { status: "signed-in", email: stored.data.email }
     : { status: "signed-out" };
+  let deviceId: string | null = stored.success ? stored.data.deviceId : null;
   let session: { accessToken: string; expiresAt: number } | null = null;
   // Counts sign-ins and sign-outs, so a refresh that answers after one doesn't undo it.
   let epoch = 0;
@@ -111,6 +137,7 @@ export async function openAccount({
   async function forget(): Promise<void> {
     epoch++;
     session = null;
+    deviceId = null;
     await write(() => db.settings.delete("account"));
     if (state.status !== "signed-out") setState({ status: "signed-out" });
   }
@@ -134,7 +161,56 @@ export async function openAccount({
     return state;
   }
 
-  return {
+  function checkAccount(): Promise<AccountState> {
+    if (state.status === "signed-out") return Promise.resolve(state);
+    checking ??= refresh().finally(() => {
+      checking = null;
+    });
+    return checking;
+  }
+
+  /** Send a request with an access token; null when the API can't be reached. */
+  async function send({
+    path,
+    method,
+    body,
+    accessToken,
+  }: Parameters<ApiSession["request"]>[0] & { accessToken: string }): Promise<Response | null> {
+    try {
+      return await fetch(`${apiBase}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  const apiSession: ApiSession = {
+    deviceId: () => deviceId,
+
+    async request(request) {
+      // A second try, with a refreshed session, when the API refuses the token.
+      for (let attempt = 1; ; attempt++) {
+        if (!session || session.expiresAt - Date.now() <= REFRESH_MARGIN) await checkAccount();
+        if (state.status === "signed-out") return { status: "signed-out" };
+        const current = session;
+        if (!current) return { status: "unreachable" };
+        const response = await send({ ...request, accessToken: current.accessToken });
+        if (!response) return { status: "unreachable" };
+        if (response.status !== 401 || attempt === 2) return { status: "answered", response };
+        // Expired early, or the Device was signed out: refreshing tells which.
+        if (session === current) session = null;
+      }
+    },
+  };
+
+  const account: Account = {
     account: () => state,
 
     onAccountChange(listener) {
@@ -167,11 +243,15 @@ export async function openAccount({
       const signedIn = response?.ok ? await sessionIn(response) : null;
       if (!signedIn) return { status: "failed" };
       epoch++;
-      const { accessToken, expiresAt, account, deviceId } = signedIn;
+      const { accessToken, expiresAt, account } = signedIn;
       session = { accessToken, expiresAt };
+      deviceId = signedIn.deviceId;
       await write(() =>
         db.transaction("rw", db.settings, async () => {
-          await db.settings.put({ key: "account", value: { email: account.email, deviceId } });
+          await db.settings.put({
+            key: "account",
+            value: { email: account.email, deviceId: signedIn.deviceId },
+          });
           await db.settings.delete("signInAddress");
         }),
       );
@@ -179,13 +259,7 @@ export async function openAccount({
       return { status: "signed-in", email: account.email };
     },
 
-    checkAccount() {
-      if (state.status === "signed-out") return Promise.resolve(state);
-      checking ??= refresh().finally(() => {
-        checking = null;
-      });
-      return checking;
-    },
+    checkAccount,
 
     async signOut() {
       // Signed out here whether or not the API hears of it.
@@ -193,6 +267,7 @@ export async function openAccount({
       await forget();
     },
   };
+  return { account, session: apiSession };
 }
 
 /** Run `task` when no other tab of this origin is refreshing. */

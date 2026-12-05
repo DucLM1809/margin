@@ -1,0 +1,431 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  ApiError,
+  EmailAddress,
+  PullResponse,
+  PushResponse,
+  SessionResponse,
+  type PushedReadingPosition,
+  type PushRequest,
+  type SyncedBook,
+} from "@margin/core/api";
+import { describe, expect, it } from "vitest";
+import { startTestApi, type TestApi } from "./support/api";
+
+const MINUTE = 60 * 1000;
+const TIME = Date.UTC(2026, 11, 1);
+
+/** A signed-in Device of an Account. */
+interface Device {
+  api: TestApi;
+  deviceId: string;
+  accessToken: string;
+  /** Its refresh cookie, `name=value`. */
+  cookie: string;
+}
+
+function post({
+  api,
+  path,
+  body,
+  headers = {},
+}: {
+  api: TestApi;
+  path: string;
+  body: unknown;
+  headers?: Record<string, string>;
+}) {
+  return api.fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Sign a new Device in to the Account of `email`. */
+async function signIn(api: TestApi, email = `reader-${randomUUID()}@example.com`): Promise<Device> {
+  const address = EmailAddress.parse(email);
+  expect((await post({ api, path: "/auth/magic-link", body: { email: address } })).status).toBe(
+    202,
+  );
+  const link = api.sink.lastLink(address);
+  const token = link && new URLSearchParams(new URL(link).hash.slice(1)).get("token");
+  if (!token) throw new Error(`No link for ${address}`);
+  const response = await post({
+    api,
+    path: "/auth/verify",
+    body: { token, device: { name: "Chrome on Mac", kind: "computer" } },
+  });
+  expect(response.status).toBe(200);
+  const session = SessionResponse.parse(await response.json());
+  const cookie = response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  return { api, deviceId: session.deviceId, accessToken: session.accessToken, cookie };
+}
+
+/** Two Devices signed in to one Account. */
+async function twoDevices(api: TestApi): Promise<[Device, Device]> {
+  const email = `reader-${randomUUID()}@example.com`;
+  return [await signIn(api, email), await signIn(api, email)];
+}
+
+function bearer(device: Device) {
+  return { authorization: `Bearer ${device.accessToken}` };
+}
+
+function push(device: Device, body: Partial<PushRequest>) {
+  return post({
+    api: device.api,
+    path: "/sync",
+    body: { books: [], readingPositions: [], ...body },
+    headers: bearer(device),
+  });
+}
+
+async function pushed(device: Device, body: Partial<PushRequest>): Promise<PushResponse> {
+  const response = await push(device, body);
+  expect(response.status).toBe(200);
+  return PushResponse.parse(await response.json());
+}
+
+function pull(device: Device, query: Record<string, string>) {
+  return device.api.fetch(`/sync?${new URLSearchParams(query).toString()}`, {
+    headers: bearer(device),
+  });
+}
+
+async function pulled(
+  device: Device,
+  { since = 0, limit }: { since?: number; limit?: number } = {},
+): Promise<PullResponse> {
+  const response = await pull(device, {
+    since: String(since),
+    ...(limit === undefined ? {} : { limit: String(limit) }),
+  });
+  expect(response.status).toBe(200);
+  return PullResponse.parse(await response.json());
+}
+
+/** Everything a Device pulling from the start gets, through every page. */
+async function pulledAll(device: Device, limit: number): Promise<PullResponse[]> {
+  const pages: PullResponse[] = [];
+  let since = 0;
+  for (;;) {
+    const page = await pulled(device, { since, limit });
+    pages.push(page);
+    if (!page.more) return pages;
+    since = page.cursor;
+  }
+}
+
+/** A Book as a Device pushes it; a new file unless `file` names one. */
+function book(file: string = randomUUID()): SyncedBook {
+  return {
+    id: randomUUID(),
+    contentHash: createHash("sha256").update(file).digest("hex"),
+    title: `Book ${file}`,
+    author: "Ann Author",
+    language: "en",
+    chapterCount: 12,
+    pageCount: 318,
+    addedAt: TIME,
+  };
+}
+
+function position(
+  bookId: string,
+  { page = 4, updatedAt = TIME }: { page?: number; updatedAt?: number } = {},
+): PushedReadingPosition {
+  return {
+    bookId,
+    cfi: `epubcfi(/6/4!/4/2/1:${page * 1024})`,
+    chapter: 2,
+    page,
+    fraction: page / 318,
+    updatedAt,
+  };
+}
+
+async function errorOf(response: Response) {
+  return ApiError.parse(await response.json()).error;
+}
+
+describe("POST /sync and GET /sync", () => {
+  it("refuse a request without a valid access token", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    const responses = await Promise.all([
+      api.fetch("/sync?since=0"),
+      push({ ...device, accessToken: "not-a-token" }, {}),
+      pull({ ...device, accessToken: `${device.accessToken}x` }, { since: "0" }),
+    ]);
+
+    for (const response of responses) {
+      expect(response.status).toBe(401);
+      expect(await errorOf(response)).toBe("unauthorized");
+    }
+  });
+
+  it("refuse an access token once it has expired", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    api.clock.advance(16 * MINUTE);
+
+    expect((await pull(device, { since: "0" })).status).toBe(401);
+  });
+
+  it("refuse a Device that has been signed out, even with an access token that hasn't expired", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    await post({ api, path: "/auth/logout", body: {}, headers: { cookie: device.cookie } });
+
+    expect((await pull(device, { since: "0" })).status).toBe(401);
+    expect((await push(device, { books: [book()] })).status).toBe(401);
+  });
+
+  it("hand a Book and its Reading position pushed by one Device to the other", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const pushedBook = book();
+    const pushedPosition = position(pushedBook.id);
+
+    await pushed(laptop, { books: [pushedBook], readingPositions: [pushedPosition] });
+    const page = await pulled(phone);
+
+    expect(page.books).toEqual([pushedBook]);
+    expect(page.readingPositions).toEqual([{ ...pushedPosition, deviceId: laptop.deviceId }]);
+    expect(page.more).toBe(false);
+  });
+
+  it("answer a push with the cursor after it, which a pull from it starts after", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const first = book();
+    const { cursor } = await pushed(laptop, {
+      books: [first],
+      readingPositions: [position(first.id)],
+    });
+    const second = book();
+
+    await pushed(phone, { books: [second] });
+    const page = await pulled(laptop, { since: cursor });
+
+    expect(cursor).toBe(2);
+    expect(page.books).toEqual([second]);
+    expect(page.readingPositions).toEqual([]);
+    expect(page.cursor).toBe(3);
+  });
+
+  it("page through every change with the cursor", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const books = Array.from({ length: 5 }, () => book());
+    await pushed(laptop, { books, readingPositions: books.map(({ id }) => position(id)) });
+
+    const pages = await pulledAll(phone, 3);
+
+    expect(pages.map(({ more }) => more)).toEqual([true, true, true, false]);
+    expect(pages.flatMap((page) => page.books)).toEqual(expect.arrayContaining(books));
+    expect(pages.flatMap((page) => page.books)).toHaveLength(5);
+    expect(pages.flatMap((page) => page.readingPositions)).toHaveLength(5);
+    expect(pages.at(-1)?.cursor).toBe(10);
+  });
+
+  it("answer a pull with nothing new from the latest cursor", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const { cursor } = await pushed(laptop, { books: [book()] });
+
+    expect(await pulled(laptop, { since: cursor })).toEqual({
+      books: [],
+      readingPositions: [],
+      cursor,
+      more: false,
+    });
+  });
+
+  it("refuse a pull without a cursor, or with one that isn't a number", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    for (const query of [{}, { since: "next" }, { since: "-1" }, { since: "0", limit: "0" }]) {
+      expect((await pull(device, query)).status).toBe(400);
+    }
+  });
+});
+
+describe("Accounts", () => {
+  it("never read another Account's records", async () => {
+    const api = await startTestApi();
+    const mine = await signIn(api);
+    const theirs = await signIn(api);
+    const secret = book();
+    await pushed(theirs, { books: [secret], readingPositions: [position(secret.id)] });
+
+    const page = await pulled(mine);
+
+    expect(page).toEqual({ books: [], readingPositions: [], cursor: 0, more: false });
+  });
+
+  it("never write another Account's records", async () => {
+    const api = await startTestApi();
+    const mine = await signIn(api);
+    const theirs = await signIn(api);
+    const theirBook = book("one file");
+    const theirPosition = position(theirBook.id, { page: 4 });
+    await pushed(theirs, { books: [theirBook], readingPositions: [theirPosition] });
+
+    // Their Book's id and file, and a newer position for it.
+    await pushed(mine, {
+      books: [theirBook],
+      readingPositions: [position(theirBook.id, { page: 90, updatedAt: TIME + MINUTE })],
+    });
+    const response = await push(mine, {
+      readingPositions: [position(randomUUID(), { updatedAt: TIME + MINUTE })],
+    });
+
+    expect(response.status).toBe(409);
+    expect((await pulled(theirs)).readingPositions).toEqual([
+      { ...theirPosition, deviceId: theirs.deviceId },
+    ]);
+  });
+});
+
+describe("a push", () => {
+  it("is all or nothing", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const kept = book();
+
+    // A Reading position for a Book the Account doesn't know spoils the push.
+    const response = await push(laptop, {
+      books: [kept],
+      readingPositions: [position(kept.id), position(randomUUID())],
+    });
+
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toBe("conflict");
+    expect(await pulled(phone)).toEqual({
+      books: [],
+      readingPositions: [],
+      cursor: 0,
+      more: false,
+    });
+  });
+
+  it("arriving with others from the Account's Devices takes its turn, so no change is skipped", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const books = Array.from({ length: 10 }, () => book());
+
+    const responses = await Promise.all(
+      books.map((each, index) => pushed(index % 2 ? laptop : phone, { books: [each] })),
+    );
+    const pages = await pulledAll(phone, 1);
+
+    expect(responses.map(({ cursor }) => cursor).sort((a, b) => a - b)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    expect(pages.flatMap((page) => page.books)).toHaveLength(10);
+  });
+
+  it("refuses records that aren't whole", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+    const { title: _title, ...untitled } = book();
+
+    expect((await push(device, { books: [{ ...untitled, title: "" }] })).status).toBe(400);
+    expect((await push(device, { books: [{ ...book(), contentHash: "abc" }] })).status).toBe(400);
+    expect(
+      (await push(device, { readingPositions: [{ ...position(randomUUID()), page: 0 }] })).status,
+    ).toBe(400);
+  });
+
+  it("refuses an id the Account already uses for another file", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+    const first = book();
+    await pushed(device, { books: [first] });
+
+    const response = await push(device, { books: [{ ...book(), id: first.id }] });
+
+    expect(response.status).toBe(409);
+  });
+});
+
+describe("Book identity", () => {
+  it("keeps the first id pushed for a file, and answers a later Device with it", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const onLaptop = book("the same file");
+    const onPhone = { ...book("the same file"), id: randomUUID() };
+    await pushed(laptop, { books: [onLaptop] });
+
+    const response = await pushed(phone, {
+      books: [onPhone],
+      readingPositions: [position(onPhone.id, { updatedAt: TIME + MINUTE })],
+    });
+    const page = await pulled(laptop);
+
+    expect(response.bookIds).toEqual([{ pushed: onPhone.id, kept: onLaptop.id }]);
+    expect(page.books).toEqual([onLaptop]);
+    expect(page.readingPositions).toEqual([
+      { ...position(onLaptop.id, { updatedAt: TIME + MINUTE }), deviceId: phone.deviceId },
+    ]);
+  });
+});
+
+describe("a Reading position", () => {
+  it("keeps the newest, whatever order they are pushed in, answering an older push with it", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+    const newer = position(shared.id, { page: 40, updatedAt: TIME + 2 * MINUTE });
+    const older = position(shared.id, { page: 30, updatedAt: TIME + MINUTE });
+
+    await pushed(phone, { readingPositions: [newer] });
+    const response = await pushed(laptop, { readingPositions: [older] });
+
+    const kept = { ...newer, deviceId: phone.deviceId };
+    expect(response.readingPositions).toEqual([kept]);
+    expect((await pulled(laptop)).readingPositions).toEqual([kept]);
+  });
+
+  it("recorded in the same millisecond on two Devices goes to the larger Device id", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+    const fromLaptop = position(shared.id, { page: 30 });
+    const fromPhone = position(shared.id, { page: 40 });
+
+    await pushed(laptop, { readingPositions: [fromLaptop] });
+    await pushed(phone, { readingPositions: [fromPhone] });
+
+    const winner =
+      laptop.deviceId > phone.deviceId
+        ? { ...fromLaptop, deviceId: laptop.deviceId }
+        : { ...fromPhone, deviceId: phone.deviceId };
+    expect((await pulled(laptop)).readingPositions).toEqual([winner]);
+  });
+
+  it("isn't logged again when the same one is pushed again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const shared = book();
+    const first = await pushed(laptop, {
+      books: [shared],
+      readingPositions: [position(shared.id)],
+    });
+
+    const again = await pushed(laptop, {
+      books: [shared],
+      readingPositions: [position(shared.id)],
+    });
+
+    expect(again).toEqual({ cursor: first.cursor, bookIds: [], readingPositions: [] });
+  });
+});

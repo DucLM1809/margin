@@ -88,6 +88,13 @@ export const API_ERRORS = [
   "rate-limited",
   /** No session: the refresh cookie is missing, expired or revoked. */
   "signed-out",
+  /**
+   * The access token is missing, expired or not valid, or its Device was
+   * signed out: refresh, and sign in again if that fails.
+   */
+  "unauthorized",
+  /** A Reading position pushed for a Book the Account doesn't know, or an id already used by another Book. */
+  "conflict",
 ] as const;
 export const ApiError = z.object({ error: z.enum(API_ERRORS) });
 export type ApiError = z.infer<typeof ApiError>;

@@ -12,7 +12,12 @@ import { Database } from "../database";
 import type { Env } from "../env";
 import type { Mailer } from "../mail";
 import type { Prisma } from "../generated/prisma/client";
-import { issueAccessToken, type AccessClaims } from "./access-token";
+import {
+  issueAccessToken,
+  verifyAccessToken,
+  type AccessClaims,
+  type VerifiedClaims,
+} from "./access-token";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
 import { hashOf, ipKeyOf, newSecret } from "./secrets";
 
@@ -206,6 +211,26 @@ export class AuthService {
       where: { id: stored.deviceId, revokedAt: null },
       data: { revokedAt: this.clock.now() },
     });
+  }
+
+  /**
+   * The Account and Device an `Authorization: Bearer` header's access token
+   * speaks for, or null when there is none, it isn't valid (or has expired),
+   * or its Device has been signed out.
+   */
+  async authorize(header: string | undefined): Promise<VerifiedClaims | null> {
+    const token = /^Bearer ([\w.-]+)$/.exec(header ?? "")?.[1];
+    if (token === undefined) return null;
+    const claims = await verifyAccessToken({
+      token,
+      secret: this.env.AUTH_SECRET,
+      now: this.clock.now(),
+    });
+    if (!claims) return null;
+    const device = await this.database
+      .forAccount({ accountId: claims.accountId, tombstones: "hidden" })
+      .device.findFirst({ where: { id: claims.deviceId, revokedAt: null }, select: { id: true } });
+    return device ? claims : null;
   }
 
   private async session({

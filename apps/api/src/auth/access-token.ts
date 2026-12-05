@@ -1,5 +1,7 @@
 import { ACCESS_TOKEN_LIFETIME } from "@margin/core/api";
-import { SignJWT } from "jose";
+import { jwtVerify, SignJWT } from "jose";
+import { z } from "zod";
+import { AccountId } from "../account-id";
 
 /** Who an access token speaks for. */
 export interface AccessClaims {
@@ -28,4 +30,39 @@ export async function issueAccessToken({
     .setExpirationTime(new Date(expiresAt))
     .sign(new TextEncoder().encode(secret));
   return { accessToken, expiresAt };
+}
+
+/** What a valid access token's payload holds. */
+const AccessPayload = z.object({ sub: AccountId, did: z.uuid() });
+
+/**
+ * Who a signed access token speaks for, or null when it isn't one this API
+ * signed or it has stopped working at `now`. Whether its Device is still
+ * signed in is for the caller to check.
+ */
+export async function verifyAccessToken({
+  token,
+  secret,
+  now,
+}: {
+  token: string;
+  secret: string;
+  now: Date;
+}): Promise<VerifiedClaims | null> {
+  try {
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+      algorithms: ["HS256"],
+      currentDate: now,
+    });
+    const parsed = AccessPayload.safeParse(payload);
+    return parsed.success ? { accountId: parsed.data.sub, deviceId: parsed.data.did } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Who a verified access token speaks for. */
+export interface VerifiedClaims {
+  accountId: AccountId;
+  deviceId: string;
 }

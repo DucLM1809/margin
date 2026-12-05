@@ -22,3 +22,20 @@ export {
   VerifyRequest,
 } from "./auth";
 export { HealthResponse } from "./health";
+export {
+  BookIdChange,
+  ContentHash,
+  isNewerPosition,
+  PULL_LIMIT,
+  PullQuery,
+  PullResponse,
+  PUSH_LIMIT,
+  PushedReadingPosition,
+  PushRequest,
+  PushResponse,
+  START_CURSOR,
+  SYNC_PATH,
+  SyncCursor,
+  SyncedBook,
+  SyncedReadingPosition,
+} from "./sync";
