@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DeviceId } from "./auth";
 
 // Sync (#85): a Device pushes what changed on it and pulls what changed on the
 // Account's other Devices. Records travel whole: a pull answers with each
@@ -25,7 +26,14 @@ export type SyncCursor = z.infer<typeof SyncCursor>;
 export const START_CURSOR = SyncCursor.parse(0);
 
 /** SHA-256 of an EPUB file, lowercase hex: a Book's identity across Devices. */
-export const ContentHash = z.string().regex(/^[0-9a-f]{64}$/);
+export const ContentHash = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .brand<"ContentHash">();
+export type ContentHash = z.infer<typeof ContentHash>;
+
+/** The longest title, author or language a Book syncs with; a Device cuts longer ones short. */
+export const BOOK_TEXT_LIMIT = 1000;
 
 /** Milliseconds since the epoch. */
 const Time = z.number().int().nonnegative();
@@ -39,9 +47,9 @@ const Time = z.number().int().nonnegative();
 export const SyncedBook = z.object({
   id: z.uuid(),
   contentHash: ContentHash,
-  title: z.string().min(1).max(1000),
-  author: z.string().max(1000).nullable(),
-  language: z.string().max(100).nullable(),
+  title: z.string().min(1).max(BOOK_TEXT_LIMIT),
+  author: z.string().max(BOOK_TEXT_LIMIT).nullable(),
+  language: z.string().max(BOOK_TEXT_LIMIT).nullable(),
   chapterCount: z.number().int().nonnegative(),
   pageCount: z.number().int().nonnegative(),
   addedAt: Time,
@@ -55,7 +63,7 @@ export type SyncedBook = z.infer<typeof SyncedBook>;
 export const PushedReadingPosition = z.object({
   bookId: z.uuid(),
   /** The CFI of the first character on the Screen. */
-  cfi: z.string().min(1).max(2000),
+  cfi: z.string().min(1).max(10_000),
   /** Number of the chapter (from 1), or null before the first chapter. */
   chapter: z.number().int().positive().nullable(),
   page: z.number().int().positive(),
@@ -65,7 +73,7 @@ export const PushedReadingPosition = z.object({
 export type PushedReadingPosition = z.infer<typeof PushedReadingPosition>;
 
 /** A Reading position as the server keeps it, with the Device that recorded it. */
-export const SyncedReadingPosition = PushedReadingPosition.extend({ deviceId: z.uuid() });
+export const SyncedReadingPosition = PushedReadingPosition.extend({ deviceId: DeviceId });
 export type SyncedReadingPosition = z.infer<typeof SyncedReadingPosition>;
 
 /**

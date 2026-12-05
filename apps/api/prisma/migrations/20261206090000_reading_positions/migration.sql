@@ -1,5 +1,8 @@
 -- Reading positions sync (#96): Books by content hash, their Reading positions,
 -- and the change log a Device's Sync cursor reads.
+-- CreateEnum
+CREATE TYPE "ChangeEntity" AS ENUM ('book', 'readingPosition');
+
 -- CreateTable
 CREATE TABLE "ChangeCounter" (
     "accountId" UUID NOT NULL,
@@ -12,7 +15,7 @@ CREATE TABLE "ChangeCounter" (
 CREATE TABLE "ChangeLog" (
     "accountId" UUID NOT NULL,
     "seq" INTEGER NOT NULL,
-    "entity" TEXT NOT NULL,
+    "entity" "ChangeEntity" NOT NULL,
     "entityId" UUID NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL,
 

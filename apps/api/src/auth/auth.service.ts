@@ -3,21 +3,18 @@ import {
   SIGN_IN_LINK_PATH,
   SIGN_IN_LINK_TOKEN,
   type DeviceDescription,
+  DeviceId,
   EmailAddress,
   type SessionResponse,
 } from "@margin/core/api";
 import { Inject, Injectable, Logger } from "@nestjs/common";
+import { AccountId } from "../account-id";
 import type { Clock } from "../clock";
 import { Database } from "../database";
 import type { Env } from "../env";
 import type { Mailer } from "../mail";
 import type { Prisma } from "../generated/prisma/client";
-import {
-  issueAccessToken,
-  verifyAccessToken,
-  type AccessClaims,
-  type VerifiedClaims,
-} from "./access-token";
+import { issueAccessToken, verifyAccessToken, type AccessClaims } from "./access-token";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
 import { hashOf, ipKeyOf, newSecret } from "./secrets";
 
@@ -146,7 +143,7 @@ export class AuthService {
       const { id: deviceId } = await db.device.create({
         data: { accountId: account.id, ...device, createdAt: now, lastSeenAt: now },
       });
-      const claims = { accountId: account.id, deviceId };
+      const claims = { accountId: AccountId.parse(account.id), deviceId: DeviceId.parse(deviceId) };
       const refreshToken = await issueRefreshToken({ db, claims, now });
       return { claims, email, refreshToken };
     });
@@ -190,7 +187,10 @@ export class AuthService {
           data: { rotatedAt: now },
         });
       }
-      const claims = { accountId: stored.accountId, deviceId: stored.deviceId };
+      const claims = {
+        accountId: AccountId.parse(stored.accountId),
+        deviceId: DeviceId.parse(stored.deviceId),
+      };
       const refreshToken = await issueRefreshToken({ db, claims, now });
       await db.device.update({ where: { id: stored.deviceId }, data: { lastSeenAt: now } });
       return { claims, email: stored.account.email, refreshToken };
@@ -218,7 +218,7 @@ export class AuthService {
    * speaks for, or null when there is none, it isn't valid (or has expired),
    * or its Device has been signed out.
    */
-  async authorize(header: string | undefined): Promise<VerifiedClaims | null> {
+  async authorize(header: string | undefined): Promise<AccessClaims | null> {
     const token = /^Bearer ([\w.-]+)$/.exec(header ?? "")?.[1];
     if (token === undefined) return null;
     const claims = await verifyAccessToken({

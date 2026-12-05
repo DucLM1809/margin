@@ -4,6 +4,10 @@ import { freshLibrary } from "../library-helper";
 /** A Library that is a Device of its own, with a network that a test can take away. */
 export interface TestDevice {
   library: Library;
+  /** The Library's storage name. */
+  name: string;
+  /** Where it reaches the API. */
+  apiBase: string;
   /** Requests to the API fail from now on, as when the network is lost. */
   goOffline(): Promise<void>;
   /** Requests reach the API again, and the window hears that the network is back. */
@@ -17,13 +21,17 @@ export interface TestDevice {
  */
 export async function freshDevice(): Promise<TestDevice> {
   const id = crypto.randomUUID();
-  const library = await freshLibrary(undefined, { apiBase: `/devices/${id}/api/v1` });
+  const name = `test-${id}`;
+  const apiBase = `/devices/${id}/api/v1`;
+  const library = await freshLibrary(name, { apiBase });
   const setNetwork = async (state: "online" | "offline") => {
     const response = await fetch(`/__test/devices/${id}/network/${state}`, { method: "POST" });
     if (!response.ok) throw new Error(`Couldn't take ${id} ${state}`);
   };
   return {
     library,
+    name,
+    apiBase,
     goOffline: () => setNetwork("offline"),
     async goOnline() {
       await setNetwork("online");

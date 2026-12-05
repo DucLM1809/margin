@@ -1,4 +1,6 @@
 import {
+  ContentHash,
+  DeviceId,
   isNewerPosition,
   SyncCursor,
   type BookIdChange,
@@ -10,14 +12,12 @@ import {
   type SyncedReadingPosition,
 } from "@margin/core/api";
 import { Inject, Injectable } from "@nestjs/common";
-import type { VerifiedClaims } from "../auth/access-token";
+import type { AccessClaims } from "../auth/access-token";
 import { AUTH_CONTEXT, type AuthContext } from "../auth/auth.service";
 import type { Clock } from "../clock";
 import { Database } from "../database";
 import type { Book, ReadingPosition } from "../generated/prisma/client";
-
-/** The kinds of record the change log names. */
-type Entity = "book" | "readingPosition";
+import { ChangeEntity } from "../generated/prisma/enums";
 
 /** How a push went: stored whole, or refused whole. */
 export type PushOutcome = { status: "pushed"; response: PushResponse } | { status: "conflict" };
@@ -47,7 +47,7 @@ export class SyncService {
     claims,
     request,
   }: {
-    claims: VerifiedClaims;
+    claims: AccessClaims;
     request: PushRequest;
   }): Promise<PushOutcome> {
     const now = this.clock.now();
@@ -62,7 +62,7 @@ export class SyncService {
           where: { accountId },
           data: { seq: { increment: 0 } },
         });
-        const changes: { entity: Entity; entityId: string }[] = [];
+        const changes: { entity: ChangeEntity; entityId: string }[] = [];
 
         const bookIds: BookIdChange[] = [];
         const keptId = new Map<string, string>();
@@ -77,7 +77,7 @@ export class SyncService {
           if (await tx.book.findFirst({ where: { id: book.id } })) throw new PushConflict();
           await tx.book.create({ data: { ...bookData(book), accountId, createdAt: now } });
           keptId.set(book.id, book.id);
-          changes.push({ entity: "book", entityId: book.id });
+          changes.push({ entity: ChangeEntity.book, entityId: book.id });
         }
 
         const kept: SyncedReadingPosition[] = [];
@@ -87,13 +87,13 @@ export class SyncService {
           const position = { ...pushed, bookId, deviceId: claims.deviceId };
           const stored = await tx.readingPosition.findFirst({ where: { bookId } });
           if (stored && !isNewerPosition({ position, than: toSyncedPosition(stored) })) {
-            if (!isSame({ position, as: stored })) kept.push(toSyncedPosition(stored));
+            if (!isStored({ position, as: stored })) kept.push(toSyncedPosition(stored));
             continue;
           }
           const data = { ...position, accountId, updatedAt: new Date(position.updatedAt) };
           if (stored) await tx.readingPosition.updateMany({ where: { bookId }, data });
           else await tx.readingPosition.create({ data });
-          changes.push({ entity: "readingPosition", entityId: bookId });
+          changes.push({ entity: ChangeEntity.readingPosition, entityId: bookId });
         }
 
         const { seq: after } = await tx.changeCounter.update({
@@ -124,13 +124,7 @@ export class SyncService {
   }
 
   /** The Account's records changed after `since`, as they are now, `limit` changes at a time. */
-  async pull({
-    claims,
-    query,
-  }: {
-    claims: VerifiedClaims;
-    query: PullQuery;
-  }): Promise<PullResponse> {
+  async pull({ claims, query }: { claims: AccessClaims; query: PullQuery }): Promise<PullResponse> {
     const db = this.database.forAccount({ accountId: claims.accountId, tombstones: "included" });
     const logged = await db.changeLog.findMany({
       where: { seq: { gt: query.since } },
@@ -138,12 +132,14 @@ export class SyncService {
       take: query.limit + 1,
     });
     const page = logged.slice(0, query.limit);
-    const idsOf = (entity: Entity) => [
+    const idsOf = (entity: ChangeEntity) => [
       ...new Set(page.flatMap((change) => (change.entity === entity ? [change.entityId] : []))),
     ];
     const [books, positions] = await Promise.all([
-      db.book.findMany({ where: { id: { in: idsOf("book") } } }),
-      db.readingPosition.findMany({ where: { bookId: { in: idsOf("readingPosition") } } }),
+      db.book.findMany({ where: { id: { in: idsOf(ChangeEntity.book) } } }),
+      db.readingPosition.findMany({
+        where: { bookId: { in: idsOf(ChangeEntity.readingPosition) } },
+      }),
     ]);
     return {
       books: books.map(toSyncedBook),
@@ -162,7 +158,7 @@ function toSyncedBook(book: Book): SyncedBook {
   const { id, contentHash, title, author, language, chapterCount, pageCount, addedAt } = book;
   return {
     id,
-    contentHash,
+    contentHash: ContentHash.parse(contentHash),
     title,
     author,
     language,
@@ -174,11 +170,19 @@ function toSyncedBook(book: Book): SyncedBook {
 
 function toSyncedPosition(position: ReadingPosition): SyncedReadingPosition {
   const { bookId, cfi, chapter, page, fraction, updatedAt, deviceId } = position;
-  return { bookId, cfi, chapter, page, fraction, updatedAt: updatedAt.getTime(), deviceId };
+  return {
+    bookId,
+    cfi,
+    chapter,
+    page,
+    fraction,
+    updatedAt: updatedAt.getTime(),
+    deviceId: DeviceId.parse(deviceId),
+  };
 }
 
 /** Whether a pushed Reading position is the one stored already. */
-function isSame({
+function isStored({
   position,
   as,
 }: {

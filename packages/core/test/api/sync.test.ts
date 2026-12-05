@@ -1,4 +1,5 @@
 import { isRangeCfi } from "@margin/epub";
+import { Dexie } from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Library, SyncedChange } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
@@ -21,6 +22,8 @@ const PASSAGE = (() => {
   if (!isRangeCfi(cfi)) throw new Error(`Not a range CFI: ${cfi}`);
   return cfi;
 })();
+
+const MINUTE = 60 * 1000;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -135,29 +138,71 @@ describe("Sync between two Devices on one Account", () => {
     expect(await openedAt(phone.library, book.id)).toBe(newer);
   });
 
-  it("settles Reading positions recorded in the same millisecond the same way on both Devices", async () => {
+  it("settles Reading positions recorded in the same millisecond the same way, whichever is sent first", async () => {
+    const [laptop, phone] = await twoDevices();
+    const first = buildEpub(BOOK);
+    const second = buildEpub({ ...BOOK, title: "Three More Chapters" });
+    const books = [await importOne(laptop.library, first), await importOne(laptop.library, second)];
+    await importOne(phone.library, first);
+    await importOne(phone.library, second);
+    await syncAll(laptop, phone);
+    const fromLaptop = cfiAt({ spine: 0, offset: 2000 });
+    const fromPhone = cfiAt({ spine: 2, offset: 100 });
+
+    // Each Book read on both Devices in one millisecond, offline; the first
+    // Book's positions are sent laptop first, the second's phone first.
+    for (const [book, order] of [
+      [books[0], [laptop, phone]],
+      [books[1], [phone, laptop]],
+    ] as const) {
+      if (!book) throw new Error("No Book");
+      await Promise.all([laptop.goOffline(), phone.goOffline()]);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 1000);
+      await laptop.library.recordPosition({ bookId: book.id, cfi: fromLaptop, cause: "page-turn" });
+      await phone.library.recordPosition({ bookId: book.id, cfi: fromPhone, cause: "page-turn" });
+      vi.useRealTimers();
+      for (const device of order) {
+        await device.goOnline();
+        expect(await device.library.syncNow()).toEqual({ status: "synced" });
+      }
+    }
+    await syncAll(laptop, phone);
+
+    const [one, two] = books.map((book) => book?.id ?? "");
+    const winner = await openedAt(laptop.library, one ?? "");
+    expect([fromLaptop, fromPhone]).toContain(winner);
+    expect(await openedAt(laptop.library, two ?? "")).toBe(winner);
+    expect(await openedAt(phone.library, one ?? "")).toBe(winner);
+    expect(await openedAt(phone.library, two ?? "")).toBe(winner);
+  });
+
+  it("refreshes a session that ran out while offline before sending", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
     const book = await importOne(laptop.library, file);
     await importOne(phone.library, file);
     await syncAll(laptop, phone);
-
+    const cfi = cfiAt({ spine: 1, offset: 1500 });
+    await laptop.goOffline();
+    // Offline for longer than an access token lasts.
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 1000);
-    await laptop.library.recordPosition({
-      bookId: book.id,
-      cfi: cfiAt({ spine: 0, offset: 2000 }),
-      cause: "page-turn",
-    });
-    await phone.library.recordPosition({
-      bookId: book.id,
-      cfi: cfiAt({ spine: 2, offset: 100 }),
-      cause: "page-turn",
-    });
-    vi.useRealTimers();
-    await syncAll(laptop, phone);
+    vi.setSystemTime(Date.now() + 20 * MINUTE);
+    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    const requests = vi.spyOn(window, "fetch");
 
-    expect(await openedAt(laptop.library, book.id)).toBe(await openedAt(phone.library, book.id));
+    await laptop.goOnline();
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+
+    const paths = requests.mock.calls.map(
+      ([input]) => new URL(input instanceof Request ? input.url : input, location.href).pathname,
+    );
+    const toApi = paths.filter((path) => path.startsWith(laptop.apiBase));
+    expect(toApi[0]).toMatch(/\/auth\/refresh$/);
+    expect(toApi).toContainEqual(expect.stringMatching(/\/sync$/));
+    vi.useRealTimers();
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    expect(await openedAt(phone.library, book.id)).toBe(cfi);
   });
 
   it("sends a Reading position recorded offline once the network is back", async () => {
@@ -269,6 +314,63 @@ describe("Signing in on Devices that already have libraries", () => {
         { kind: "book-added", bookId: other.id },
       ]),
     );
+  });
+});
+
+describe("Signing in to another Account", () => {
+  it("sends only what was made on this Device, not what came from the first Account", async () => {
+    const first = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const tablet = await freshDevice();
+    await signIn(laptop.library, first);
+    const theirs = await importOne(laptop.library, buildEpub(BOOK));
+    await laptop.library.recordPosition({
+      bookId: theirs.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      cause: "page-turn",
+    });
+    await signIn(phone.library, first);
+    await syncAll(laptop, phone);
+    const mine = await importOne(phone.library, buildEpub({ ...BOOK, title: "The Phone's Own" }));
+
+    const second = newAddress();
+    await phone.library.signOut();
+    await signIn(phone.library, second);
+    await signIn(tablet.library, second);
+    const changes = syncedChanges(tablet.library);
+    await syncAll(phone, tablet);
+
+    expect(changes).toEqual([{ kind: "book-added", bookId: mine.id }]);
+  });
+});
+
+describe("A change the API refuses", () => {
+  it("stays on this Device without stopping the changes after it", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    const other = await importOne(laptop.library, buildEpub({ ...BOOK, title: "Another Book" }));
+    await importOne(phone.library, file);
+    await syncAll(laptop, phone);
+    // A record no Library makes, waiting to sync: the other Book's id with
+    // another file. The API will never take it.
+    const raw = new Dexie(phone.name);
+    await raw.open();
+    await raw.table("books").update(other.id, { contentHash: "f".repeat(64) });
+    await raw.table("outbox").add({ entity: "book", id: other.id, kind: "put", at: Date.now() });
+    raw.close();
+    const cfi = cfiAt({ spine: 2, offset: 100 });
+
+    await phone.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    // Book status waits for the slice that syncs it; nothing that syncs now is left.
+    expect(await phone.library.pendingChanges()).toEqual([
+      expect.objectContaining({ entity: "book", id: book.id, kind: "status" }),
+    ]);
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    expect(await openedAt(laptop.library, book.id)).toBe(cfi);
   });
 });
 

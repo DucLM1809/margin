@@ -1,12 +1,12 @@
-import { ACCESS_TOKEN_LIFETIME } from "@margin/core/api";
+import { ACCESS_TOKEN_LIFETIME, DeviceId } from "@margin/core/api";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { AccountId } from "../account-id";
 
-/** Who an access token speaks for. */
+/** Who an access token speaks for: a Device of an Account. */
 export interface AccessClaims {
-  accountId: string;
-  deviceId: string;
+  accountId: AccountId;
+  deviceId: DeviceId;
 }
 
 /**
@@ -33,7 +33,7 @@ export async function issueAccessToken({
 }
 
 /** What a valid access token's payload holds. */
-const AccessPayload = z.object({ sub: AccountId, did: z.uuid() });
+const AccessPayload = z.object({ sub: AccountId, did: DeviceId });
 
 /**
  * Who a signed access token speaks for, or null when it isn't one this API
@@ -48,7 +48,7 @@ export async function verifyAccessToken({
   token: string;
   secret: string;
   now: Date;
-}): Promise<VerifiedClaims | null> {
+}): Promise<AccessClaims | null> {
   try {
     const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
       algorithms: ["HS256"],
@@ -59,10 +59,4 @@ export async function verifyAccessToken({
   } catch {
     return null;
   }
-}
-
-/** Who a verified access token speaks for. */
-export interface VerifiedClaims {
-  accountId: AccountId;
-  deviceId: string;
 }

@@ -11,6 +11,7 @@ export {
   AUTH_PATHS,
   DEVICE_KINDS,
   DeviceDescription,
+  DeviceId,
   DeviceKind,
   EmailAddress,
   MagicLinkRequest,
@@ -23,6 +24,7 @@ export {
 } from "./auth";
 export { HealthResponse } from "./health";
 export {
+  BOOK_TEXT_LIMIT,
   BookIdChange,
   ContentHash,
   isNewerPosition,

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { ApiSession, AuthorizedResponse } from "./account";
+import { DeviceId } from "./api/auth";
 import {
+  BOOK_TEXT_LIMIT,
   isNewerPosition,
   PullResponse,
   PushedReadingPosition,
@@ -14,8 +16,16 @@ import {
   type SyncedReadingPosition,
 } from "./api/sync";
 import { generatedCover } from "./book";
-import type { PendingChange } from "./pending-changes";
-import type { BookRecord, MarginDatabase, OutboxRecord } from "./storage";
+import type { Library } from "./library";
+import { isSent, type PendingChange } from "./pending-changes";
+import {
+  changeBookId,
+  tablesNamingBooks,
+  type BookRecord,
+  type MarginDatabase,
+  type ReadingPositionRecord,
+  type WriteQueue,
+} from "./storage";
 
 /** How a run of Sync ended. */
 export type SyncOutcome =
@@ -25,7 +35,7 @@ export type SyncOutcome =
   | { status: "signed-out" }
   /** The API couldn't be reached; changes made here wait until it can. */
   | { status: "offline" }
-  /** The API answered with something it shouldn't have; Sync tries again later. */
+  /** The API failed, or answered with something it shouldn't have; Sync tries again later. */
   | { status: "failed" };
 
 /** Something Sync changed on this Device, for views showing it to update. */
@@ -44,43 +54,30 @@ export type Urgency =
   /** Within a second, together with the changes after it (Page turns come quickly). */
   | "soon";
 
-/** The Sync part of the Library. */
-export interface SyncEngine {
-  /** Send the changes made here and receive the Account's others, after any run under way. */
-  syncNow(): Promise<SyncOutcome>;
+/** The Sync part of the Library, and what the Library tells it. */
+export type SyncEngine = Pick<Library, "syncNow" | "onSyncedChanges"> & {
   /** A change that syncs was made here. */
   changed(urgency: Urgency): void;
-  onSyncedChanges(listener: (changes: readonly SyncedChange[]) => void): () => void;
   stop(): void;
-}
+};
 
 /** How far Sync has got for the Device signed in here: settings key "sync". */
-const SyncState = z.object({ deviceId: z.uuid(), cursor: SyncCursor });
+const SyncState = z.object({ deviceId: DeviceId, cursor: SyncCursor });
 type SyncState = z.infer<typeof SyncState>;
 
 /** How often a visible tab asks for the Account's changes (ms). */
 const POLL_INTERVAL = 5_000;
 
-/** Reading positions are sent at most this often (ms). */
-const COALESCE = 1_000;
+/** Reading positions are sent at most this often (ms): Page turns come quickly. */
+const POSITION_PUSH_INTERVAL = 1_000;
 
 /** The most outbox entries one push sends. */
 const PUSH_BATCH = 200;
 
-/** The changes this slice of Sync sends; the others wait in the outbox for theirs. */
-function isSynced(change: PendingChange): boolean {
-  switch (change.entity) {
-    case "book":
-    case "readingPosition":
-      return change.kind === "put";
-    case "bookmark":
-    case "highlight":
-      return false;
-    default: {
-      const _exhaustive: never = change;
-      return _exhaustive;
-    }
-  }
+/** One outbox entry and the records that send it. */
+interface PushUnit {
+  seq: number;
+  request: PushRequest;
 }
 
 /**
@@ -101,17 +98,17 @@ export function startSync({
   name: string;
   session: ApiSession;
   onAccountChange: (listener: (signedIn: boolean) => void) => () => void;
-  write: <T>(change: () => Promise<T>) => Promise<T>;
+  write: WriteQueue;
 }): SyncEngine {
   const listeners = new Set<(changes: readonly SyncedChange[]) => void>();
   let stopped = false;
   let lastStarted = 0;
-  let soon: ReturnType<typeof setTimeout> | undefined;
+  let positionPush: ReturnType<typeof setTimeout> | undefined;
   // One run at a time, and at most one waiting: asking while one waits joins it.
   let running: Promise<unknown> = Promise.resolve();
   let waiting: Promise<SyncOutcome> | null = null;
 
-  function tell(changes: readonly SyncedChange[]): void {
+  function notify(changes: readonly SyncedChange[]): void {
     if (changes.length === 0) return;
     for (const listener of listeners) listener(changes);
   }
@@ -138,40 +135,70 @@ export function startSync({
   async function runOnce(): Promise<SyncOutcome> {
     const deviceId = session.deviceId();
     if (deviceId === null) return { status: "signed-out" };
-    const state = await write(() => prepare({ db, deviceId }));
+    const state = await write(() => syncStateFor({ db, deviceId }));
     const pushed = await pushAll(deviceId);
-    if (pushed.status !== "synced") return pushed;
-    return pullAll({ deviceId, since: state.cursor });
+    // Changes from other Devices still arrive when the API fails a push.
+    if (pushed.status === "signed-out" || pushed.status === "offline") return pushed;
+    const pulled = await pullAll({ deviceId, since: state.cursor });
+    return pulled.status === "synced" ? pushed : pulled;
   }
 
   /** Send the outbox's changes that sync, a batch at a time. */
-  async function pushAll(deviceId: string): Promise<SyncOutcome> {
+  async function pushAll(deviceId: DeviceId): Promise<SyncOutcome> {
     for (;;) {
-      const batch = await write(() => nextBatch(db));
-      if (!batch) return { status: "synced" };
-      const answer = await session.request({
-        path: SYNC_PATH,
-        method: "POST",
-        body: batch.request,
-      });
-      const response = await parsed({ answer, schema: PushResponse });
-      if (response.status !== "parsed") return response.outcome;
-      const changes = await write(() =>
-        db.transaction(
-          "rw",
-          [db.books, db.bookTexts, db.readingPositions, db.bookmarks, db.highlights, db.outbox],
-          async () => {
-            const applied = await applyBookIds({ db, changes: response.value.bookIds });
-            for (const position of response.value.readingPositions) {
-              applied.push(...(await applyPosition({ db, position, deviceId })));
-            }
-            await db.outbox.bulkDelete(batch.seqs);
-            return applied;
-          },
-        ),
-      );
-      tell(changes);
+      const units = await write(() => nextUnits(db));
+      if (units.length === 0) return { status: "synced" };
+      const sent = await push({ deviceId, units });
+      if (sent.status !== "synced") return sent;
     }
+  }
+
+  /**
+   * Push outbox entries in one request. When the API refuses it (a record it
+   * will never take), each entry is pushed on its own, and one the API
+   * refuses alone leaves the outbox: its record stays on this Device, unsent,
+   * and the rest sync.
+   */
+  async function push({
+    deviceId,
+    units,
+  }: {
+    deviceId: DeviceId;
+    units: readonly PushUnit[];
+  }): Promise<SyncOutcome> {
+    const answer = await session.request({
+      method: "POST",
+      path: SYNC_PATH,
+      body: mergedRequest(units),
+    });
+    if (isRefusal(answer)) {
+      if (units.length === 1) {
+        await write(() => db.outbox.bulkDelete(units.map(({ seq }) => seq)));
+        return { status: "synced" };
+      }
+      for (const unit of units) {
+        const sent = await push({ deviceId, units: [unit] });
+        if (sent.status !== "synced") return sent;
+      }
+      return { status: "synced" };
+    }
+    const response = await readAnswer({ answer, schema: PushResponse });
+    if (response.status !== "read") return response.outcome;
+    const changes = await write(() =>
+      db.transaction("rw", tablesNamingBooks(db), async () => {
+        const applied = await applyFromServer({
+          db,
+          deviceId,
+          bookIds: response.value.bookIds,
+          books: [],
+          positions: response.value.readingPositions,
+        });
+        await db.outbox.bulkDelete(units.map(({ seq }) => seq));
+        return applied;
+      }),
+    );
+    notify(changes);
+    return { status: "synced" };
   }
 
   /** Receive the Account's changes after `since`, a page at a time. */
@@ -179,54 +206,42 @@ export function startSync({
     deviceId,
     since,
   }: {
-    deviceId: string;
+    deviceId: DeviceId;
     since: SyncCursor;
   }): Promise<SyncOutcome> {
     for (let cursor = since; ;) {
-      const answer = await session.request({ path: `${SYNC_PATH}?since=${cursor}`, method: "GET" });
-      const page = await parsed({ answer, schema: PullResponse });
-      if (page.status !== "parsed") return page.outcome;
+      const answer = await session.request({ method: "GET", path: `${SYNC_PATH}?since=${cursor}` });
+      const page = await readAnswer({ answer, schema: PullResponse });
+      if (page.status !== "read") return page.outcome;
       const changes = await write(() =>
-        db.transaction(
-          "rw",
-          [
-            db.settings,
-            db.books,
-            db.bookTexts,
-            db.readingPositions,
-            db.bookmarks,
-            db.highlights,
-            db.outbox,
-          ],
-          async () => {
-            // Signed in again while this page was on its way: it is the old Device's.
-            if ((await syncState(db))?.deviceId !== deviceId) return null;
-            const applied: SyncedChange[] = [];
-            for (const book of page.value.books) applied.push(...(await applyBook({ db, book })));
-            for (const position of page.value.readingPositions) {
-              applied.push(...(await applyPosition({ db, position, deviceId })));
-            }
-            await db.settings.put({
-              key: "sync",
-              value: { deviceId, cursor: page.value.cursor } satisfies SyncState,
-            });
-            return applied;
-          },
-        ),
+        db.transaction("rw", [db.settings, ...tablesNamingBooks(db)], async () => {
+          // Signed in again while this page was on its way: it is the old Device's.
+          if ((await storedSyncState(db))?.deviceId !== deviceId) return null;
+          const applied = await applyFromServer({
+            db,
+            deviceId,
+            bookIds: [],
+            books: page.value.books,
+            positions: page.value.readingPositions,
+          });
+          await db.settings.put({
+            key: "sync",
+            value: { deviceId, cursor: page.value.cursor } satisfies SyncState,
+          });
+          return applied;
+        }),
       );
       if (changes === null) return { status: "signed-out" };
-      tell(changes);
+      notify(changes);
       if (!page.value.more) return { status: "synced" };
       cursor = page.value.cursor;
     }
   }
 
-  const poll = setInterval(() => {
-    if (document.visibilityState === "visible") syncLater();
-  }, POLL_INTERVAL);
   const onVisible = () => {
     if (document.visibilityState === "visible") syncLater();
   };
+  const poll = setInterval(onVisible, POLL_INTERVAL);
   window.addEventListener("focus", syncLater);
   window.addEventListener("online", syncLater);
   document.addEventListener("visibilitychange", onVisible);
@@ -238,13 +253,13 @@ export function startSync({
     syncNow,
     changed(urgency) {
       if (urgency === "now") return syncLater();
-      if (soon !== undefined) return;
-      soon = setTimeout(
+      if (positionPush !== undefined) return;
+      positionPush = setTimeout(
         () => {
-          soon = undefined;
+          positionPush = undefined;
           syncLater();
         },
-        Math.max(0, lastStarted + COALESCE - Date.now()),
+        Math.max(0, lastStarted + POSITION_PUSH_INTERVAL - Date.now()),
       );
     },
     onSyncedChanges(listener) {
@@ -254,7 +269,7 @@ export function startSync({
     stop() {
       stopped = true;
       clearInterval(poll);
-      clearTimeout(soon);
+      clearTimeout(positionPush);
       window.removeEventListener("focus", syncLater);
       window.removeEventListener("online", syncLater);
       document.removeEventListener("visibilitychange", onVisible);
@@ -271,15 +286,23 @@ async function inTurn<T>({ name, task }: { name: string; task: () => Promise<T> 
   return navigator.locks.request(`margin-sync:${name}`, task);
 }
 
-/** An API answer parsed with `schema`, or how the run ends instead. */
-async function parsed<Schema extends z.ZodType>({
+/** Whether the API refused a push as one it will never take, however often it is sent. */
+function isRefusal(answer: AuthorizedResponse): boolean {
+  return (
+    answer.status === "answered" &&
+    (answer.response.status === 400 || answer.response.status === 409)
+  );
+}
+
+/** An API answer read with `schema`, or how the run ends instead. */
+async function readAnswer<Schema extends z.ZodType>({
   answer,
   schema,
 }: {
   answer: AuthorizedResponse;
   schema: Schema;
 }): Promise<
-  { status: "parsed"; value: z.infer<Schema> } | { status: "ended"; outcome: SyncOutcome }
+  { status: "read"; value: z.infer<Schema> } | { status: "ended"; outcome: SyncOutcome }
 > {
   switch (answer.status) {
     case "signed-out":
@@ -290,7 +313,7 @@ async function parsed<Schema extends z.ZodType>({
       if (!answer.response.ok) return { status: "ended", outcome: { status: "failed" } };
       const value = schema.safeParse(await answer.response.json().catch(() => null));
       return value.success
-        ? { status: "parsed", value: value.data }
+        ? { status: "read", value: value.data }
         : { status: "ended", outcome: { status: "failed" } };
     }
     default: {
@@ -300,40 +323,39 @@ async function parsed<Schema extends z.ZodType>({
   }
 }
 
-async function syncState(db: MarginDatabase): Promise<SyncState | null> {
-  const parsedState = SyncState.safeParse((await db.settings.get("sync"))?.value);
-  return parsedState.success ? parsedState.data : null;
+async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
+  const stored = SyncState.safeParse((await db.settings.get("sync"))?.value);
+  return stored.success ? stored.data : null;
 }
 
 /**
  * How far Sync has got for the Device signed in here. A Device new to Sync
  * (the first sign-in, or signed in again) starts pulling from the beginning,
- * and first sends every Book and Reading position already here, so a library
- * kept before signing in merges into the Account's.
+ * and first sends what was made here: every Book imported here and every
+ * Reading position recorded here, so a library kept before signing in merges
+ * into the Account's. What came from another Device (perhaps on another
+ * Account) isn't sent.
  */
-async function prepare({
+async function syncStateFor({
   db,
   deviceId,
 }: {
   db: MarginDatabase;
-  deviceId: string;
+  deviceId: DeviceId;
 }): Promise<SyncState> {
   return db.transaction("rw", [db.settings, db.books, db.readingPositions, db.outbox], async () => {
-    const state = await syncState(db);
+    const state = await storedSyncState(db);
     if (state?.deviceId === deviceId) return state;
     const at = Date.now();
-    const [bookIds, positionIds] = await Promise.all([
-      db.books.toCollection().primaryKeys(),
-      db.readingPositions.toCollection().primaryKeys(),
+    const [books, positions] = await Promise.all([
+      db.books.filter((book) => book.presence.kind !== "elsewhere").primaryKeys(),
+      db.readingPositions
+        .filter((position) => position.recordedOn.kind === "this-device")
+        .primaryKeys(),
     ]);
     await db.outbox.bulkAdd([
-      ...bookIds.map((id): PendingChange => ({ entity: "book", id, kind: "put", at })),
-      ...positionIds.map((id): PendingChange => ({
-        entity: "readingPosition",
-        id,
-        kind: "put",
-        at,
-      })),
+      ...books.map((id): PendingChange => ({ entity: "book", id, kind: "put", at })),
+      ...positions.map((id): PendingChange => ({ entity: "readingPosition", id, kind: "put", at })),
     ]);
     const fresh: SyncState = { deviceId, cursor: START_CURSOR };
     await db.settings.put({ key: "sync", value: fresh });
@@ -341,60 +363,95 @@ async function prepare({
   });
 }
 
-/** The next outbox entries that sync, as a push, and which entries it sends; null when none wait. */
-async function nextBatch(
-  db: MarginDatabase,
-): Promise<{ request: PushRequest; seqs: number[] } | null> {
-  const entries: OutboxRecord[] = await db.transaction("r", db.outbox, () =>
-    db.outbox.orderBy("seq").filter(isSynced).limit(PUSH_BATCH).toArray(),
-  );
-  if (entries.length === 0) return null;
-  const positionIds = unique(
-    entries.flatMap((entry) => (entry.entity === "readingPosition" ? [entry.id] : [])),
-  );
-  // A Reading position goes with its Book, so the API always knows which Book it is for.
-  const bookIds = unique([
-    ...entries.flatMap((entry) => (entry.entity === "book" ? [entry.id] : [])),
-    ...positionIds,
-  ]);
-  const [books, positions] = await db.transaction("r", db.books, db.readingPositions, () =>
-    Promise.all([db.books.bulkGet(bookIds), db.readingPositions.bulkGet(positionIds)]),
-  );
-  // Records that aren't whole can't be sent; their entries go all the same.
-  const pushedBooks = books.flatMap((book) => {
-    const synced = book ? SyncedBook.safeParse(book) : null;
-    return synced?.success ? [synced.data] : [];
+/** The next outbox entries that sync, each with the records that send it. */
+async function nextUnits(db: MarginDatabase): Promise<PushUnit[]> {
+  return db.transaction("r", [db.outbox, db.books, db.readingPositions], async () => {
+    const entries = await db.outbox.orderBy("seq").filter(isSent).limit(PUSH_BATCH).toArray();
+    return Promise.all(
+      entries.map(async (entry): Promise<PushUnit> => {
+        const request: PushRequest = { books: [], readingPositions: [] };
+        // A Reading position goes with its Book, so the API always knows which Book it is for.
+        const book = await db.books.get(entry.id);
+        const synced = book ? syncedBookOf(book) : null;
+        if (!synced) return { seq: entry.seq, request };
+        request.books.push(synced);
+        if (entry.entity === "readingPosition") {
+          const position = await db.readingPositions.get(entry.id);
+          const pushed = position ? PushedReadingPosition.safeParse(position) : null;
+          if (pushed?.success) request.readingPositions.push(pushed.data);
+        }
+        return { seq: entry.seq, request };
+      }),
+    );
   });
-  const sendable = new Set(pushedBooks.map(({ id }) => id));
-  const pushedPositions = positions.flatMap((position) => {
-    const synced = position ? PushedReadingPosition.safeParse(position) : null;
-    return synced?.success && sendable.has(synced.data.bookId) ? [synced.data] : [];
-  });
-  return {
-    request: { books: pushedBooks, readingPositions: pushedPositions },
-    seqs: entries.map(({ seq }) => seq),
-  };
 }
 
-function unique<T>(values: readonly T[]): T[] {
-  return [...new Set(values)];
+/**
+ * A Book as it syncs: titles, authors and languages longer than the API
+ * takes cut short. Null only for a record this Library never makes (an id
+ * that isn't a UUID, a content hash that isn't SHA-256), which can't sync.
+ */
+function syncedBookOf(book: BookRecord): SyncedBook | null {
+  const cut = (text: string) => text.slice(0, BOOK_TEXT_LIMIT);
+  const synced = SyncedBook.safeParse({
+    ...book,
+    title: cut(book.title),
+    author: book.author === null ? null : cut(book.author),
+    language: book.language === null ? null : cut(book.language),
+  });
+  return synced.success ? synced.data : null;
 }
 
-/** Give each Book pushed under one id the id the Account keeps it by. */
-async function applyBookIds({
+/** One push of several units' records, each record once. */
+function mergedRequest(units: readonly PushUnit[]): PushRequest {
+  const books = new Map<string, SyncedBook>();
+  const positions = new Map<string, PushRequest["readingPositions"][number]>();
+  for (const { request } of units) {
+    for (const book of request.books) books.set(book.id, book);
+    for (const position of request.readingPositions) positions.set(position.bookId, position);
+  }
+  return { books: [...books.values()], readingPositions: [...positions.values()] };
+}
+
+/**
+ * Apply what the API answered: Books taking the ids the Account keeps them
+ * by, Books from other Devices, and Reading positions newer than the ones
+ * here. Call inside one transaction over the tables naming Books.
+ */
+async function applyFromServer({
   db,
-  changes,
+  deviceId,
+  bookIds,
+  books,
+  positions,
 }: {
   db: MarginDatabase;
-  changes: readonly BookIdChange[];
+  deviceId: DeviceId;
+  bookIds: readonly BookIdChange[];
+  books: readonly SyncedBook[];
+  positions: readonly SyncedReadingPosition[];
 }): Promise<SyncedChange[]> {
   const applied: SyncedChange[] = [];
-  for (const { pushed, kept } of changes) {
-    if (await changeBookId({ db, from: pushed, to: kept })) {
-      applied.push({ kind: "book-id-changed", from: pushed, to: kept });
-    }
+  for (const { pushed, kept } of bookIds) {
+    applied.push(...(await renameBook({ db, from: pushed, to: kept })));
+  }
+  for (const book of books) applied.push(...(await applyBook({ db, book })));
+  for (const position of positions) {
+    applied.push(...(await applyPosition({ db, position, deviceId })));
   }
   return applied;
+}
+
+async function renameBook({
+  db,
+  from,
+  to,
+}: {
+  db: MarginDatabase;
+  from: string;
+  to: string;
+}): Promise<SyncedChange[]> {
+  return (await changeBookId({ db, from, to })) ? [{ kind: "book-id-changed", from, to }] : [];
 }
 
 /**
@@ -411,12 +468,7 @@ async function applyBook({
 }): Promise<SyncedChange[]> {
   if (await db.books.get(book.id)) return [];
   const local = await db.books.where("contentHash").equals(book.contentHash).first();
-  if (local) {
-    return (await changeBookId({ db, from: local.id, to: book.id }))
-      ? [{ kind: "book-id-changed", from: local.id, to: book.id }]
-      : [];
-  }
-  const now = Date.now();
+  if (local) return renameBook({ db, from: local.id, to: book.id });
   const record: BookRecord = {
     ...book,
     cover: generatedCover(book.contentHash),
@@ -425,17 +477,16 @@ async function applyBook({
     favorite: false,
     lastOpenedAt: null,
     finishedAt: null,
-    updatedAt: now,
+    updatedAt: Date.now(),
     // Older than any change made here, until Book status and Favorites sync.
     fieldTimes: { favorite: 0, status: 0 },
-    // Not on this Device: there is no file here; importing it brings the Book back.
-    removedAt: now,
+    presence: { kind: "elsewhere" },
   };
   await db.books.add(record);
   return [{ kind: "book-added", bookId: book.id }];
 }
 
-/** Keep a Reading position from another Device (or the API's answer) when it is newer than the one here. */
+/** Keep a Reading position from the API when it is newer than the one here. */
 async function applyPosition({
   db,
   position,
@@ -444,58 +495,46 @@ async function applyPosition({
   db: MarginDatabase;
   position: SyncedReadingPosition;
   /** This Device's id, for positions recorded here. */
-  deviceId: string;
+  deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
   const local = await db.readingPositions.get(position.bookId);
-  if (
-    local &&
-    !isNewerPosition({ position, than: { ...local, deviceId: local.deviceId ?? deviceId } })
-  ) {
+  if (local && !isNewerPosition({ position, than: syncedPositionOf({ local, deviceId }) })) {
     return [];
   }
   const { bookId, cfi, chapter, page, fraction, updatedAt } = position;
-  // Recorded here before: kept as recorded here.
-  const by = position.deviceId === deviceId ? null : position.deviceId;
-  await db.readingPositions.put({ bookId, cfi, chapter, page, fraction, updatedAt, deviceId: by });
+  await db.readingPositions.put({
+    bookId,
+    cfi,
+    chapter,
+    page,
+    fraction,
+    updatedAt,
+    recordedOn:
+      position.deviceId === deviceId
+        ? { kind: "this-device" }
+        : { kind: "other-device", deviceId: position.deviceId },
+  });
   return [{ kind: "reading-position", bookId, cfi }];
 }
 
-/**
- * Give a Book a new id in every record that names it (its text, Reading
- * position, Bookmarks, Highlights and changes waiting to sync); call inside
- * one transaction over them all. False when there is no Book `from`, or a
- * Book `to` is here already.
- */
-async function changeBookId({
-  db,
-  from,
-  to,
+/** When, and on which Device, a Reading position here was recorded. */
+function syncedPositionOf({
+  local,
+  deviceId,
 }: {
-  db: MarginDatabase;
-  from: string;
-  to: string;
-}): Promise<boolean> {
-  const [book, taken] = await Promise.all([db.books.get(from), db.books.get(to)]);
-  if (!book || taken) return false;
-  await db.books.delete(from);
-  await db.books.add({ ...book, id: to });
-  const text = await db.bookTexts.get(from);
-  if (text) {
-    await db.bookTexts.delete(from);
-    await db.bookTexts.put({ ...text, bookId: to });
+  local: ReadingPositionRecord;
+  /** This Device's id. */
+  deviceId: DeviceId;
+}): Pick<SyncedReadingPosition, "updatedAt" | "deviceId"> {
+  const { recordedOn } = local;
+  switch (recordedOn.kind) {
+    case "this-device":
+      return { updatedAt: local.updatedAt, deviceId };
+    case "other-device":
+      return { updatedAt: local.updatedAt, deviceId: recordedOn.deviceId };
+    default: {
+      const _exhaustive: never = recordedOn;
+      return _exhaustive;
+    }
   }
-  const position = await db.readingPositions.get(from);
-  if (position) {
-    await db.readingPositions.delete(from);
-    await db.readingPositions.put({ ...position, bookId: to });
-  }
-  await db.bookmarks.where("bookId").equals(from).modify({ bookId: to });
-  await db.highlights.where("bookId").equals(from).modify({ bookId: to });
-  await db.outbox
-    .filter(
-      (change) =>
-        (change.entity === "book" || change.entity === "readingPosition") && change.id === from,
-    )
-    .modify({ id: to });
-  return true;
 }

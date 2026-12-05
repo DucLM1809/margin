@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   ApiError,
+  ContentHash,
   EmailAddress,
   PullResponse,
   PushResponse,
@@ -72,7 +73,8 @@ function bearer(device: Device) {
   return { authorization: `Bearer ${device.accessToken}` };
 }
 
-function push(device: Device, body: Partial<PushRequest>) {
+/** Push `body`, which may be one the API refuses, as a whole push or part of one. */
+function push(device: Device, body: Partial<Record<keyof PushRequest, unknown[]>>) {
   return post({
     api: device.api,
     path: "/sync",
@@ -121,7 +123,7 @@ async function pulledAll(device: Device, limit: number): Promise<PullResponse[]>
 function book(file: string = randomUUID()): SyncedBook {
   return {
     id: randomUUID(),
-    contentHash: createHash("sha256").update(file).digest("hex"),
+    contentHash: ContentHash.parse(createHash("sha256").update(file).digest("hex")),
     title: `Book ${file}`,
     author: "Ann Author",
     language: "en",

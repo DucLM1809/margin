@@ -89,15 +89,20 @@ model ChangeCounter {
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }
 
+/// The kinds of record the change log names.
+enum ChangeEntity {
+  book
+  readingPosition
+}
+
 /// One change to an Account's records: which record changed, in order. A
 /// Device's Sync cursor is the sequence number of the last change it pulled.
 model ChangeLog {
-  accountId String   @db.Uuid
+  accountId String       @db.Uuid
   seq       Int
-  /// book or readingPosition.
-  entity    String
+  entity    ChangeEntity
   /// The changed record's id (a Reading position's is its Book's).
-  entityId  String   @db.Uuid
+  entityId  String       @db.Uuid
   createdAt DateTime
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)

@@ -49,6 +49,7 @@ import {
   openDatabase,
   type BookRecord,
   type BookTextRecord,
+  isHere,
   type ReadingPositionRecord,
 } from "./storage";
 
@@ -302,7 +303,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   async function listBooks(): Promise<{ record: BookRecord; book: Book }[]> {
     await writes;
     const [records, positions] = await Promise.all([
-      db.books.filter((book) => book.removedAt === null).toArray(),
+      db.books.filter((book) => isHere(book)).toArray(),
       db.readingPositions.toArray(),
     ]);
     const positionOf = new Map(positions.map((position) => [position.bookId, position]));
@@ -367,7 +368,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     // A write, so a Remove can't delete the files of a Book being brought back.
     return write(async () => {
       const existing = await db.books.where("contentHash").equals(facts.contentHash).first();
-      if (existing?.removedAt === null) {
+      if (existing && isHere(existing)) {
         return { file: file.name, status: "failed", reason: "duplicate" };
       }
       if (existing) {
@@ -428,7 +429,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             ...record,
             cover: facts.cover ? { kind: "image" } : generatedCover(facts.contentHash),
             coverType: facts.cover?.type ?? null,
-            removedAt: null,
+            presence: { kind: "here" },
             updatedAt: Date.now(),
           };
           await db.books.put(restored);
@@ -462,7 +463,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       finishedAt: null,
       updatedAt: now,
       fieldTimes: { favorite: now, status: now },
-      removedAt: null,
+      presence: { kind: "here" },
     };
 
     await storeFiles({
@@ -480,6 +481,32 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         }),
     });
     return toBook({ record, position: undefined });
+  }
+
+  /**
+   * Record a Reading position on this Device as a change to sync; call inside
+   * a transaction over readingPositions and outbox.
+   */
+  async function savePosition({
+    bookId,
+    text,
+    cfi,
+    at,
+  }: {
+    bookId: string;
+    text: BookTextRecord;
+    cfi: string;
+    at: number;
+  }): Promise<void> {
+    const progress = progressAt(placeOf({ ...text, cfi }));
+    await db.readingPositions.put({
+      bookId,
+      cfi,
+      ...progress,
+      updatedAt: at,
+      recordedOn: { kind: "this-device" },
+    });
+    await db.outbox.add({ entity: "readingPosition", id: bookId, kind: "put", at });
   }
 
   /** Move a Book's Reading position to where opening it `at` asks; the Reading position asks for no move. */
@@ -503,16 +530,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       case "chapter": {
         const chapter = text.chapters[at.chapter - 1];
         if (!chapter) return;
-        const progress = progressAt(placeOf({ ...text, cfi: chapter.start }));
-        const now = Date.now();
-        await db.readingPositions.put({
-          bookId,
-          cfi: chapter.start,
-          ...progress,
-          updatedAt: now,
-          deviceId: null,
-        });
-        await db.outbox.add({ entity: "readingPosition", id: bookId, kind: "put", at: now });
+        await savePosition({ bookId, text, cfi: chapter.start, at: Date.now() });
         return;
       }
       default: {
@@ -581,7 +599,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return [
         {
           book: { id: record.id, title: record.title, author: record.author },
-          removed: record.removedAt !== null,
+          removed: !isHere(record),
           highlights: inBookOrder(placed),
         },
       ];
@@ -633,9 +651,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return write(async () => {
         const removed = await db.transaction("rw", db.books, async () => {
           const record = await db.books.get(bookId);
-          if (!record || record.removedAt !== null) return null;
+          if (!record || !isHere(record)) return null;
           const now = Date.now();
-          await db.books.update(bookId, { removedAt: now, updatedAt: now });
+          await db.books.update(bookId, { presence: { kind: "removed", at: now }, updatedAt: now });
           return record;
         });
         if (!removed) return;
@@ -648,7 +666,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async chapters(bookId) {
       await writes;
       const [record, text] = await Promise.all([db.books.get(bookId), db.bookTexts.get(bookId)]);
-      if (record && record.removedAt !== null) return [];
+      if (record && !isHere(record)) return [];
       return text?.chapters ?? [];
     },
     async bookDetail(bookId) {
@@ -659,7 +677,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.readingPositions.get(bookId),
         db.highlights.where("bookId").equals(bookId).toArray(),
       ]);
-      if (!record || record.removedAt !== null) return null;
+      if (!record || !isHere(record)) return null;
       const highlights = placeHighlights({ live: readHighlights(rows), text });
       return {
         book: toBook({ record, position }),
@@ -694,7 +712,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || record.removedAt !== null) return;
+          if (!record || !isHere(record)) return;
           await db.books.update(bookId, { lastOpenedAt: stamp() });
           if (text) await moveReadingPosition({ bookId, text, at });
         }),
@@ -705,7 +723,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.bookTexts.get(bookId),
         db.readingPositions.get(bookId),
       ]);
-      if (!record || record.removedAt !== null || !text) {
+      if (!record || !isHere(record) || !text) {
         return { status: "failed", reason: "not-found" };
       }
       const book = toBook({ record, position });
@@ -730,20 +748,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.bookTexts.get(bookId),
             db.readingPositions.get(bookId),
           ]);
-          if (!record || record.removedAt !== null || !text) return false;
+          if (!record || !isHere(record) || !text) return false;
           // Laying out again shows the Screen holding the saved position, which
           // may start earlier; keeping the saved CFI stops it drifting back.
           if (cause === "layout" && saved) return false;
           const now = Date.now();
-          const progress = progressAt(placeOf({ ...text, cfi }));
-          await db.readingPositions.put({
-            bookId,
-            cfi,
-            ...progress,
-            updatedAt: now,
-            deviceId: null,
-          });
-          await db.outbox.add({ entity: "readingPosition", id: bookId, kind: "put", at: now });
+          await savePosition({ bookId, text, cfi, at: now });
           const status = statusAfter({ status: record.status, cause });
           if (status !== record.status) {
             await changeStatus({ bookId, status, finishedAt: null, at: now });
@@ -766,7 +776,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || record.removedAt !== null || !bookText) return null;
+          if (!record || !isHere(record) || !bookText) return null;
           const bookmark: Bookmark = {
             id: crypto.randomUUID(),
             bookId,
@@ -813,7 +823,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || record.removedAt !== null) return null;
+          if (!record || !isHere(record)) return null;
           const id = crypto.randomUUID();
           // randomUUID always makes one; the check gives it its type.
           if (!isHighlightId(id)) return null;
@@ -856,7 +866,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || record.removedAt !== null || record.status === "FINISHED") return;
+          if (!record || !isHere(record) || record.status === "FINISHED") return;
           const now = Date.now();
           await changeStatus({ bookId, status: "FINISHED", finishedAt: now, at: now });
         }),
@@ -866,7 +876,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       return write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || record.removedAt !== null || record.favorite === favorite) return;
+          if (!record || !isHere(record) || record.favorite === favorite) return;
           const now = Date.now();
           await db.books.update(bookId, {
             favorite,
@@ -890,7 +900,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       await writes;
       const [welcomed, books] = await Promise.all([
         db.settings.get("welcomed"),
-        db.books.filter((book) => book.removedAt === null).count(),
+        db.books.filter((book) => isHere(book)).count(),
       ]);
       return welcomed === undefined && books === 0;
     },
@@ -902,7 +912,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async cover(bookId) {
       await writes;
       const record = await db.books.get(bookId);
-      if (!record || record.removedAt !== null || !record.coverType) return null;
+      if (!record || !isHere(record) || !record.coverType) return null;
       return fileStore.read(coverFileKey(record.contentHash), record.coverType);
     },
     async pendingChanges() {

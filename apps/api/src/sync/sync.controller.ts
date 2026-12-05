@@ -6,7 +6,7 @@ import {
   type PushResponse,
 } from "@margin/core/api";
 import { Controller, Get, HttpCode, HttpStatus, Inject, Post, Req } from "@nestjs/common";
-import type { VerifiedClaims } from "../auth/access-token";
+import type { AccessClaims } from "../auth/access-token";
 import { AuthService } from "../auth/auth.service";
 import { parseInput, refused } from "../http";
 import { SyncService } from "./sync.service";
@@ -49,7 +49,7 @@ export class SyncController {
   }
 
   /** Who the request's access token speaks for, or a 401. */
-  private async signedIn(request: SyncRequest): Promise<VerifiedClaims> {
+  private async signedIn(request: SyncRequest): Promise<AccessClaims> {
     const claims = await this.auth.authorize(request.headers.authorization);
     if (!claims) throw refused({ error: "unauthorized", status: HttpStatus.UNAUTHORIZED });
     return claims;

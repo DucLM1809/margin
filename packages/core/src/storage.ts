@@ -1,9 +1,10 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
+import type { DeviceId } from "./api/auth";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
-import type { PendingChange } from "./pending-changes";
+import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
 
 export interface BookRecord extends Omit<Book, "progress"> {
@@ -17,7 +18,24 @@ export interface BookRecord extends Omit<Book, "progress"> {
    * epoch), so Sync can keep the newest change to each.
    */
   fieldTimes: { favorite: number; status: number };
-  removedAt: number | null;
+  presence: BookPresence;
+}
+
+/**
+ * Whether a Book's file is on this Device. Removed and Not on this Device
+ * both leave the Book unreadable here until its file is imported.
+ */
+export type BookPresence =
+  /** Imported here, its file in the file store. */
+  | { kind: "here" }
+  /** Imported here, then Removed: its file deleted, its record kept. */
+  | { kind: "removed"; at: number }
+  /** Not on this Device: known from another Device, its file never imported here. */
+  | { kind: "elsewhere" };
+
+/** Whether a Book's file is on this Device, so it can be read. */
+export function isHere(record: BookRecord): boolean {
+  return record.presence.kind === "here";
 }
 
 /** What the reader needs from a Book's text, kept apart from the list of Books. */
@@ -33,9 +51,14 @@ export interface ReadingPositionRecord extends ReadingProgress {
   bookId: string;
   cfi: string;
   updatedAt: number;
-  /** The Device that recorded it, as Sync brought it here; null when recorded on this Device. */
-  deviceId: string | null;
+  recordedOn: RecordedOn;
 }
+
+/** Which Device recorded a Reading position. */
+export type RecordedOn =
+  | { kind: "this-device" }
+  /** Another Device of the Account, whose position Sync brought here. */
+  | { kind: "other-device"; deviceId: DeviceId };
 
 /** A Bookmark, stored as it is handed out, plus when it was deleted. */
 export type BookmarkRecord = Bookmark & Tombstoned;
@@ -157,18 +180,80 @@ export function openDatabase(name: string): MarginDatabase {
           }),
       ]);
     });
-  // Reading positions name the Device that recorded them; every earlier one was recorded here.
+  // Books say whether their file is here instead of only when it was Removed;
+  // Reading positions name the Device that recorded them, every earlier one this one.
   db.version(8)
     .stores({})
     .upgrade((tx) =>
-      tx
-        .table("readingPositions")
-        .toCollection()
-        .modify((position: unknown) => {
-          if (isObject(position) && !("deviceId" in position)) position.deviceId = null;
-        }),
+      Promise.all([
+        tx
+          .table("books")
+          .toCollection()
+          .modify((book: unknown) => addPresence(book)),
+        tx
+          .table("readingPositions")
+          .toCollection()
+          .modify((position: unknown) => {
+            if (isObject(position) && !("recordedOn" in position)) {
+              position.recordedOn = { kind: "this-device" } satisfies RecordedOn;
+            }
+          }),
+      ]),
     );
   return db;
+}
+
+/** Turn a stored Book's time of Remove (or none) into its presence. */
+function addPresence(book: unknown): void {
+  if (!isObject(book) || "presence" in book) return;
+  const { removedAt } = book;
+  book.presence = (
+    typeof removedAt === "number" ? { kind: "removed", at: removedAt } : { kind: "here" }
+  ) satisfies BookPresence;
+  delete book.removedAt;
+}
+
+/** The library's write queue: changes run one after another, in the order asked for. */
+export type WriteQueue = <T>(change: () => Promise<T>) => Promise<T>;
+
+/**
+ * Give a Book a new id in every record that names it (its text, Reading
+ * position, Bookmarks, Highlights and changes waiting to sync); call inside
+ * one transaction over them all. False when there is no Book `from`, or a
+ * Book `to` is here already.
+ */
+export async function changeBookId({
+  db,
+  from,
+  to,
+}: {
+  db: MarginDatabase;
+  from: string;
+  to: string;
+}): Promise<boolean> {
+  const [book, taken] = await Promise.all([db.books.get(from), db.books.get(to)]);
+  if (!book || taken) return false;
+  await db.books.delete(from);
+  await db.books.add({ ...book, id: to });
+  const text = await db.bookTexts.get(from);
+  if (text) {
+    await db.bookTexts.delete(from);
+    await db.bookTexts.put({ ...text, bookId: to });
+  }
+  const position = await db.readingPositions.get(from);
+  if (position) {
+    await db.readingPositions.delete(from);
+    await db.readingPositions.put({ ...position, bookId: to });
+  }
+  await db.bookmarks.where("bookId").equals(from).modify({ bookId: to });
+  await db.highlights.where("bookId").equals(from).modify({ bookId: to });
+  await db.outbox.filter((change) => bookIdOf(change) === from).modify({ id: to });
+  return true;
+}
+
+/** The tables `changeBookId` writes. */
+export function tablesNamingBooks(db: MarginDatabase) {
+  return [db.books, db.bookTexts, db.readingPositions, db.bookmarks, db.highlights, db.outbox];
 }
 
 /** Give each chapter of a stored BookTextRecord without a start the CFI of its start Page. */
