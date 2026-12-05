@@ -465,9 +465,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       lastOpenedAt: null,
       finishedAt: null,
       updatedAt: now,
+      // Unchanged: a Favorite or status changed on any Device wins over them.
       fieldChanges: {
-        favorite: { at: now, madeOn: { kind: "this-device" } },
-        status: { at: now, madeOn: { kind: "this-device" } },
+        favorite: { at: 0, madeOn: { kind: "this-device" } },
+        status: { at: 0, madeOn: { kind: "this-device" } },
       },
       presence: { kind: "here" },
     };

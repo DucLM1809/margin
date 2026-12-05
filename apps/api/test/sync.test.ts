@@ -566,6 +566,35 @@ describe("a Book's Favorite and Book status", () => {
     });
   });
 
+  it("answer a push whose change to one field lost with the Book, though another field's won", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    await pushed(laptop, { books: [shared] });
+    await pushed(phone, {
+      bookChanges: [favorite({ bookId: shared.id, value: true, updatedAt: TIME + 2 * MINUTE })],
+    });
+
+    const response = await pushed(laptop, {
+      bookChanges: [
+        favorite({ bookId: shared.id, value: false, updatedAt: TIME + MINUTE }),
+        status({ bookId: shared.id, value: { status: "READING" }, updatedAt: TIME + MINUTE }),
+      ],
+    });
+
+    expect(response.books).toEqual([
+      {
+        ...shared,
+        favorite: { value: true, updatedAt: TIME + 2 * MINUTE, deviceId: deviceIdOf(phone) },
+        status: {
+          value: { status: "READING" },
+          updatedAt: TIME + MINUTE,
+          deviceId: deviceIdOf(laptop),
+        },
+      },
+    ]);
+  });
+
   it("follow a Book to the id the Account keeps it by", async () => {
     const api = await startTestApi();
     const [laptop, phone] = await twoDevices(api);

@@ -25,6 +25,7 @@ import { isSent, type PendingChange } from "./pending-changes";
 import {
   changeBookId,
   tablesNamingBooks,
+  type BookField,
   type BookRecord,
   type FieldChange,
   type MadeOn,
@@ -366,9 +367,7 @@ async function syncStateFor({
       ...books.flatMap(({ id, fieldChanges }): PendingChange[] => [
         { entity: "book", id, kind: "put", at },
         ...BOOK_FIELDS.flatMap((field): PendingChange[] =>
-          fieldChanges[field].madeOn.kind === "this-device"
-            ? [{ entity: "book", id, kind: field, at }]
-            : [],
+          isChangedHere(fieldChanges[field]) ? [{ entity: "book", id, kind: field, at }] : [],
         ),
       ]),
       ...positions.map((id): PendingChange => ({ entity: "readingPosition", id, kind: "put", at })),
@@ -422,21 +421,27 @@ function pushedBookOf(book: BookRecord): PushedBook | null {
 }
 
 /** The fields of a Book that sync field by field. */
-const BOOK_FIELDS = ["favorite", "status"] as const satisfies readonly PushedBookChange["field"][];
+const BOOK_FIELDS = ["favorite", "status"] as const satisfies readonly BookField[];
+
+/** Whether a field was changed here since import, so it is this Device's to send. */
+function isChangedHere(change: FieldChange): boolean {
+  return change.madeOn.kind === "this-device" && change.at > 0;
+}
 
 /**
- * The change a Book's field holds, as it is pushed; null when the change
- * was made on another Device, which sent it already.
+ * The change a Book's field holds, as it is pushed; null when it is
+ * unchanged since import, or was changed on another Device, which sent it.
  */
 function bookChangeOf({
   book,
   field,
 }: {
   book: BookRecord;
-  field: PushedBookChange["field"];
+  field: BookField;
 }): PushedBookChange | null {
-  const { at, madeOn } = book.fieldChanges[field];
-  if (madeOn.kind !== "this-device") return null;
+  const change = book.fieldChanges[field];
+  if (!isChangedHere(change)) return null;
+  const { at } = change;
   switch (field) {
     case "favorite":
       return { bookId: book.id, field, value: book.favorite, updatedAt: at };
@@ -585,7 +590,7 @@ function withNewerFields({
   book: SyncedBook;
   deviceId: DeviceId;
 }): BookRecord | null {
-  const isNewer = (field: PushedBookChange["field"]) =>
+  const isNewer = (field: BookField) =>
     isNewerChange({
       change: book[field],
       than: stampOf({ change: local.fieldChanges[field], deviceId }),

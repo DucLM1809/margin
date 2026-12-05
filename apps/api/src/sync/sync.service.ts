@@ -95,19 +95,18 @@ export class SyncService {
           changes.push({ entity: ChangeEntity.book, entityId: book.id });
         }
 
-        // Books whose stored field won over a change pushed to it.
+        // Books with a stored field that won over a change pushed to it.
         const keptBooks = new Set<string>();
         for (const pushed of request.bookChanges) {
           const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
           const stored = await tx.book.findFirst({ where: { id: bookId } });
           if (!stored) throw new PushConflict();
           const change = { updatedAt: pushed.updatedAt, deviceId: claims.deviceId };
-          const than = fieldStamp({ book: stored, field: pushed.field });
-          if (!isNewerChange({ change, than })) {
-            if (!isSameChange({ change, as: than })) keptBooks.add(bookId);
+          const storedChange = fieldStamp({ book: stored, field: pushed.field });
+          if (!isNewerChange({ change, than: storedChange })) {
+            if (!isSameChange({ change, as: storedChange })) keptBooks.add(bookId);
             continue;
           }
-          keptBooks.delete(bookId);
           await tx.book.updateMany({ where: { id: bookId }, data: fieldData({ pushed, change }) });
           changes.push({ entity: ChangeEntity.book, entityId: bookId });
         }
@@ -118,7 +117,7 @@ export class SyncService {
           if (!(await tx.book.findFirst({ where: { id: bookId } }))) throw new PushConflict();
           const position = { ...pushed, bookId, deviceId: claims.deviceId };
           const stored = await tx.readingPosition.findFirst({ where: { bookId } });
-          if (stored && !isNewerChange({ change: position, than: positionStamp(stored) })) {
+          if (stored && !isNewerChange({ change: position, than: stampOf(stored) })) {
             if (!isStored({ position, as: stored })) kept.push(stored);
             continue;
           }
@@ -223,6 +222,7 @@ function fieldStamp({
   }
 }
 
+/** A stored change's time and Device, as changes are compared. */
 function stampOf({ updatedAt, deviceId }: { updatedAt: Date; deviceId: string }): ChangeStamp {
   return { updatedAt: updatedAt.getTime(), deviceId: DeviceId.parse(deviceId) };
 }
@@ -267,14 +267,8 @@ function toSyncedBook(book: Book): SyncedBook {
     chapterCount,
     pageCount,
     addedAt: addedAt.getTime(),
-    favorite: {
-      value: book.favorite,
-      ...stampOf({ updatedAt: book.favoriteUpdatedAt, deviceId: book.favoriteDeviceId }),
-    },
-    status: {
-      value: syncedStatus(book),
-      ...stampOf({ updatedAt: book.statusUpdatedAt, deviceId: book.statusDeviceId }),
-    },
+    favorite: { value: book.favorite, ...fieldStamp({ book, field: "favorite" }) },
+    status: { value: syncedStatus(book), ...fieldStamp({ book, field: "status" }) },
   };
 }
 
@@ -291,11 +285,6 @@ function syncedStatus({ status, finishedAt }: Book): SyncedBookStatus {
       return _exhaustive;
     }
   }
-}
-
-/** When, and on which Device, a stored Reading position was recorded. */
-function positionStamp(position: ReadingPosition): ChangeStamp {
-  return stampOf(position);
 }
 
 /** Stored Reading positions as they sync, each with its Device's kind. */

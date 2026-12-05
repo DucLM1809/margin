@@ -554,6 +554,30 @@ describe("Favorites and Book status", () => {
   });
 });
 
+describe("Importing a Book", () => {
+  it("isn't a change to its Favorite or status: Finished on another Device stays", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const file = buildEpub(BOOK);
+    await signIn(laptop.library, email);
+    const book = await importOne(laptop.library, file);
+    await laptop.library.setFavorite({ bookId: book.id, favorite: true });
+    await laptop.library.markFinished(book.id);
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    await nextMillisecond();
+
+    // Imported on the phone later, before it signs in.
+    await importOne(phone.library, file);
+    await signIn(phone.library, email);
+    await syncAll(phone, laptop);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await onlyBook(library)).toMatchObject({ favorite: true, status: "FINISHED" });
+    }
+  });
+});
+
 describe("Where and when a Book was last read", () => {
   it("names the other Device's kind, and lists a Book read only there among the recent ones", async () => {
     const [laptop, phone] = await twoDevices();

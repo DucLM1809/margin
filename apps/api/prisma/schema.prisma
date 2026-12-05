@@ -122,7 +122,7 @@ enum BookStatus {
 /// Favorite and Book status change field by field, the newest change winning
 /// (ties go to the larger Device id), each field with when and on which Device
 /// it last changed. A field no Device has changed holds time 0 and the Device
-/// that first pushed the Book.
+/// that first pushed the Book (the nil id for Books stored before these fields).
 model Book {
   accountId    String   @db.Uuid
   id           String   @db.Uuid

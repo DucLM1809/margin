@@ -1,6 +1,7 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { DeviceId, DeviceKind } from "./api/auth";
+import type { PushedBookChange } from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
@@ -14,11 +15,15 @@ export interface BookRecord extends Omit<Book, "progress" | "lastRead"> {
   updatedAt: number;
   /**
    * The change each field that syncs field by field holds (Book status with
-   * its finished time is one field), so Sync can keep the newest change to each.
+   * its finished time is one field), so Sync can keep the newest change to
+   * each. A field unchanged since import holds time 0.
    */
-  fieldChanges: { favorite: FieldChange; status: FieldChange };
+  fieldChanges: Record<BookField, FieldChange>;
   presence: BookPresence;
 }
+
+/** A Book's fields that sync field by field. */
+export type BookField = PushedBookChange["field"];
 
 /** When a field last changed (ms since the epoch), and on which Device. */
 export interface FieldChange {
@@ -240,17 +245,21 @@ export function openDatabase(name: string): MarginDatabase {
   return db;
 }
 
-/** Turn a stored Book's field times into changes made on this Device. */
+/**
+ * Turn a stored Book's field times into changes made on this Device. Version
+ * 7 timed every field from import, so a field still as imported (not a
+ * Favorite, New) is taken as unchanged: time 0.
+ */
 function addFieldChanges(book: unknown): void {
   if (!isObject(book) || "fieldChanges" in book) return;
   const times = isObject(book.fieldTimes) ? book.fieldTimes : {};
-  const changeAt = (time: unknown): FieldChange => ({
-    at: typeof time === "number" ? time : 0,
+  const changeAt = ({ time, changed }: { time: unknown; changed: boolean }): FieldChange => ({
+    at: changed && typeof time === "number" ? time : 0,
     madeOn: { kind: "this-device" },
   });
   book.fieldChanges = {
-    favorite: changeAt(times.favorite),
-    status: changeAt(times.status),
+    favorite: changeAt({ time: times.favorite, changed: book.favorite === true }),
+    status: changeAt({ time: times.status, changed: book.status !== "NEW" }),
   } satisfies BookRecord["fieldChanges"];
   delete book.fieldTimes;
 }
