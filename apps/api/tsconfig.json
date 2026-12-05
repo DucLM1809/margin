@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"],
+    // NestJS decorators. No emitDecoratorMetadata: esbuild (tsx, the Vercel
+    // bundle) can't emit it, so every injection names its token with @Inject.
+    "experimentalDecorators": true,
+    // The generated Prisma client imports its siblings as `.ts`.
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "test", "prisma.config.ts", "vitest.config.ts", "build.mjs"]
+}

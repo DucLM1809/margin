@@ -11,6 +11,7 @@ pnpm workspace driven by Turborepo.
 | Path              | Package          | What it is                                      |
 | ----------------- | ---------------- | ----------------------------------------------- |
 | `apps/web`        | `@margin/web`    | Vite web app; Playwright end-to-end tests       |
+| `apps/api`        | `@margin/api`    | Sync API: NestJS, Prisma, Postgres (ADR-0006)   |
 | `packages/core`   | `@margin/core`   | Domain logic: Book, library, storage; Vitest    |
 | `packages/epub`   | `@margin/epub`   | EPUB inspection and Page positions (foliate-js) |
 | `packages/ui`     | `@margin/ui`     | Shared UI components                            |
@@ -29,21 +30,33 @@ pnpm install
 pnpm --filter @margin/web dev      # start the web app
 ```
 
-No environment variables are needed to run the app locally.
+No environment variables are needed to run the web app locally.
+
+The API (`apps/api`) is served on the web app's origin at `/api/v1`: on Vercel as a function beside the web app (`apps/web/api/v1.js`). To run it on its own, give it a Postgres and apply the migrations:
+
+```bash
+cd apps/api
+DATABASE_URL=postgresql://… pnpm exec prisma migrate deploy
+DATABASE_URL=postgresql://… PORT=3000 pnpm start   # http://127.0.0.1:3000/api/v1/health
+```
+
+It refuses to start without a valid `DATABASE_URL`. Schema changes go through `prisma migrate dev`, never `db push`.
+
+The API tests, and the Library tests under `packages/core/test/api/`, start their own Postgres: with Docker running locally (Testcontainers), or on the server named by `TEST_DATABASE_URL` (CI).
 
 ## Scripts
 
 Run from the repo root.
 
-| Command             | Does                                    |
-| ------------------- | --------------------------------------- |
-| `pnpm build`        | Build every package                     |
-| `pnpm lint`         | ESLint across the repo                  |
-| `pnpm format`       | Format with Prettier                    |
-| `pnpm format:check` | Check formatting                        |
-| `pnpm typecheck`    | `tsc` in every package                  |
-| `pnpm test`         | Unit tests (Vitest)                     |
-| `pnpm e2e`          | End-to-end tests (Playwright, Chromium) |
+| Command             | Does                                      |
+| ------------------- | ----------------------------------------- |
+| `pnpm build`        | Build every package                       |
+| `pnpm lint`         | ESLint across the repo                    |
+| `pnpm format`       | Format with Prettier                      |
+| `pnpm format:check` | Check formatting                          |
+| `pnpm typecheck`    | `tsc` in every package                    |
+| `pnpm test`         | Unit and API tests (Vitest; needs Docker) |
+| `pnpm e2e`          | End-to-end tests (Playwright, Chromium)   |
 
 Playwright needs its browser once: `pnpm --filter @margin/web exec playwright install chromium`.
 

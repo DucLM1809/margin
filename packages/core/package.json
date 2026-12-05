@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./api": "./src/api/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -12,9 +13,11 @@
   },
   "dependencies": {
     "@margin/epub": "workspace:*",
-    "dexie": "4.4.7"
+    "dexie": "4.4.7",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "@vitest/browser-playwright": "5.1.2",
     "fflate": "0.8.2",
     "playwright": "1.65.1",

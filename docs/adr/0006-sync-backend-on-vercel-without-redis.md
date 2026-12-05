@@ -5,6 +5,7 @@ The SRS plans a NestJS API on Fastify with Postgres, Redis, BullMQ and Socket.IO
 ## Consequences
 
 - The API lives in `apps/api` and is served on the web app's own origin at `/api/v1`, so the refresh token can be an httpOnly first-party cookie that Safari's tracking protection does not block.
+- It is served by one Vercel Function in the web app's project (`apps/web/api/v1.js`, reached through a rewrite) rather than Vercel Services, which is in beta and would need the project's root directory moved. The function runs the Nest app bundled by `apps/api`'s build. Each pull request's preview runs on its own Neon database branch.
 - Sign-in is by magic link only (SRS Q1), sent through Resend from the Vercel Marketplace; Google and Apple sign-in come later. Locally and in CI a test-only mail sink in the API records the last link instead.
 - Realtime delivery (NFR-07, 10 s) is polling: a visible tab pulls changes since its cursor every 5 s and on focus or coming back online, and pushes its own changes at once. A socket would need Redis to reach every function instance; Server-Sent Events are the next step if polling stops being enough.
 - Background work the SRS gives to BullMQ (tombstone purge, cover thumbnails) runs on a schedule instead of a queue when it arrives.
