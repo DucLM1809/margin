@@ -273,6 +273,40 @@ describe("POST /auth/verify", () => {
     expect(second.session.deviceId).not.toBe(first.session.deviceId);
   });
 
+  it("signs out the Device it replaces when a signed-in browser signs in again", async () => {
+    const api = await startTestApi();
+    const { cookie: earlier } = await signIn(api, newAddress());
+    const email = newAddress();
+    await requestLink(api, email);
+
+    const response = await post({
+      api,
+      path: "/auth/verify",
+      body: { token: lastToken(api, email), device: DEVICE },
+      cookie: earlier,
+    });
+
+    expect(response.status).toBe(200);
+    expect((await post({ api, path: "/auth/refresh", cookie: earlier })).status).toBe(401);
+    const current = refreshCookie(response).pair;
+    expect((await post({ api, path: "/auth/refresh", cookie: current })).status).toBe(200);
+  });
+
+  it("keeps a signed-in browser's session when the link it opens no longer works", async () => {
+    const api = await startTestApi();
+    const { cookie } = await signIn(api, newAddress());
+
+    const response = await post({
+      api,
+      path: "/auth/verify",
+      body: { token: "made-up-token-made-up-token-made-up-token-1", device: DEVICE },
+      cookie,
+    });
+
+    expect(response.status).toBe(401);
+    expect((await post({ api, path: "/auth/refresh", cookie })).status).toBe(200);
+  });
+
   it("refuses a Device without a name", async () => {
     const api = await startTestApi();
     const email = newAddress();

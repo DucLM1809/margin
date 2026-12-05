@@ -110,14 +110,18 @@ export class AuthService {
   /**
    * Use a link's token, once, before it expires: the Account is made on its
    * first sign-in, and the Device is registered. The address's other links
-   * stop working.
+   * stop working. A browser already signed in (`replacing`, its refresh
+   * token) has its earlier Device signed out, but only once the new sign-in
+   * has worked, so a link that no longer works signs no one out.
    */
   async signIn({
     token,
     device,
+    replacing,
   }: {
     token: string;
     device: DeviceDescription;
+    replacing?: string;
   }): Promise<SignInOutcome> {
     const now = this.clock.now();
     const signedIn = await this.database.forSignIn().$transaction(async (db) => {
@@ -142,6 +146,7 @@ export class AuthService {
       return { claims, email, refreshToken };
     });
     if (!signedIn) return { status: "link-not-valid" };
+    if (replacing !== undefined) await this.signOut(replacing);
     return { status: "signed-in", session: await this.session({ ...signedIn, now }) };
   }
 

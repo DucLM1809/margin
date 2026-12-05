@@ -160,8 +160,8 @@ export async function openAccount({
     },
 
     async completeSignIn(token) {
-      // Signing in again replaces this Device's session; end the old one first.
-      if (state.status === "signed-in") await post({ path: AUTH_PATHS.logout });
+      // Signed in already, the refresh cookie goes with this request, and the
+      // API signs out the earlier Device once the new sign-in has worked.
       const response = await post({ path: AUTH_PATHS.verify, body: { token, device } });
       if (response?.status === 401) return { status: "link-not-valid" };
       const signedIn = response?.ok ? await sessionIn(response) : null;

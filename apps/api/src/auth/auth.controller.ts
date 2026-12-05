@@ -25,6 +25,8 @@ import { clearRefreshCookie, refreshTokenIn, setRefreshCookie } from "./refresh-
 /** The parts of Fastify's request the auth routes read. */
 interface AuthRequest {
   ip: string;
+  /** Parsed JSON, not yet validated. */
+  body: unknown;
   headers: { cookie?: string | undefined };
 }
 
@@ -71,11 +73,16 @@ export class AuthController {
   @Post(route(AUTH_PATHS.verify))
   @HttpCode(HttpStatus.OK)
   async verify(
-    @Body() body: unknown,
+    @Req() request: AuthRequest,
     @Res({ passthrough: true }) reply: AuthReply,
   ): Promise<SessionResponse> {
-    const request = parseBody({ schema: VerifyRequest, body });
-    const outcome = await this.auth.signIn(request);
+    const { token, device } = parseBody({ schema: VerifyRequest, body: request.body });
+    const replacing = refreshTokenIn(request.headers.cookie);
+    const outcome = await this.auth.signIn({
+      token,
+      device,
+      ...(replacing === undefined ? {} : { replacing }),
+    });
     if (outcome.status === "link-not-valid") {
       throw refused({ error: "link-not-valid", status: HttpStatus.UNAUTHORIZED });
     }

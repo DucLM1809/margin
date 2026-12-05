@@ -176,6 +176,20 @@ describe("a sign-in link", () => {
     expect(library.account()).toEqual({ status: "signed-out" });
   });
 
+  it("that no longer works leaves a signed-in Device signed in", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    const email = await signIn(library);
+
+    expect(await library.completeSignIn("made-up-token-made-up-token-made-up-token-1")).toEqual({
+      status: "link-not-valid",
+    });
+    library.close();
+    const reopened = await freshLibrary(name);
+
+    expect(await reopened.checkAccount()).toEqual({ status: "signed-in", email });
+  });
+
   it("isn't sent to something that isn't an email address", async () => {
     const library = await freshLibrary();
 
