@@ -110,7 +110,12 @@ function SyncControls({
           <Button variant="outline" className="self-start" disabled={syncing} onClick={syncNow}>
             {syncing ? t("sync.syncing") : t("sync.syncNow")}
           </Button>
-          <DevicesList library={library} now={now} setToast={setToast} />
+          <DevicesList
+            library={library}
+            now={now}
+            lastSyncedHere={status.kind === "signed-out" ? null : status.lastSyncedAt}
+            setToast={setToast}
+          />
         </>
       ) : null}
     </>
@@ -121,10 +126,13 @@ function SyncControls({
 function DevicesList({
   library,
   now,
+  lastSyncedHere,
   setToast,
 }: {
   library: Library;
   now: number;
+  /** When this Device last synced, as it knows itself. */
+  lastSyncedHere: number | null;
   setToast: SetToast;
 }) {
   const { load, reload, signOut } = useDevices(library);
@@ -153,6 +161,7 @@ function DevicesList({
         load={load}
         reload={reload}
         now={now}
+        lastSyncedHere={lastSyncedHere}
         signingOut={signingOut}
         onSignOut={signOutDevice}
       />
@@ -164,12 +173,14 @@ function DevicesBody({
   load,
   reload,
   now,
+  lastSyncedHere,
   signingOut,
   onSignOut,
 }: {
   load: DevicesLoad;
   reload: () => void;
   now: number;
+  lastSyncedHere: number | null;
   signingOut: DeviceId | null;
   onSignOut: (device: AccountDevice) => void;
 }) {
@@ -202,7 +213,14 @@ function DevicesBody({
                 <span className="text-[15px] font-bold break-words text-ink">{device.name}</span>
                 <span className="text-sm text-ink-2">
                   {device.thisDevice ? `${t("sync.device.this")} · ` : ""}
-                  {syncedText({ at: device.lastSyncedAt, now })}
+                  {syncedText({
+                    // The list may have been read before this Device's latest
+                    // run reached the API: its own time is never older.
+                    at: device.thisDevice
+                      ? latestTime(device.lastSyncedAt, lastSyncedHere)
+                      : device.lastSyncedAt,
+                    now,
+                  })}
                 </span>
               </div>
               {device.thisDevice ? null : (
@@ -225,4 +243,11 @@ function DevicesBody({
       return _exhaustive;
     }
   }
+}
+
+/** The later of two times, either of which may be unknown (null). */
+function latestTime(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.max(a, b);
 }
