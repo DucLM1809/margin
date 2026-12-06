@@ -137,6 +137,9 @@ test("a Highlight made on one Device shows in the other's Notes and reader withi
   await desktop.goto("/library");
   await card.getByRole("link").click();
   await readFromDetail(desktop);
+  // The Book is open: the theme is read from the reader, not the placeholder
+  // shown while it opens, which is gone (its colours unreadable) a moment later.
+  await expect(footer(desktop)).toContainText("Page 1 of 24");
   const pink = fromHex(await token(desktop, "--reader-hl-pink"));
   await expect
     .poll(async () => distance(await fillOver(desktop, { line: 5, words: "lazy" }), pink))
