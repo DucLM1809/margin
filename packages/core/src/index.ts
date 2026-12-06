@@ -56,6 +56,7 @@ export type {
 } from "./reading";
 export { isSearchable, SEARCH_LIMIT } from "@margin/epub";
 export {
+  changedReadingSettings,
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,
   MARGINS,

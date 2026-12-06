@@ -185,6 +185,21 @@ export function unchangedSharedSettings(
   };
 }
 
+/**
+ * Shared Reading settings with each one brought from another Device taken
+ * as changed on no Device: they belong to the Account the Device was signed
+ * in to then, perhaps not the one it joins now, whose settings then win.
+ */
+export function withoutOtherDevicesChanges(shared: SharedReadingSettings): SharedReadingSettings {
+  const keep = <Setting extends { change: FieldChange }>(setting: Setting): Setting =>
+    setting.change.madeOn.kind === "this-device" ? setting : { ...setting, change: UNCHANGED };
+  return {
+    theme: keep(shared.theme),
+    typeface: keep(shared.typeface),
+    pageTurn: keep(shared.pageTurn),
+  };
+}
+
 /** The Reading settings this Device applies: its own, and the shared ones' values. */
 export function readingSettingsOf({
   device,
@@ -198,5 +213,23 @@ export function readingSettingsOf({
     theme: shared.theme.value,
     typeface: shared.typeface.value,
     pageTurn: shared.pageTurn.value,
+  };
+}
+
+/** The Reading settings that differ between two sets: those `to` changes from `from`. */
+export function changedReadingSettings({
+  from,
+  to,
+}: {
+  from: ReadingSettings;
+  to: ReadingSettings;
+}): Partial<ReadingSettings> {
+  return {
+    ...(to.textSize === from.textSize ? {} : { textSize: to.textSize }),
+    ...(to.typeface === from.typeface ? {} : { typeface: to.typeface }),
+    ...(to.theme === from.theme ? {} : { theme: to.theme }),
+    ...(to.lineSpacing === from.lineSpacing ? {} : { lineSpacing: to.lineSpacing }),
+    ...(to.margins === from.margins ? {} : { margins: to.margins }),
+    ...(to.pageTurn === from.pageTurn ? {} : { pageTurn: to.pageTurn }),
   };
 }

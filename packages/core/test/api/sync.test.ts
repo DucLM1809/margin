@@ -1121,6 +1121,24 @@ describe("Reading settings", () => {
     expect((await phone.library.readingSettings()).theme).toBe("night");
   }, 30_000);
 
+  it("stay as Sync brought them when only another setting is changed here", async () => {
+    const [laptop, phone] = await twoDevices();
+    const settings = await laptop.library.readingSettings();
+    await phone.library.saveReadingSettings({ theme: "night" });
+    await syncAll(phone, laptop);
+
+    // The laptop's controls may still show Paper: only the text size is saved.
+    await laptop.library.saveReadingSettings({ textSize: 22 });
+    await syncAll(laptop, phone);
+
+    expect(await laptop.library.readingSettings()).toEqual({
+      ...settings,
+      textSize: 22,
+      theme: "night",
+    });
+    expect((await phone.library.readingSettings()).theme).toBe("night");
+  });
+
   it("aren't a change to sync when only this Device's own ones change", async () => {
     const [laptop] = await twoDevices();
     const settings = await laptop.library.readingSettings();
@@ -1150,5 +1168,26 @@ describe("Reading settings", () => {
         typeface: "source-serif",
       });
     }
+  });
+
+  it("of the Account a Device was signed in to before give way to those of the Account it joins", async () => {
+    const [laptop, phone] = await twoDevices();
+    const other = await freshDevice();
+    const otherEmail = newAddress();
+    await signIn(other.library, otherEmail);
+    const settings = await other.library.readingSettings();
+    await other.library.saveReadingSettings({ theme: "day" });
+    await syncAll(other);
+    await nextMillisecond();
+    // Later, on the first Account, the phone chooses Night: the laptop follows.
+    await phone.library.saveReadingSettings({ theme: "night" });
+    await syncAll(phone, laptop);
+    expect((await laptop.library.readingSettings()).theme).toBe("night");
+
+    await laptop.library.signOut();
+    await signIn(laptop.library, otherEmail);
+    await syncAll(laptop);
+
+    expect(await laptop.library.readingSettings()).toEqual({ ...settings, theme: "day" });
   });
 });

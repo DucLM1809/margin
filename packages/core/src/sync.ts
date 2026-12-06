@@ -13,6 +13,7 @@ import {
   PushedReadingPosition,
   type PushedReadingSetting,
   PushResponse,
+  type SharedReadingSetting,
   START_CURSOR,
   SYNC_PATH,
   SyncCursor,
@@ -35,6 +36,7 @@ import type { PendingChange } from "./pending-changes";
 import {
   parseSharedReadingSettings,
   SHARED_READING_SETTINGS,
+  withoutOtherDevicesChanges,
   type SharedReadingSettings,
 } from "./settings";
 import {
@@ -428,6 +430,7 @@ async function syncStateFor({
         ...(await readingSettingsChangedHere({ db, at })),
       ];
       await dropChangesFromOtherDevices(db);
+      await forgetSettingsFromOtherDevices(db);
       await db.books.toCollection().modify({ onOtherDevices: false });
       const [books, positions] = await Promise.all([
         db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
@@ -480,6 +483,17 @@ async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
         (change.entity === "bookmark" && synced.bookmark.has(change.id)),
     )
     .delete();
+}
+
+/**
+ * Take the shared Reading settings brought from another Device as changed on
+ * no Device, so the Account joined now wins over them.
+ */
+async function forgetSettingsFromOtherDevices(db: MarginDatabase): Promise<void> {
+  const stored = await db.settings.get("sharedReading");
+  if (!stored) return;
+  const shared = withoutOtherDevicesChanges(parseSharedReadingSettings(stored.value));
+  await db.settings.put({ key: "sharedReading", value: shared });
 }
 
 /** A change sending each Highlight and Bookmark made here and not deleted. */
@@ -639,7 +653,7 @@ function pushedSettingOf({
   setting,
 }: {
   shared: SharedReadingSettings;
-  setting: PushedReadingSetting["setting"];
+  setting: SharedReadingSetting;
 }): PushedReadingSetting | null {
   const { change } = shared[setting];
   if (!isChangedHere(change)) return null;
@@ -793,7 +807,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const highlightChanges = new Map<string, PushedHighlightChange>();
   const bookmarks = new Map<string, PushedBookmark>();
   const booksOnDevice = new Map<string, PushedBookOnDevice>();
-  const settings = new Map<string, PushedReadingSetting>();
+  const settings = new Map<SharedReadingSetting, PushedReadingSetting>();
   for (const { request } of units) {
     for (const book of request.books) books.set(book.id, book);
     for (const change of request.bookChanges)

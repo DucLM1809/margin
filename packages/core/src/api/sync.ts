@@ -238,7 +238,7 @@ export const TYPEFACES = ["literata", "source-serif", "atkinson"] as const;
 
 /**
  * How a Page turn looks, as it syncs: the reader's engine (@margin/epub) owns
- * the styles, which the API doesn't load; the Library checks the two agree.
+ * the styles, which the API doesn't load; a Library test checks the two agree.
  */
 export const SYNCED_PAGE_TURN_STYLES = ["fade", "none"] as const;
 
@@ -248,7 +248,7 @@ export const SYNCED_PAGE_TURN_STYLES = ["fade", "none"] as const;
  * Devices, newest change winning setting by setting (see CONTEXT.md). Text
  * size, line spacing and margins belong to each Device and never sync.
  */
-const SHARED_READING_SETTINGS = [
+const SHARED_SETTING_SCHEMAS = [
   z.object({ setting: z.literal("theme"), value: z.enum(READER_THEMES) }),
   z.object({ setting: z.literal("typeface"), value: z.enum(TYPEFACES) }),
   z.object({ setting: z.literal("pageTurn"), value: z.enum(SYNCED_PAGE_TURN_STYLES) }),
@@ -256,9 +256,9 @@ const SHARED_READING_SETTINGS = [
 
 /** A change a Device made to one shared Reading setting, with when it was made. The pushing Device made it. */
 export const PushedReadingSetting = z.discriminatedUnion("setting", [
-  SHARED_READING_SETTINGS[0].extend({ updatedAt: Time }),
-  SHARED_READING_SETTINGS[1].extend({ updatedAt: Time }),
-  SHARED_READING_SETTINGS[2].extend({ updatedAt: Time }),
+  SHARED_SETTING_SCHEMAS[0].extend({ updatedAt: Time }),
+  SHARED_SETTING_SCHEMAS[1].extend({ updatedAt: Time }),
+  SHARED_SETTING_SCHEMAS[2].extend({ updatedAt: Time }),
 ]);
 export type PushedReadingSetting = z.infer<typeof PushedReadingSetting>;
 
@@ -270,9 +270,9 @@ export type SharedReadingSetting = PushedReadingSetting["setting"];
  * change any Device made to it. One no Device has changed isn't kept.
  */
 export const SyncedReadingSetting = z.discriminatedUnion("setting", [
-  SHARED_READING_SETTINGS[0].extend(ChangeStamp.shape),
-  SHARED_READING_SETTINGS[1].extend(ChangeStamp.shape),
-  SHARED_READING_SETTINGS[2].extend(ChangeStamp.shape),
+  SHARED_SETTING_SCHEMAS[0].extend(ChangeStamp.shape),
+  SHARED_SETTING_SCHEMAS[1].extend(ChangeStamp.shape),
+  SHARED_SETTING_SCHEMAS[2].extend(ChangeStamp.shape),
 ]);
 export type SyncedReadingSetting = z.infer<typeof SyncedReadingSetting>;
 

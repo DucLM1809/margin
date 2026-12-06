@@ -13,9 +13,9 @@ import {
   type PushedBookmark,
   type PushedHighlight,
   type PushedHighlightChange,
-  type PushedReadingSetting,
   type PushRequest,
   type PushResponse,
+  type SharedReadingSetting,
   type SyncedBook,
   type SyncedBookmark,
   type SyncedBookStatus,
@@ -242,7 +242,7 @@ export class SyncService {
         }
 
         // Settings with a stored change that won over the one pushed.
-        const keptSettings = new Set<PushedReadingSetting["setting"]>();
+        const keptSettings = new Set<SharedReadingSetting>();
         for (const pushed of request.readingSettings) {
           const { setting } = pushed;
           const change = { updatedAt: pushed.updatedAt, deviceId: claims.deviceId };

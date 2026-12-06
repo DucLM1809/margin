@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { SYNCED_PAGE_TURN_STYLES } from "../src/api";
 import {
+  changedReadingSettings,
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,
   MARGINS,
@@ -30,6 +32,10 @@ describe("Reading settings", () => {
     expect(LINE_SPACINGS).toEqual(["compact", "normal", "airy"]);
     expect(MARGINS).toEqual(["narrow", "normal", "wide"]);
     expect(PAGE_TURN_STYLES).toEqual(["fade", "none"]);
+  });
+
+  it("offer the page-turn styles Sync carries, and only those", () => {
+    expect(SYNCED_PAGE_TURN_STYLES).toEqual(PAGE_TURN_STYLES);
   });
 
   it("turn line spacing and margins into line heights and widths", () => {
@@ -68,6 +74,28 @@ describe("Reading settings", () => {
     const again = await freshLibrary(name);
 
     expect(await again.readingSettings()).toEqual(CHANGED);
+  });
+
+  it("change only the settings given, the rest staying as they were", async () => {
+    const library = await freshLibrary();
+    await library.saveReadingSettings(CHANGED);
+
+    await library.saveReadingSettings({ textSize: 16 });
+    await library.saveReadingSettings({ theme: "day" });
+
+    expect(await library.readingSettings()).toEqual({ ...CHANGED, textSize: 16, theme: "day" });
+  });
+
+  it("tell which settings one set changes from another", () => {
+    expect(
+      changedReadingSettings({
+        from: DEFAULT_READING_SETTINGS,
+        to: { ...DEFAULT_READING_SETTINGS, theme: "night", margins: "wide" },
+      }),
+    ).toEqual({ theme: "night", margins: "wide" });
+    expect(
+      changedReadingSettings({ from: DEFAULT_READING_SETTINGS, to: DEFAULT_READING_SETTINGS }),
+    ).toEqual({});
   });
 
   it("keep the last of several quick saves", async () => {

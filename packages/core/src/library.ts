@@ -200,10 +200,12 @@ export interface Library {
    */
   readingSettings(): Promise<ReadingSettings>;
   /**
-   * Replace the Reading settings; later reads return them. A change to a
-   * shared one is a change to sync; this Device's own never sync.
+   * Change some Reading settings, the rest staying as they are; later reads
+   * return them. Only the settings given change, so a value read before Sync
+   * brought a newer one is never saved over it. A change to a shared one is
+   * a change to sync; this Device's own never sync.
    */
-  saveReadingSettings(settings: ReadingSettings): Promise<void>;
+  saveReadingSettings(change: Partial<ReadingSettings>): Promise<void>;
   /**
    * Whether the reader is still owed the welcome: true on the first launch on
    * this Device, until the welcome is shown, unless the library already has Books.
@@ -961,14 +963,20 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         shared: parseSharedReadingSettings(shared?.value),
       });
     },
-    async saveReadingSettings(settings) {
+    async saveReadingSettings(change) {
       const changed = await write(() =>
         db.transaction("rw", db.settings, db.outbox, async () => {
-          const shared = parseSharedReadingSettings(
-            (await db.settings.get("sharedReading"))?.value,
-          );
+          const [device, stored] = await Promise.all([
+            db.settings.get("reading"),
+            db.settings.get("sharedReading"),
+          ]);
+          const shared = parseSharedReadingSettings(stored?.value);
+          const settings: ReadingSettings = {
+            ...readingSettingsOf({ device: parseDeviceReadingSettings(device?.value), shared }),
+            ...change,
+          };
           const at = Date.now();
-          const madeHere = { at, madeOn: { kind: "this-device" } } as const;
+          const madeHere = changedHere(at);
           const changes = SHARED_READING_SETTINGS.filter(
             (setting) => settings[setting] !== shared[setting].value,
           );
