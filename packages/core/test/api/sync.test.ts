@@ -1044,3 +1044,111 @@ describe("On your other Devices", () => {
     expect(await laptop.library.pendingChanges()).toEqual([]);
   });
 });
+
+describe("Reading settings", () => {
+  it("bring the theme set on one Device to the other, and leave its text size, line spacing and margins", async () => {
+    const [laptop, phone] = await twoDevices();
+    const onPhone = await phone.library.readingSettings();
+
+    await laptop.library.saveReadingSettings({
+      textSize: 24,
+      typeface: "literata",
+      theme: "night",
+      lineSpacing: "airy",
+      margins: "wide",
+      pageTurn: "fade",
+    });
+    await syncAll(laptop, phone);
+
+    expect(await phone.library.readingSettings()).toEqual({ ...onPhone, theme: "night" });
+    expect(await laptop.library.readingSettings()).toMatchObject({ textSize: 24, theme: "night" });
+  });
+
+  it("keep a theme changed on one Device and a typeface on the other, both offline", async () => {
+    const [laptop, phone] = await twoDevices();
+    const settings = await laptop.library.readingSettings();
+    await laptop.goOffline();
+    await laptop.library.saveReadingSettings({ ...settings, theme: "day" });
+    await nextMillisecond();
+    await phone.library.saveReadingSettings({ ...settings, typeface: "atkinson" });
+    await phone.library.syncNow();
+
+    await laptop.goOnline();
+    await syncAll(laptop, phone);
+
+    for (const { library } of [laptop, phone]) {
+      expect(await library.readingSettings()).toEqual({
+        ...settings,
+        theme: "day",
+        typeface: "atkinson",
+      });
+    }
+  });
+
+  it("keep the newer change when both Devices change one, whichever sends first", async () => {
+    const [laptop, phone] = await twoDevices();
+    const settings = await laptop.library.readingSettings();
+
+    // The laptop changes first, offline; the phone changes later and sends first.
+    await laptop.goOffline();
+    await laptop.library.saveReadingSettings({ ...settings, pageTurn: "none", theme: "day" });
+    await nextMillisecond();
+    await phone.library.saveReadingSettings({ ...settings, theme: "night" });
+    await phone.library.syncNow();
+    await laptop.goOnline();
+    await syncAll(laptop, phone);
+
+    for (const { library } of [laptop, phone]) {
+      expect(await library.readingSettings()).toEqual({
+        ...settings,
+        theme: "night",
+        pageTurn: "none",
+      });
+    }
+  });
+
+  it("are sent at once, and the other Device says so", async () => {
+    const [laptop, phone] = await twoDevices();
+    const changes = syncedChanges(phone.library);
+    const settings = await laptop.library.readingSettings();
+
+    await laptop.library.saveReadingSettings({ ...settings, theme: "night" });
+
+    await vi.waitFor(() => expect(changes).toContainEqual({ kind: "reading-settings" }), {
+      timeout: 15_000,
+      interval: 200,
+    });
+    expect((await phone.library.readingSettings()).theme).toBe("night");
+  }, 30_000);
+
+  it("aren't a change to sync when only this Device's own ones change", async () => {
+    const [laptop] = await twoDevices();
+    const settings = await laptop.library.readingSettings();
+
+    await laptop.library.saveReadingSettings({ ...settings, textSize: 15, margins: "narrow" });
+
+    expect(await laptop.library.pendingChanges()).toEqual([]);
+  });
+
+  it("chosen before signing in merge with the Account's, the newer winning", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const settings = await laptop.library.readingSettings();
+    await laptop.library.saveReadingSettings({ ...settings, theme: "night" });
+    await nextMillisecond();
+    await phone.library.saveReadingSettings({ ...settings, typeface: "source-serif" });
+
+    await signIn(laptop.library, email);
+    await signIn(phone.library, email);
+    await syncAll(laptop, phone);
+
+    for (const { library } of [laptop, phone]) {
+      expect(await library.readingSettings()).toEqual({
+        ...settings,
+        theme: "night",
+        typeface: "source-serif",
+      });
+    }
+  });
+});

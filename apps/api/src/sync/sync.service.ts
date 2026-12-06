@@ -13,6 +13,7 @@ import {
   type PushedBookmark,
   type PushedHighlight,
   type PushedHighlightChange,
+  type PushedReadingSetting,
   type PushRequest,
   type PushResponse,
   type SyncedBook,
@@ -20,13 +21,20 @@ import {
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
+  SyncedReadingSetting,
 } from "@margin/core/api";
 import { Inject, Injectable } from "@nestjs/common";
 import type { AccessClaims } from "../auth/access-token";
 import { AUTH_CONTEXT, type AuthContext } from "../auth/auth.service";
 import type { Clock } from "../clock";
 import { Database } from "../database";
-import type { Book, Bookmark, Highlight, ReadingPosition } from "../generated/prisma/client";
+import type {
+  Book,
+  Bookmark,
+  Highlight,
+  ReadingPosition,
+  ReadingSetting,
+} from "../generated/prisma/client";
 import { BookStatus, ChangeEntity } from "../generated/prisma/enums";
 import { appendChanges, lockChangeLog, type LoggedChange } from "./change-log";
 
@@ -54,10 +62,11 @@ export class SyncService {
   /**
    * Store what a Device pushed, in one transaction: every record or none.
    * A Book whose content hash the Account knows keeps the id it is known by;
-   * a change to a Book's or Highlight's field, or a Reading position, is
-   * kept only when it is newer than the one stored; a Highlight or Bookmark
-   * once deleted stays deleted, whatever is pushed after. Every record that
-   * changes is appended to the change log.
+   * a change to a Book's or Highlight's field, a Reading position, or a
+   * change to a shared Reading setting, is kept only when it is newer than
+   * the one stored; a Highlight or Bookmark once deleted stays deleted,
+   * whatever is pushed after. Every record that changes is appended to the
+   * change log (the shared Reading settings as one, by the Account's id).
    */
   async push({
     claims,
@@ -232,14 +241,35 @@ export class SyncService {
           changes.push({ entity: ChangeEntity.book, entityId: bookId });
         }
 
+        // Settings with a stored change that won over the one pushed.
+        const keptSettings = new Set<PushedReadingSetting["setting"]>();
+        for (const pushed of request.readingSettings) {
+          const { setting } = pushed;
+          const change = { updatedAt: pushed.updatedAt, deviceId: claims.deviceId };
+          const stored = await tx.readingSetting.findFirst({ where: { setting } });
+          if (stored && !isNewerChange({ change, than: stampOf(stored) })) {
+            if (!isSameChange({ change, as: stampOf(stored) })) keptSettings.add(setting);
+            continue;
+          }
+          const data = {
+            value: pushed.value,
+            updatedAt: new Date(change.updatedAt),
+            deviceId: change.deviceId,
+          };
+          if (stored) await tx.readingSetting.updateMany({ where: { setting }, data });
+          else await tx.readingSetting.create({ data: { ...data, setting, accountId } });
+          changes.push({ entity: ChangeEntity.readingSettings, entityId: accountId });
+        }
+
         const after = await appendChanges({ tx, accountId, before, changes, now });
         // Positions superseded later in this same push aren't worth sending back.
         const latest = new Map(kept.map((position) => [position.bookId, position]));
-        const [books, positions, highlights, bookmarks] = await Promise.all([
+        const [books, positions, highlights, bookmarks, settings] = await Promise.all([
           withHolders({ db: tx, ids: [...keptBooks] }),
           withDeviceKinds({ db: tx, positions: [...latest.values()] }),
           tx.highlight.findMany({ where: { id: { in: [...keptHighlights] } } }),
           tx.bookmark.findMany({ where: { id: { in: [...keptBookmarks] } } }),
+          tx.readingSetting.findMany({ where: { setting: { in: [...keptSettings] } } }),
         ]);
         return {
           cursor: SyncCursor.parse(after),
@@ -248,6 +278,7 @@ export class SyncService {
           readingPositions: positions,
           highlights: highlights.map(toSyncedHighlight),
           bookmarks: bookmarks.map(toSyncedBookmark),
+          readingSettings: settings.flatMap(toSyncedSetting),
         } satisfies PushResponse;
       });
       return { status: "pushed", response };
@@ -269,19 +300,22 @@ export class SyncService {
     const idsOf = (entity: ChangeEntity) => [
       ...new Set(page.flatMap((change) => (change.entity === entity ? [change.entityId] : []))),
     ];
-    const [books, positions, highlights, bookmarks] = await Promise.all([
+    const settingsChanged = idsOf(ChangeEntity.readingSettings).length > 0;
+    const [books, positions, highlights, bookmarks, settings] = await Promise.all([
       withHolders({ db, ids: idsOf(ChangeEntity.book) }),
       db.readingPosition.findMany({
         where: { bookId: { in: idsOf(ChangeEntity.readingPosition) } },
       }),
       db.highlight.findMany({ where: { id: { in: idsOf(ChangeEntity.highlight) } } }),
       db.bookmark.findMany({ where: { id: { in: idsOf(ChangeEntity.bookmark) } } }),
+      settingsChanged ? db.readingSetting.findMany() : [],
     ]);
     return {
       books,
       readingPositions: await withDeviceKinds({ db, positions }),
       highlights: highlights.map(toSyncedHighlight),
       bookmarks: bookmarks.map(toSyncedBookmark),
+      readingSettings: settings.flatMap(toSyncedSetting),
       cursor: SyncCursor.parse(page.at(-1)?.seq ?? query.since),
       more: logged.length > query.limit,
     };
@@ -615,4 +649,14 @@ function toSyncedBookmark(bookmark: Bookmark): SyncedBookmark {
     createdAt: createdAt.getTime(),
     deletedAt: deletedAt?.getTime() ?? null,
   };
+}
+
+/**
+ * A stored shared Reading setting as it syncs; none for a value this API no
+ * longer offers (every stored value was checked when pushed).
+ */
+function toSyncedSetting(stored: ReadingSetting): SyncedReadingSetting[] {
+  const { setting, value } = stored;
+  const synced = SyncedReadingSetting.safeParse({ setting, value, ...stampOf(stored) });
+  return synced.success ? [synced.data] : [];
 }

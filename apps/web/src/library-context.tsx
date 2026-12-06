@@ -235,6 +235,31 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [openedLibrary, refresh],
   );
 
+  // Apply the theme, typeface or page-turn style chosen on another Device as
+  // Sync brings it: every open view follows these settings. Settings read
+  // before a change made here since are stale, and never replace it.
+  const shownSettings = opening.status === "open" ? opening.readingSettings : undefined;
+  useEffect(() => {
+    if (!openedLibrary) return;
+    let stale = false;
+    const stop = openedLibrary.onSyncedChanges((changes) => {
+      if (!changes.some((change) => change.kind === "reading-settings")) return;
+      void openedLibrary
+        .readingSettings()
+        .then((readingSettings) => {
+          if (stale) return;
+          setOpening((current) =>
+            current.status === "open" ? { ...current, readingSettings } : current,
+          );
+        })
+        .catch((error: unknown) => reportError(error));
+    });
+    return () => {
+      stale = true;
+      stop();
+    };
+  }, [openedLibrary, shownSettings]);
+
   const changeReadingSettings = useCallback(
     (readingSettings: ReadingSettings) => {
       if (!openedLibrary) throw new Error("The library is not open yet");

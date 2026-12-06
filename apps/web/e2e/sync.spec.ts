@@ -5,6 +5,7 @@ import { readFromDetail } from "./book-detail-page";
 import { fillOver, highlight, token } from "./highlighting";
 import { distance, fromHex } from "./pixels";
 import { lastLink, newAddress } from "./mail-sink";
+import { choose } from "./reading-controls";
 
 // Two Devices on one Account: two isolated browser contexts, each with its own
 // storage and refresh cookie, signed in through the mail sink.
@@ -229,4 +230,46 @@ test("a Book imported only on another Device waits in On your other devices unti
   await expect(band).toHaveCount(0);
   await expect(card.getByRole("progressbar")).toBeVisible();
   await expectNoSeriousAxeIssues(phone);
+});
+
+/** How the Book's text is set in the reader right now, or null while a section is swapped in. */
+async function bookText(page: Page) {
+  const frame = page.frames().findLast((candidate) => candidate.url().startsWith("blob:"));
+  if (!frame) return null;
+  try {
+    return await frame.evaluate(() => ({
+      colour: getComputedStyle(document.querySelector("body p") ?? document.body).color,
+      size: getComputedStyle(document.documentElement).fontSize,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+test("a theme chosen on one Device re-themes the reader open on the other, leaving its text size", async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Two Devices of their own");
+  if (!baseURL) throw new Error("No baseURL");
+  const email = newAddress();
+  const phone = await newDevice({ browser, baseURL, userAgent: IPHONE_SAFARI });
+  const desktop = await newDevice({ browser, baseURL });
+  await signIn(phone, email);
+  await signIn(desktop, email);
+  await importAndOpen(phone);
+  const themed = phone.locator("[data-reader-theme]").first();
+  await expect(themed).toHaveAttribute("data-reader-theme", "paper");
+  await expect.poll(async () => (await bookText(phone))?.size).toBe("18px");
+
+  await desktop.goto("/settings");
+  await choose(desktop, { setting: "Text size", option: "22 px" });
+  await choose(desktop, { setting: "Theme", option: "Night" });
+
+  // Night's text colour (design tokens), within 10 s of the change.
+  await expect(themed).toHaveAttribute("data-reader-theme", "night", { timeout: 10_000 });
+  await expect
+    .poll(async () => (await bookText(phone))?.colour, { timeout: 10_000 })
+    .toBe("rgb(232, 223, 207)");
+  expect((await bookText(phone))?.size).toBe("18px");
 });

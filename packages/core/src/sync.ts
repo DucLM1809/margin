@@ -11,6 +11,7 @@ import {
   type PushedBookOnDevice,
   PushedHighlight,
   PushedReadingPosition,
+  type PushedReadingSetting,
   PushResponse,
   START_CURSOR,
   SYNC_PATH,
@@ -25,11 +26,17 @@ import {
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
+  type SyncedReadingSetting,
 } from "./api/sync";
 import { generatedCover } from "./book";
 import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
 import type { PendingChange } from "./pending-changes";
+import {
+  parseSharedReadingSettings,
+  SHARED_READING_SETTINGS,
+  type SharedReadingSettings,
+} from "./settings";
 import {
   changeBookId,
   isDeleted,
@@ -74,7 +81,9 @@ export type SyncedChange =
   /** A Highlight in a Book (or its Note) made, changed or deleted on another Device. */
   | { kind: "highlight"; bookId: string }
   /** A Bookmark in a Book made or deleted on another Device. */
-  | { kind: "bookmark"; bookId: string };
+  | { kind: "bookmark"; bookId: string }
+  /** The theme, typeface or page-turn style, changed on another Device. */
+  | { kind: "reading-settings" };
 
 /** How soon a change made here should be sent. */
 export type Urgency =
@@ -225,7 +234,7 @@ export function startSync({
     const response = await readAnswer({ answer, schema: PushResponse });
     if (response.status !== "read") return response.outcome;
     const changes = await write(() =>
-      db.transaction("rw", tablesNamingBooks(db), async () => {
+      db.transaction("rw", [db.settings, ...tablesNamingBooks(db)], async () => {
         const applied = await applyFromServer({
           db,
           deviceId,
@@ -377,7 +386,8 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
  * and first sends what was made here: every Book imported here with the
  * changes made here to its Favorite and Book status and whether its file is
  * still here, every Reading position recorded here, and every Highlight and
- * Bookmark made here and not deleted, so a library kept before signing in
+ * Bookmark made here and not deleted, and each shared Reading setting
+ * changed here, so a library kept before signing in
  * merges into the Account's. What came from another Device (perhaps on
  * another Account) isn't sent, nor are changes made to it since, and no Book
  * is on another Device until the Account says so. A Device signed in before
@@ -413,7 +423,10 @@ async function syncStateFor({
         await db.settings.put({ key: "sync", value: sent });
         return sent;
       }
-      const madeHere = await highlightsAndBookmarksMadeHere({ db, at });
+      const madeHere = [
+        ...(await highlightsAndBookmarksMadeHere({ db, at })),
+        ...(await readingSettingsChangedHere({ db, at })),
+      ];
       await dropChangesFromOtherDevices(db);
       await db.books.toCollection().modify({ onOtherDevices: false });
       const [books, positions] = await Promise.all([
@@ -489,6 +502,20 @@ async function highlightsAndBookmarksMadeHere({
   ];
 }
 
+/** A change sending each shared Reading setting last changed here. */
+async function readingSettingsChangedHere({
+  db,
+  at,
+}: {
+  db: MarginDatabase;
+  at: number;
+}): Promise<PendingChange[]> {
+  const shared = parseSharedReadingSettings((await db.settings.get("sharedReading"))?.value);
+  return SHARED_READING_SETTINGS.flatMap((id): PendingChange[] =>
+    isChangedHere(shared[id].change) ? [{ entity: "readingSetting", id, kind: "put", at }] : [],
+  );
+}
+
 /** A change saying, for each Book whose file is here, that it is. */
 async function booksHeldHere({
   db,
@@ -505,7 +532,7 @@ async function booksHeldHere({
 async function nextUnits(db: MarginDatabase): Promise<PushUnit[]> {
   return db.transaction(
     "r",
-    [db.outbox, db.books, db.readingPositions, db.highlights, db.bookmarks],
+    [db.outbox, db.books, db.readingPositions, db.highlights, db.bookmarks, db.settings],
     async () => {
       const entries = await db.outbox.orderBy("seq").limit(PUSH_BATCH).toArray();
       return Promise.all(
@@ -525,6 +552,7 @@ function emptyRequest(): PushRequest {
     highlightChanges: [],
     bookmarks: [],
     booksOnDevice: [],
+    readingSettings: [],
   };
 }
 
@@ -589,8 +617,42 @@ async function requestOf({
       request.bookmarks.push(pushed.data);
       return request;
     }
+    case "readingSetting": {
+      const shared = parseSharedReadingSettings((await db.settings.get("sharedReading"))?.value);
+      const pushed = pushedSettingOf({ shared, setting: entry.id });
+      if (pushed) request.readingSettings.push(pushed);
+      return request;
+    }
     default: {
       const _exhaustive: never = entry;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * A shared Reading setting as it is pushed; null when it is unchanged, or was
+ * changed on another Device, which sent it.
+ */
+function pushedSettingOf({
+  shared,
+  setting,
+}: {
+  shared: SharedReadingSettings;
+  setting: PushedReadingSetting["setting"];
+}): PushedReadingSetting | null {
+  const { change } = shared[setting];
+  if (!isChangedHere(change)) return null;
+  const updatedAt = change.at;
+  switch (setting) {
+    case "theme":
+      return { setting, value: shared.theme.value, updatedAt };
+    case "typeface":
+      return { setting, value: shared.typeface.value, updatedAt };
+    case "pageTurn":
+      return { setting, value: shared.pageTurn.value, updatedAt };
+    default: {
+      const _exhaustive: never = setting;
       return _exhaustive;
     }
   }
@@ -720,7 +782,8 @@ function syncedStatusOf({ book, at }: { book: BookRecord; at: number }): SyncedB
 
 /**
  * One push of several units' records, each record (and each Book's or
- * Highlight's field, and whether each Book's file is here) once.
+ * Highlight's field, whether each Book's file is here, and each shared
+ * Reading setting) once.
  */
 function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const books = new Map<string, PushedBook>();
@@ -730,6 +793,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const highlightChanges = new Map<string, PushedHighlightChange>();
   const bookmarks = new Map<string, PushedBookmark>();
   const booksOnDevice = new Map<string, PushedBookOnDevice>();
+  const settings = new Map<string, PushedReadingSetting>();
   for (const { request } of units) {
     for (const book of request.books) books.set(book.id, book);
     for (const change of request.bookChanges)
@@ -740,6 +804,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
       highlightChanges.set(`${change.highlightId}/${change.field}`, change);
     for (const bookmark of request.bookmarks) bookmarks.set(bookmark.id, bookmark);
     for (const held of request.booksOnDevice) booksOnDevice.set(held.bookId, held);
+    for (const setting of request.readingSettings) settings.set(setting.setting, setting);
   }
   return {
     books: [...books.values()],
@@ -749,18 +814,23 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
     highlightChanges: [...highlightChanges.values()],
     bookmarks: [...bookmarks.values()],
     booksOnDevice: [...booksOnDevice.values()],
+    readingSettings: [...settings.values()],
   };
 }
 
 /** The records an answer of the API (a push's or a pull's) carries. */
-type ServerRecords = Pick<PullResponse, "books" | "readingPositions" | "highlights" | "bookmarks">;
+type ServerRecords = Pick<
+  PullResponse,
+  "books" | "readingPositions" | "highlights" | "bookmarks" | "readingSettings"
+>;
 
 /**
  * Apply what the API answered: Books taking the ids the Account keeps them
  * by, Books and Highlights from other Devices with their fields newer than
  * the ones here, Reading positions newer than the ones here, and Highlights
- * and Bookmarks made or deleted on other Devices. Call inside one
- * transaction over the tables naming Books.
+ * and Bookmarks made or deleted on other Devices, and shared Reading
+ * settings newer than the ones here. Call inside one transaction over the
+ * settings and the tables naming Books.
  */
 async function applyFromServer({
   db,
@@ -787,7 +857,57 @@ async function applyFromServer({
   for (const bookmark of records.bookmarks) {
     applied.push(...(await applyBookmark({ db, bookmark })));
   }
+  applied.push(...(await applySettings({ db, settings: records.readingSettings, deviceId })));
   return applied;
+}
+
+/** Keep each shared Reading setting from the API that is newer than the one here. */
+async function applySettings({
+  db,
+  settings,
+  deviceId,
+}: {
+  db: MarginDatabase;
+  settings: readonly SyncedReadingSetting[];
+  /** This Device's id, for changes made here. */
+  deviceId: DeviceId;
+}): Promise<SyncedChange[]> {
+  if (settings.length === 0) return [];
+  const local = parseSharedReadingSettings((await db.settings.get("sharedReading"))?.value);
+  const updated = settings.reduce<SharedReadingSettings>(
+    (shared, synced) => withNewerSetting({ shared, synced, deviceId }),
+    local,
+  );
+  if (SHARED_READING_SETTINGS.every((setting) => updated[setting] === local[setting])) return [];
+  await db.settings.put({ key: "sharedReading", value: updated });
+  return [{ kind: "reading-settings" }];
+}
+
+/** Shared Reading settings with one from the API, when it is newer than the one here. */
+function withNewerSetting({
+  shared,
+  synced,
+  deviceId,
+}: {
+  shared: SharedReadingSettings;
+  synced: SyncedReadingSetting;
+  deviceId: DeviceId;
+}): SharedReadingSettings {
+  const { change } = shared[synced.setting];
+  if (!isNewerChange({ change: synced, than: stampOf({ change, deviceId }) })) return shared;
+  const kept = fieldChangeOf({ stamp: synced, deviceId });
+  switch (synced.setting) {
+    case "theme":
+      return { ...shared, theme: { value: synced.value, change: kept } };
+    case "typeface":
+      return { ...shared, typeface: { value: synced.value, change: kept } };
+    case "pageTurn":
+      return { ...shared, pageTurn: { value: synced.value, change: kept } };
+    default: {
+      const _exhaustive: never = synced;
+      return _exhaustive;
+    }
+  }
 }
 
 async function renameBook({

@@ -38,7 +38,13 @@ import {
   type ScreenChange,
 } from "./reading";
 import type { PendingChange } from "./pending-changes";
-import { parseReadingSettings, type ReadingSettings } from "./settings";
+import {
+  parseDeviceReadingSettings,
+  parseSharedReadingSettings,
+  readingSettingsOf,
+  SHARED_READING_SETTINGS,
+  type ReadingSettings,
+} from "./settings";
 import { startSync, type SyncedChange, type SyncOutcome } from "./sync";
 import {
   bookFileKey,
@@ -187,9 +193,16 @@ export interface Library {
   markFinished(bookId: string): Promise<void>;
   /** Make a Book a favorite, or stop it being one. */
   setFavorite(change: { bookId: string; favorite: boolean }): Promise<void>;
-  /** The user's Reading settings, the same for every Book. */
+  /**
+   * The user's Reading settings, the same for every Book: the theme,
+   * typeface and page-turn style shared across the Account's Devices, and
+   * this Device's own text size, line spacing and margins.
+   */
   readingSettings(): Promise<ReadingSettings>;
-  /** Replace the Reading settings; later reads return them. */
+  /**
+   * Replace the Reading settings; later reads return them. A change to a
+   * shared one is a change to sync; this Device's own never sync.
+   */
   saveReadingSettings(settings: ReadingSettings): Promise<void>;
   /**
    * Whether the reader is still owed the welcome: true on the first launch on
@@ -246,14 +259,14 @@ export interface Library {
    * Account's other Devices, after any run already under way. Sync also runs
    * on its own while signed in: when something here changes, every 5 seconds
    * while the tab is visible, and when the window regains focus or the
-   * network returns. This slice syncs Books (by their file) and Reading
-   * positions.
+   * network returns.
    */
   syncNow(): Promise<SyncOutcome>;
   /**
    * Call `listener` whenever Sync changes something here: a Book from another
-   * Device, a Book taking the id the Account knows it by, or a Reading
-   * position recorded on another Device. Until the returned function is called.
+   * Device, a Book taking the id the Account knows it by, a Reading position
+   * recorded on another Device, or a shared Reading setting changed there.
+   * Until the returned function is called.
    */
   onSyncedChanges(listener: (changes: readonly SyncedChange[]) => void): () => void;
   /** Close the library's storage connections, and stop syncing. */
@@ -939,12 +952,50 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     async readingSettings() {
       await writes;
-      return parseReadingSettings((await db.settings.get("reading"))?.value);
-    },
-    saveReadingSettings(settings) {
-      return write(async () => {
-        await db.settings.put({ key: "reading", value: { ...settings } });
+      const [device, shared] = await Promise.all([
+        db.settings.get("reading"),
+        db.settings.get("sharedReading"),
+      ]);
+      return readingSettingsOf({
+        device: parseDeviceReadingSettings(device?.value),
+        shared: parseSharedReadingSettings(shared?.value),
       });
+    },
+    async saveReadingSettings(settings) {
+      const changed = await write(() =>
+        db.transaction("rw", db.settings, db.outbox, async () => {
+          const shared = parseSharedReadingSettings(
+            (await db.settings.get("sharedReading"))?.value,
+          );
+          const at = Date.now();
+          const madeHere = { at, madeOn: { kind: "this-device" } } as const;
+          const changes = SHARED_READING_SETTINGS.filter(
+            (setting) => settings[setting] !== shared[setting].value,
+          );
+          await db.settings.bulkPut([
+            { key: "reading", value: parseDeviceReadingSettings(settings) },
+            {
+              key: "sharedReading",
+              value: {
+                theme: changes.includes("theme")
+                  ? { value: settings.theme, change: madeHere }
+                  : shared.theme,
+                typeface: changes.includes("typeface")
+                  ? { value: settings.typeface, change: madeHere }
+                  : shared.typeface,
+                pageTurn: changes.includes("pageTurn")
+                  ? { value: settings.pageTurn, change: madeHere }
+                  : shared.pageTurn,
+              } satisfies typeof shared,
+            },
+          ]);
+          await db.outbox.bulkAdd(
+            changes.map((id): PendingChange => ({ entity: "readingSetting", id, kind: "put", at })),
+          );
+          return changes.length > 0;
+        }),
+      );
+      if (changed) sync.changed("now");
     },
     async needsWelcome() {
       await writes;

@@ -1,6 +1,6 @@
 import { Dexie } from "dexie";
 import { describe, expect, it } from "vitest";
-import { isHighlightId } from "../src/index";
+import { DEFAULT_READING_SETTINGS, isHighlightId } from "../src/index";
 import { freshLibrary } from "./library-helper";
 
 const BOOK_ID = "old-book";
@@ -241,6 +241,56 @@ describe("opening a library stored by version 8", () => {
         lastRead: { at: TIME + 2, on: { kind: "other-device", deviceKind: null } },
       },
     ]);
+  });
+});
+
+/** Reading settings changed from every default, as one record held them before some synced. */
+const OLD_READING_SETTINGS = {
+  textSize: 22,
+  typeface: "atkinson",
+  theme: "night",
+  lineSpacing: "airy",
+  margins: "wide",
+  pageTurn: "none",
+} as const;
+
+/** A library as version 11 stored it: only its Reading settings, all in one record. */
+async function versionElevenLibrary(name: string): Promise<void> {
+  const old = new Dexie(name);
+  old.version(11).stores({
+    books: "id, &contentHash, updatedAt",
+    bookTexts: "bookId",
+    readingPositions: "bookId",
+    settings: "key",
+    bookmarks: "id, bookId",
+    highlights: "id, bookId",
+    outbox: "++seq",
+  });
+  await old.table("settings").put({ key: "reading", value: OLD_READING_SETTINGS });
+  old.close();
+}
+
+describe("opening a library stored by version 11", () => {
+  it("keeps every Reading setting as it was, the shared ones not waiting to sync", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    await versionElevenLibrary(name);
+
+    const library = await freshLibrary(name);
+
+    expect(await library.readingSettings()).toEqual(OLD_READING_SETTINGS);
+    expect(await library.pendingChanges()).toEqual([]);
+  });
+
+  it("keeps the defaults on a Device that never changed its Reading settings", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const old = new Dexie(name);
+    old.version(11).stores({ settings: "key" });
+    await old.open();
+    old.close();
+
+    const library = await freshLibrary(name);
+
+    expect(await library.readingSettings()).toEqual(DEFAULT_READING_SETTINGS);
   });
 });
 
