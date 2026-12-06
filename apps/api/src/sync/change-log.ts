@@ -81,9 +81,9 @@ export async function appendChanges({
 }
 
 /**
- * Sign a Device out for good, in `tx`. The Books it held are no longer on any
- * of the Account's Devices through it, logged as changes to those Books so the
- * other Devices hear. False when it was signed out already.
+ * Sign a Device out for good, in `tx`, unless it is already. The Books it
+ * held are no longer on any of the Account's Devices through it, logged as
+ * changes to those Books so the other Devices hear.
  */
 export async function revokeDevice({
   tx,
@@ -95,15 +95,15 @@ export async function revokeDevice({
   accountId: string;
   deviceId: string;
   now: Date;
-}): Promise<boolean> {
+}): Promise<void> {
   const before = await lockChangeLog({ tx, accountId });
   const revoked = await tx.device.updateMany({
     where: { id: deviceId, accountId, revokedAt: null },
     data: { revokedAt: now },
   });
-  if (revoked.count === 0) return false;
+  if (revoked.count === 0) return;
   const held = await tx.bookOnDevice.findMany({ where: { accountId, deviceId } });
-  if (held.length === 0) return true;
+  if (held.length === 0) return;
   await tx.bookOnDevice.deleteMany({ where: { accountId, deviceId } });
   await appendChanges({
     tx,
@@ -112,5 +112,4 @@ export async function revokeDevice({
     changes: held.map(({ bookId }) => ({ entity: ChangeEntity.book, entityId: bookId })),
     now,
   });
-  return true;
 }

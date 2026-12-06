@@ -80,8 +80,9 @@ export interface Library {
   /**
    * The Books Not on this Device (Removed here, or imported only elsewhere)
    * that another of the Account's Devices still holds, oldest first, each
-   * with its Generated cover (no cover image travels) and progress. They
-   * can't be read until their file is imported here.
+   * with its Generated cover (no cover image travels) and progress; none
+   * while this Device isn't signed in. They can't be read until their file
+   * is imported here.
    */
   booksOnOtherDevices(): Promise<Book[]>;
   /**
@@ -108,8 +109,8 @@ export interface Library {
    * Take a Book off this Device: its file and cover are deleted and it leaves
    * the library, but its record (Book status, Favorite), Reading position,
    * Bookmarks and Highlights are kept. Importing a file with the same content brings it back
-   * with all of them. Other Devices keep their copies: while one holds it,
-   * it is among `booksOnOtherDevices` here.
+   * with all of them. Other Devices that hold its file still do: while one
+   * does, it is among `booksOnOtherDevices` here.
    */
   remove(bookId: string): Promise<void>;
   /** A Book's table of contents with each chapter's start Page; none once it is removed. */
@@ -636,15 +637,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   return {
     ...account,
     async books() {
-      return (await listBooks())
-        .sort((a, b) => a.record.addedAt - b.record.addedAt)
-        .map(({ book }) => book);
+      return inAddedOrder(await listBooks());
     },
     async booksOnOtherDevices() {
-      const elsewhere = await listBooks((record) => !isHere(record) && record.onOtherDevices);
-      return elsewhere
-        .sort((a, b) => a.record.addedAt - b.record.addedAt)
-        .map(({ book }) => ({ ...book, cover: generatedCover(book.contentHash) }));
+      if (account.account().status !== "signed-in") return [];
+      const listed = await listBooks((record) => !isHere(record) && record.onOtherDevices);
+      return inAddedOrder(listed).map((book) => ({
+        ...book,
+        cover: generatedCover(book.contentHash),
+      }));
     },
     async recent() {
       const read = (await listBooks()).flatMap(({ record, book }) => {
@@ -981,6 +982,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       await FileStore.remove(name);
     },
   };
+}
+
+/** Listed Books, the one added first first. */
+function inAddedOrder(listed: readonly { record: BookRecord; book: Book }[]): Book[] {
+  return [...listed].sort((a, b) => a.record.addedAt - b.record.addedAt).map(({ book }) => book);
 }
 
 /** A Highlight read from a stored row, with the place kept on the row, if it keeps one. */

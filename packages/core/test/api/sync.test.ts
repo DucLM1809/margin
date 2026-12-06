@@ -2,7 +2,7 @@ import { isRangeCfi } from "@margin/epub";
 import { Dexie } from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { shelfCounts, type Library, type SyncedChange } from "../../src/index";
+import { browseShelf, shelfCounts, type Library, type SyncedChange } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
 import { importOne, openOne } from "../library-helper";
@@ -911,6 +911,9 @@ describe("On your other Devices", () => {
     });
     expect(await phone.library.books()).toEqual([]);
     expect(shelfCounts(await phone.library.books()).all).toBe(0);
+    expect(
+      browseShelf({ books: await phone.library.books(), filter: "all", search: "Three" }),
+    ).toEqual([]);
     expect(await laptop.library.booksOnOtherDevices()).toEqual([]);
   });
 
@@ -994,6 +997,14 @@ describe("On your other Devices", () => {
 
     await laptop.library.signOut();
     await syncAll(phone);
+
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("lists none on a Device once it signs out", async () => {
+    const { phone } = await onLaptopOnly();
+
+    await phone.library.signOut();
 
     expect(await phone.library.booksOnOtherDevices()).toEqual([]);
   });

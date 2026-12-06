@@ -57,15 +57,25 @@ function BookDetailOf({ bookId }: { bookId: string }) {
 
   const refresh = useCallback(() => setReads((count) => count + 1), []);
 
-  // Read it again when Sync brings a Highlight or Note in this Book from another Device.
+  // Read it again when Sync brings a Highlight or Note in this Book from
+  // another Device; a Book taking the id the Account knows it by (the same
+  // file imported on another Device) shows under it.
+  const navigate = useNavigate();
   useEffect(
     () =>
       library.onSyncedChanges((changes) => {
+        const renamed = changes.find(
+          (change) => change.kind === "book-id-changed" && change.from === bookId,
+        );
+        if (renamed?.kind === "book-id-changed") {
+          void navigate(`/book/${renamed.to}`, { replace: true });
+          return;
+        }
         if (changes.some((change) => change.kind === "highlight" && change.bookId === bookId)) {
           refresh();
         }
       }),
-    [library, bookId, refresh],
+    [library, bookId, refresh, navigate],
   );
   const retry = useCallback(() => {
     setLoad({ status: "failed", retrying: true });

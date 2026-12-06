@@ -1,4 +1,3 @@
-import { EPUB_FILE_ACCEPT } from "@margin/epub";
 import {
   browseShelf,
   CONTINUE_LIMIT,
@@ -31,7 +30,7 @@ import { removedTitleIn } from "../removed-book";
 import { FLOATING_TOAST, useToast } from "../use-toast";
 import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
-import { DropZone, useEpubDrop } from "./drop-zone";
+import { DropZone, useEpubDrop, useEpubPicker } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
 import { BookProgress, Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
@@ -120,7 +119,7 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
           ) : (
             <LoadedLibrary books={shelf.books} recent={shelf.recent} />
           )}
-          {shelf.elsewhere.length > 0 ? <OtherDevices books={shelf.elsewhere} /> : null}
+          {shelf.onOtherDevices.length > 0 ? <OtherDevices books={shelf.onOtherDevices} /> : null}
         </>
       );
     default: {
@@ -433,7 +432,7 @@ function BrowseShelf({
  */
 function OtherDevices({ books }: { books: Book[] }) {
   const { take } = useEpubDrop();
-  const input = useRef<HTMLInputElement>(null);
+  const { picker, choose } = useEpubPicker(take);
   return (
     <section aria-labelledby="other-devices-heading" className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
@@ -444,23 +443,11 @@ function OtherDevices({ books }: { books: Book[] }) {
           {t("library.otherDevices.note")}
         </p>
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept={EPUB_FILE_ACCEPT}
-        multiple
-        hidden
-        onChange={(event) => {
-          const files = [...(event.currentTarget.files ?? [])];
-          // Let the same files be chosen again.
-          event.currentTarget.value = "";
-          take(files);
-        }}
-      />
+      {picker}
       <ul aria-labelledby="other-devices-heading" className={cn("m-0 list-none p-0", SHELF_GRID)}>
         {books.map((book) => (
           <li key={book.id}>
-            <OtherDeviceBook book={book} onImport={() => input.current?.click()} />
+            <OtherDeviceBook book={book} onImport={choose} />
           </li>
         ))}
       </ul>
@@ -470,7 +457,7 @@ function OtherDevices({ books }: { books: Book[] }) {
 
 /** One Book in On your other Devices: its card over Import to read. */
 function OtherDeviceBook({ book, onImport }: { book: Book; onImport: () => void }) {
-  const titleId = `elsewhere-${book.id}`;
+  const titleId = `other-device-${book.id}`;
   return (
     <div className="flex min-w-0 flex-col gap-[9px]">
       <Cover book={book} />

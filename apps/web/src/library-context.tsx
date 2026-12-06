@@ -26,7 +26,7 @@ interface Shelf {
   /** Books opened on this Device, the last opened first. */
   recent: Book[];
   /** Books Not on this Device that another Device of the Account holds. */
-  elsewhere: Book[];
+  onOtherDevices: Book[];
 }
 
 /** A load of the library that failed, and the way to try it again. */
@@ -83,12 +83,12 @@ export interface LibraryState {
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
-  const [books, recent, elsewhere] = await Promise.all([
+  const [books, recent, onOtherDevices] = await Promise.all([
     library.books(),
     library.recent(),
     library.booksOnOtherDevices(),
   ]);
-  return { books, recent, elsewhere };
+  return { books, recent, onOtherDevices };
 }
 
 /** The parts of the state that come from opening the library. */

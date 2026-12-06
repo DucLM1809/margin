@@ -106,6 +106,35 @@ export function useEpubDrop(initialLeftOut: readonly string[] = []): {
 }
 
 /**
+ * The system file picker for .epub files: `picker` is its hidden input, to
+ * put in the page, and `choose` opens it; chosen files go to `take`.
+ */
+export function useEpubPicker(take: (files: readonly File[]) => void): {
+  picker: ReactNode;
+  choose: () => void;
+} {
+  const input = useRef<HTMLInputElement>(null);
+  return {
+    picker: (
+      <input
+        ref={input}
+        type="file"
+        accept={EPUB_FILE_ACCEPT}
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = [...(event.currentTarget.files ?? [])];
+          // Let the same files be chosen again.
+          event.currentTarget.value = "";
+          take(files);
+        }}
+      />
+    ),
+    choose: () => input.current?.click(),
+  };
+}
+
+/**
  * Takes .epub files dropped anywhere on it, or chosen with its "Choose files"
  * picker, and queues them for import. Other files are left out with a message.
  */
@@ -127,7 +156,7 @@ export function DropZone({
   children: ReactNode;
 }) {
   const { dragging, leftOut, take, dropTarget } = useEpubDrop(initialLeftOut);
-  const input = useRef<HTMLInputElement>(null);
+  const { picker, choose } = useEpubPicker(take);
 
   return (
     <section
@@ -141,20 +170,8 @@ export function DropZone({
     >
       {children}
       <div className="flex flex-col items-center gap-3">
-        <input
-          ref={input}
-          type="file"
-          accept={EPUB_FILE_ACCEPT}
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = [...(event.currentTarget.files ?? [])];
-            // Let the same files be chosen again.
-            event.currentTarget.value = "";
-            take(files);
-          }}
-        />
-        <Button variant={chooseVariant} onClick={() => input.current?.click()}>
+        {picker}
+        <Button variant={chooseVariant} onClick={choose}>
           {t("import.chooseFiles")}
         </Button>
         <LeftOut names={leftOut} />
