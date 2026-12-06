@@ -28,6 +28,10 @@ _Avoid_: Delete
 A Book whose record is here but whose file is not, because it was Removed here or imported only on another Device; it can't be read until its file is imported here. This sits beside Book status, not within it.
 _Avoid_: Missing, cloud, ghost, unavailable
 
+**Book on Device**:
+A Device of the Account holding a Book's file: importing the Book there makes it so, and Removing it there or signing that Device out ends it. A Book Not on this Device that another Device holds is listed On your other Devices; one on no Device leaves the library, its Highlights staying in Notes.
+_Avoid_: Copy, replica
+
 **Generated cover**:
 A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for a Book whose EPUB has no cover image.
 _Avoid_: Placeholder cover

@@ -41,6 +41,7 @@ model Device {
 
   account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
+  booksOnDevice BookOnDevice[]
 
   @@index([accountId])
 }
@@ -151,6 +152,7 @@ model Book {
   readingPosition ReadingPosition?
   highlights      Highlight[]
   bookmarks       Bookmark[]
+  heldOn          BookOnDevice[]
 
   @@id([accountId, id])
   @@unique([accountId, contentHash])
@@ -231,4 +233,21 @@ model Bookmark {
 
   @@id([accountId, id])
   @@index([accountId, bookId])
+}
+
+/// A Book on Device (CONTEXT.md): a signed-in Device of the Account holds the
+/// Book's file. Importing it there adds the row, Removing it there deletes it,
+/// and signing the Device out deletes all of its rows. Only the Device itself
+/// says which Books it holds.
+model BookOnDevice {
+  accountId String   @db.Uuid
+  bookId    String   @db.Uuid
+  deviceId  String   @db.Uuid
+  createdAt DateTime
+
+  book   Book   @relation(fields: [accountId, bookId], references: [accountId, id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, bookId, deviceId])
+  @@index([deviceId])
 }

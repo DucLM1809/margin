@@ -17,6 +17,7 @@ export const ACCOUNT_SCOPED_MODELS: Partial<Record<Prisma.ModelName, ScopedModel
   RefreshToken: { tombstones: false },
   ChangeCounter: { tombstones: false },
   ChangeLog: { tombstones: false },
+  BookOnDevice: { tombstones: false },
   Book: { tombstones: false },
   ReadingPosition: { tombstones: false },
   Highlight: { tombstones: true },

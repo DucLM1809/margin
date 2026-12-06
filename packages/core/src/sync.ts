@@ -8,6 +8,7 @@ import {
   PullResponse,
   PushedBookmark,
   PushedBook,
+  type PushedBookOnDevice,
   PushedHighlight,
   PushedReadingPosition,
   PushResponse,
@@ -32,6 +33,7 @@ import type { PendingChange } from "./pending-changes";
 import {
   changeBookId,
   isDeleted,
+  isHere,
   tablesNamingBooks,
   type BookField,
   type BookmarkRecord,
@@ -62,7 +64,10 @@ export type SyncedChange =
   | { kind: "book-added"; bookId: string }
   /** A Book here took the id the Account knows it by: the same file imported on another Device. */
   | { kind: "book-id-changed"; from: string; to: string }
-  /** A Book's Favorite or Book status, changed on another Device. */
+  /**
+   * A Book's Favorite or Book status, changed on another Device, or which
+   * other Devices hold its file.
+   */
   | { kind: "book-changed"; bookId: string }
   /** A Book's Reading position, recorded on another Device. */
   | { kind: "reading-position"; bookId: string; cfi: string }
@@ -87,13 +92,16 @@ export type SyncEngine = Pick<Library, "syncNow" | "onSyncedChanges"> & {
 
 /**
  * How far Sync has got for the Device signed in here: settings key "sync".
- * `highlightsAndBookmarksSent` once the Highlights and Bookmarks made here before they synced
- * have been put in the outbox (a Device signed in before then has not).
+ * `highlightsAndBookmarksSent` once the Highlights and Bookmarks made here
+ * before they synced have been put in the outbox, and `booksOnDeviceSent`
+ * once the Books whose files are here, before Books on Devices synced (a
+ * Device signed in before then has not).
  */
 const SyncState = z.object({
   deviceId: DeviceId,
   cursor: SyncCursor,
   highlightsAndBookmarksSent: z.boolean().default(false),
+  booksOnDeviceSent: z.boolean().default(false),
 });
 type SyncState = z.infer<typeof SyncState>;
 
@@ -260,6 +268,7 @@ export function startSync({
               deviceId,
               cursor: page.value.cursor,
               highlightsAndBookmarksSent: true,
+              booksOnDeviceSent: true,
             } satisfies SyncState,
           });
           return applied;
@@ -366,12 +375,14 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
  * How far Sync has got for the Device signed in here. A Device new to Sync
  * (the first sign-in, or signed in again) starts pulling from the beginning,
  * and first sends what was made here: every Book imported here with the
- * changes made here to its Favorite and Book status, every Reading position
- * recorded here, and every Highlight and Bookmark made here and not deleted,
- * so a library kept before signing in merges into the Account's. What came
- * from another Device (perhaps on another Account) isn't sent, nor are
- * changes made to it since. A Device signed in before Highlights and
- * Bookmarks synced sends its own once.
+ * changes made here to its Favorite and Book status and whether its file is
+ * still here, every Reading position recorded here, and every Highlight and
+ * Bookmark made here and not deleted, so a library kept before signing in
+ * merges into the Account's. What came from another Device (perhaps on
+ * another Account) isn't sent, nor are changes made to it since, and no Book
+ * is on another Device until the Account says so. A Device signed in before
+ * Highlights and Bookmarks synced sends its own once, and one signed in
+ * before Books on Devices synced says once which Books' files are here.
  */
 async function syncStateFor({
   db,
@@ -385,16 +396,26 @@ async function syncStateFor({
     [db.settings, db.books, db.readingPositions, db.highlights, db.bookmarks, db.outbox],
     async () => {
       const state = await storedSyncState(db);
-      if (state?.deviceId === deviceId && state.highlightsAndBookmarksSent) return state;
       const at = Date.now();
-      const madeHere = await highlightsAndBookmarksMadeHere({ db, at });
       if (state?.deviceId === deviceId) {
-        await db.outbox.bulkAdd(madeHere);
-        const sent: SyncState = { ...state, highlightsAndBookmarksSent: true };
+        if (state.highlightsAndBookmarksSent && state.booksOnDeviceSent) return state;
+        await db.outbox.bulkAdd([
+          ...(state.highlightsAndBookmarksSent
+            ? []
+            : await highlightsAndBookmarksMadeHere({ db, at })),
+          ...(state.booksOnDeviceSent ? [] : await booksHeldHere({ db, at })),
+        ]);
+        const sent: SyncState = {
+          ...state,
+          highlightsAndBookmarksSent: true,
+          booksOnDeviceSent: true,
+        };
         await db.settings.put({ key: "sync", value: sent });
         return sent;
       }
+      const madeHere = await highlightsAndBookmarksMadeHere({ db, at });
       await dropChangesFromOtherDevices(db);
+      await db.books.toCollection().modify({ onOtherDevices: false });
       const [books, positions] = await Promise.all([
         db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
         db.readingPositions
@@ -416,7 +437,12 @@ async function syncStateFor({
         })),
         ...madeHere,
       ]);
-      const fresh: SyncState = { deviceId, cursor: START_CURSOR, highlightsAndBookmarksSent: true };
+      const fresh: SyncState = {
+        deviceId,
+        cursor: START_CURSOR,
+        highlightsAndBookmarksSent: true,
+        booksOnDeviceSent: true,
+      };
       await db.settings.put({ key: "sync", value: fresh });
       return fresh;
     },
@@ -463,6 +489,18 @@ async function highlightsAndBookmarksMadeHere({
   ];
 }
 
+/** A change saying, for each Book whose file is here, that it is. */
+async function booksHeldHere({
+  db,
+  at,
+}: {
+  db: MarginDatabase;
+  at: number;
+}): Promise<PendingChange[]> {
+  const ids = await db.books.filter((book) => isHere(book)).primaryKeys();
+  return ids.map((id): PendingChange => ({ entity: "book", id, kind: "held", at }));
+}
+
 /** The next outbox entries, each with the records that send it. */
 async function nextUnits(db: MarginDatabase): Promise<PushUnit[]> {
   return db.transaction(
@@ -486,6 +524,7 @@ function emptyRequest(): PushRequest {
     highlights: [],
     highlightChanges: [],
     bookmarks: [],
+    booksOnDevice: [],
   };
 }
 
@@ -502,17 +541,23 @@ async function requestOf({
   entry: PendingChange;
 }): Promise<PushRequest> {
   const request = emptyRequest();
-  /** Put a record's Book in the push, so the API always knows which Book it is for. */
+  /**
+   * Put a record's Book in the push, so the API always knows which Book it is
+   * for, and whether its file is here: only this Device says so of itself, so
+   * saying it again is never stale.
+   */
   const withBook = async (bookId: string) => {
     const book = await db.books.get(bookId);
     const pushedBook = book ? pushedBookOf(book) : null;
-    if (pushedBook) request.books.push(pushedBook);
-    return book && pushedBook ? book : null;
+    if (!book || !pushedBook) return null;
+    request.books.push(pushedBook);
+    request.booksOnDevice.push({ bookId: book.id, held: isHere(book) });
+    return book;
   };
   switch (entry.entity) {
     case "book": {
       const book = await withBook(entry.id);
-      if (!book || entry.kind === "put") return request;
+      if (!book || entry.kind === "put" || entry.kind === "held") return request;
       const change = bookChangeOf({ book, field: entry.kind });
       if (change) request.bookChanges.push(change);
       return request;
@@ -673,7 +718,10 @@ function syncedStatusOf({ book, at }: { book: BookRecord; at: number }): SyncedB
   }
 }
 
-/** One push of several units' records, each record (and each Book's or Highlight's field) once. */
+/**
+ * One push of several units' records, each record (and each Book's or
+ * Highlight's field, and whether each Book's file is here) once.
+ */
 function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const books = new Map<string, PushedBook>();
   const changes = new Map<string, PushedBookChange>();
@@ -681,6 +729,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const highlights = new Map<string, PushedHighlight>();
   const highlightChanges = new Map<string, PushedHighlightChange>();
   const bookmarks = new Map<string, PushedBookmark>();
+  const booksOnDevice = new Map<string, PushedBookOnDevice>();
   for (const { request } of units) {
     for (const book of request.books) books.set(book.id, book);
     for (const change of request.bookChanges)
@@ -690,6 +739,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
     for (const change of request.highlightChanges)
       highlightChanges.set(`${change.highlightId}/${change.field}`, change);
     for (const bookmark of request.bookmarks) bookmarks.set(bookmark.id, bookmark);
+    for (const held of request.booksOnDevice) booksOnDevice.set(held.bookId, held);
   }
   return {
     books: [...books.values()],
@@ -698,6 +748,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
     highlights: [...highlights.values()],
     highlightChanges: [...highlightChanges.values()],
     bookmarks: [...bookmarks.values()],
+    booksOnDevice: [...booksOnDevice.values()],
   };
 }
 
@@ -754,8 +805,9 @@ async function renameBook({
 /**
  * Keep a Book as the API has it: known here by its file under another id, it
  * first takes the Account's id; known here, each of its fields newer than
- * the one here replaces it; else it is Not on this Device until its file is
- * imported here.
+ * the one here replaces it, and it is on another Device when the Account
+ * says another holds its file; else it is Not on this Device until its file
+ * is imported here.
  */
 async function applyBook({
   db,
@@ -778,14 +830,20 @@ async function applyBook({
     return [...applied, { kind: "book-added", bookId: book.id }];
   }
   const updated = withNewerFields({ local, book, deviceId });
-  if (!updated) return applied;
-  await db.books.put(updated);
+  const onOtherDevices = isOnOtherDevices({ book, deviceId });
+  if (!updated && local.onOtherDevices === onOtherDevices) return applied;
+  await db.books.put({ ...(updated ?? local), onOtherDevices });
   return [...applied, { kind: "book-changed", bookId: book.id }];
+}
+
+/** Whether a Device of the Account besides this one (`deviceId`) holds a Book's file. */
+function isOnOtherDevices({ book, deviceId }: { book: SyncedBook; deviceId: DeviceId }): boolean {
+  return book.heldOn.some((holder) => holder !== deviceId);
 }
 
 /** A Book from another Device as it is kept here: Not on this Device. */
 function newBookRecord({ book, deviceId }: { book: SyncedBook; deviceId: DeviceId }): BookRecord {
-  const { favorite, status, ...facts } = book;
+  const { favorite, status, heldOn: _heldOn, ...facts } = book;
   return {
     ...facts,
     cover: generatedCover(book.contentHash),
@@ -799,6 +857,7 @@ function newBookRecord({ book, deviceId }: { book: SyncedBook; deviceId: DeviceI
       status: fieldChangeOf({ stamp: status, deviceId }),
     },
     presence: { kind: "elsewhere" },
+    onOtherDevices: isOnOtherDevices({ book, deviceId }),
   };
 }
 

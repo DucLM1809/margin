@@ -15,6 +15,7 @@ import type { Env } from "../env";
 import type { Mailer } from "../mail";
 import type { Prisma } from "../generated/prisma/client";
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from "./access-token";
+import { revokeDevice } from "../sync/change-log";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
 import { hashOf, ipKeyOf, newSecret } from "./secrets";
 
@@ -173,7 +174,12 @@ export class AuthService {
       if (rotated.count === 0) {
         const { rotatedAt } = await db.refreshToken.findUniqueOrThrow({ where: { id: stored.id } });
         if (rotatedAt === null || now.getTime() - rotatedAt.getTime() > REUSE_GRACE) {
-          await db.device.update({ where: { id: stored.deviceId }, data: { revokedAt: now } });
+          await revokeDevice({
+            tx: db,
+            accountId: stored.accountId,
+            deviceId: stored.deviceId,
+            now,
+          });
           this.logger.warn({
             message: "a rotated refresh token came back; Device revoked",
             deviceId: stored.deviceId,
@@ -204,12 +210,11 @@ export class AuthService {
 
   /** Sign out the Device a refresh token belongs to, if it belongs to one. */
   async signOut(token: string): Promise<void> {
-    const db = this.database.forSignIn();
-    const stored = await db.refreshToken.findUnique({ where: { tokenHash: hashOf(token) } });
-    if (!stored) return;
-    await db.device.updateMany({
-      where: { id: stored.deviceId, revokedAt: null },
-      data: { revokedAt: this.clock.now() },
+    const now = this.clock.now();
+    await this.database.forSignIn().$transaction(async (db) => {
+      const stored = await db.refreshToken.findUnique({ where: { tokenHash: hashOf(token) } });
+      if (!stored) return;
+      await revokeDevice({ tx: db, accountId: stored.accountId, deviceId: stored.deviceId, now });
     });
   }
 

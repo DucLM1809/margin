@@ -30,7 +30,7 @@ import { removedTitleIn } from "../removed-book";
 import { FLOATING_TOAST, useToast } from "../use-toast";
 import { AppShell, TITLE_HEADING } from "./app-shell";
 import { Cover } from "./cover";
-import { DropZone } from "./drop-zone";
+import { DropZone, useEpubDrop, useEpubPicker } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
 import { BookProgress, Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
@@ -112,10 +112,15 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
     case "failed":
       return <LibraryLoadError failure={shelf.failure} level={1} />;
     case "loaded":
-      return shelf.books.length === 0 ? (
-        <EmptyLibrary />
-      ) : (
-        <LoadedLibrary books={shelf.books} recent={shelf.recent} />
+      return (
+        <>
+          {shelf.books.length === 0 ? (
+            <EmptyLibrary />
+          ) : (
+            <LoadedLibrary books={shelf.books} recent={shelf.recent} />
+          )}
+          {shelf.onOtherDevices.length > 0 ? <OtherDevices books={shelf.onOtherDevices} /> : null}
+        </>
       );
     default: {
       const _exhaustive: never = shelf;
@@ -416,6 +421,67 @@ function BrowseShelf({
         ) : null}
       </div>
     </AllBooks>
+  );
+}
+
+/**
+ * On your other Devices: the Books Not on this Device that another of the
+ * Account's Devices holds, below All books. Each has its Generated cover,
+ * title, author and progress, and Import to read, which opens the file
+ * picker; none opens a Book page, there being nothing here to read.
+ */
+function OtherDevices({ books }: { books: Book[] }) {
+  const { take } = useEpubDrop();
+  const { picker, choose } = useEpubPicker(take);
+  return (
+    <section aria-labelledby="other-devices-heading" className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 id="other-devices-heading" className={SECTION_HEADING}>
+          {t("library.otherDevices")}
+        </h2>
+        <p className="m-0 text-[15px] leading-normal text-ink-2">
+          {t("library.otherDevices.note")}
+        </p>
+      </div>
+      {picker}
+      <ul aria-labelledby="other-devices-heading" className={cn("m-0 list-none p-0", SHELF_GRID)}>
+        {books.map((book) => (
+          <li key={book.id}>
+            <OtherDeviceBook book={book} onImport={choose} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** One Book in On your other Devices: its card over Import to read. */
+function OtherDeviceBook({ book, onImport }: { book: Book; onImport: () => void }) {
+  const titleId = `other-device-${book.id}`;
+  return (
+    <div className="flex min-w-0 flex-col gap-[9px]">
+      <Cover book={book} />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h3
+          id={titleId}
+          className="m-0 truncate font-ui text-[15px] leading-[1.25] font-bold text-ink"
+        >
+          {book.title}
+        </h3>
+        {book.author ? (
+          <p className="m-0 truncate text-sm leading-snug text-ink-2">{book.author}</p>
+        ) : null}
+      </div>
+      <BookProgress book={book} tone="paper" />
+      <Button
+        variant="outline"
+        aria-describedby={titleId}
+        onClick={onImport}
+        className="h-11 self-start px-4 text-[15px]"
+      >
+        {t("library.otherDevices.import")}
+      </Button>
+    </div>
   );
 }
 

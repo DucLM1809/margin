@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import path from "node:path";
+import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { fillOver, highlight, token } from "./highlighting";
 import { distance, fromHex } from "./pixels";
@@ -25,21 +26,24 @@ const IPHONE_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /**
- * A new Device: a browser context of its own, at a desktop width. One given
- * a user agent introduces itself by it, as another kind of Device.
+ * A new Device: a browser context of its own, at a desktop width unless
+ * given another. One given a user agent introduces itself by it, as another
+ * kind of Device.
  */
 async function newDevice({
   browser,
   baseURL,
   userAgent,
+  viewport = { width: 1280, height: 800 },
 }: {
   browser: Browser;
   baseURL: string;
   userAgent?: string;
+  viewport?: { width: number; height: number };
 }) {
   const context = await browser.newContext({
     baseURL,
-    viewport: { width: 1280, height: 800 },
+    viewport,
     ...(userAgent ? { userAgent } : {}),
   });
   return context.newPage();
@@ -182,4 +186,47 @@ test("a Highlight made on one Device shows in the other's Notes and reader withi
       timeout: 10_000,
     })
     .toBeLessThan(3);
+});
+
+test("a Book imported only on another Device waits in On your other devices until its file is imported here", async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "Two Devices of their own");
+  if (!baseURL) throw new Error("No baseURL");
+  const email = newAddress();
+  const desktop = await newDevice({ browser, baseURL });
+  const phone = await newDevice({
+    browser,
+    baseURL,
+    userAgent: IPHONE_SAFARI,
+    viewport: { width: 390, height: 844 },
+  });
+  await signIn(desktop, email);
+  await signIn(phone, email);
+  await importAndOpen(desktop);
+  await turnPage(desktop);
+
+  // The phone's library has no Book of its own, and lists the desktop's below.
+  const band = phone.getByRole("region", { name: "On your other devices" });
+  await expect(band).toBeVisible({ timeout: 15_000 });
+  await expect(band.getByRole("listitem")).toHaveCount(1);
+  await expect(band).toContainText("Numbered Lines");
+  await expect(band.getByRole("progressbar")).toBeVisible();
+  await expect(band.getByRole("link")).toHaveCount(0);
+  await expect(phone.getByRole("list", { name: "Books" })).toHaveCount(0);
+  await expectNoSeriousAxeIssues(phone);
+
+  const chooser = phone.waitForEvent("filechooser");
+  await band.getByRole("button", { name: "Import to read" }).click();
+  await (await chooser).setFiles(NUMBERED);
+  await phone.getByRole("link", { name: "Go to library" }).click();
+
+  // Now a Book here, read where the desktop left it.
+  const card = phone.getByRole("list", { name: "Books" }).getByRole("listitem");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("Numbered Lines");
+  await expect(band).toHaveCount(0);
+  await expect(card.getByRole("progressbar")).toBeVisible();
+  await expectNoSeriousAxeIssues(phone);
 });

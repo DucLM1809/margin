@@ -21,9 +21,12 @@ import { Splash } from "./views/splash";
 
 /** What the library view shows. */
 interface Shelf {
+  /** The Books on this Device. */
   books: Book[];
   /** Books opened on this Device, the last opened first. */
   recent: Book[];
+  /** Books Not on this Device that another Device of the Account holds. */
+  onOtherDevices: Book[];
 }
 
 /** A load of the library that failed, and the way to try it again. */
@@ -80,8 +83,12 @@ export interface LibraryState {
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
-  const [books, recent] = await Promise.all([library.books(), library.recent()]);
-  return { books, recent };
+  const [books, recent, onOtherDevices] = await Promise.all([
+    library.books(),
+    library.recent(),
+    library.booksOnOtherDevices(),
+  ]);
+  return { books, recent, onOtherDevices };
 }
 
 /** The parts of the state that come from opening the library. */
@@ -189,7 +196,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     });
   }, [openedLibrary, refresh]);
 
-  // Read the shelf again when Sync brings a Book or a Reading position from another Device.
+  // Read the shelf again when Sync brings a Book, a change to one, or a
+  // Reading position from another Device.
   useEffect(() => {
     if (!openedLibrary) return;
     return openedLibrary.onSyncedChanges(() => {

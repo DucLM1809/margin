@@ -10,6 +10,7 @@ import {
   type DeviceKind,
   type PushedBook,
   type PushedBookChange,
+  type PushedBookOnDevice,
   type PushedHighlight,
   type PushedHighlightChange,
   type PushedReadingPosition,
@@ -105,6 +106,7 @@ function push(device: Device, body: Partial<Record<keyof PushRequest, unknown[]>
       highlights: [],
       highlightChanges: [],
       bookmarks: [],
+      booksOnDevice: [],
       ...body,
     },
     headers: bearer(device),
@@ -163,14 +165,25 @@ function book(file: string = randomUUID()): PushedBook {
 
 /**
  * A Book as a pull answers with it, pushed by `by` and its Favorite and
- * status changed on no Device.
+ * status changed on no Device, its file held by no Device.
  */
 function synced(pushedBook: PushedBook, by: Device): SyncedBook {
   return {
     ...pushedBook,
     favorite: { value: false, updatedAt: 0, deviceId: deviceIdOf(by) },
     status: { value: { status: "NEW" }, updatedAt: 0, deviceId: deviceIdOf(by) },
+    heldOn: [],
   };
+}
+
+/** The ids of Devices holding a Book's file, as a pull lists them. */
+function heldOn(...devices: Device[]): DeviceId[] {
+  return devices.map(deviceIdOf).sort();
+}
+
+/** Whether the pushing Device holds a Book's file. */
+function held(bookId: string, isHeld = true): PushedBookOnDevice {
+  return { bookId, held: isHeld };
 }
 
 function deviceIdOf(device: Device): DeviceId {
@@ -620,6 +633,7 @@ describe("a Book's Favorite and Book status", () => {
         ...shared,
         favorite: { value: true, updatedAt: TIME + MINUTE, deviceId: deviceIdOf(laptop) },
         status: { value: finished, updatedAt: TIME + 2 * MINUTE, deviceId: deviceIdOf(phone) },
+        heldOn: [],
       },
     ]);
   });
@@ -699,6 +713,7 @@ describe("a Book's Favorite and Book status", () => {
           updatedAt: TIME + MINUTE,
           deviceId: deviceIdOf(laptop),
         },
+        heldOn: [],
       },
     ]);
   });
@@ -964,5 +979,77 @@ describe("a Bookmark", () => {
     const again = await pushed(laptop, { bookmarks: [made] });
 
     expect(again).toMatchObject({ cursor: first.cursor, bookmarks: [] });
+  });
+});
+
+describe("a Book on a Device", () => {
+  it("names every Device holding its file, as each Device says", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+
+    await pushed(laptop, { books: [shared], booksOnDevice: [held(shared.id)] });
+    expect((await pulled(phone)).books).toEqual([
+      { ...synced(shared, laptop), heldOn: heldOn(laptop) },
+    ]);
+
+    const { cursor } = await pushed(phone, { books: [shared], booksOnDevice: [held(shared.id)] });
+    expect((await pulled(laptop)).books).toEqual([
+      { ...synced(shared, laptop), heldOn: heldOn(laptop, phone) },
+    ]);
+
+    // Removed on the laptop: only the phone holds it.
+    await pushed(laptop, { books: [shared], booksOnDevice: [held(shared.id, false)] });
+    expect((await pulled(phone, { since: cursor })).books).toEqual([
+      { ...synced(shared, laptop), heldOn: heldOn(phone) },
+    ]);
+  });
+
+  it("follows a Book to the id the Account keeps it by", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const onLaptop = book("the same file");
+    const onPhone = { ...book("the same file"), id: randomUUID() };
+    await pushed(laptop, { books: [onLaptop] });
+
+    await pushed(phone, { books: [onPhone], booksOnDevice: [held(onPhone.id)] });
+
+    expect((await pulled(laptop)).books).toEqual([
+      { ...synced(onLaptop, laptop), heldOn: heldOn(phone) },
+    ]);
+  });
+
+  it("is refused for a Book the Account doesn't know", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    const response = await push(device, { booksOnDevice: [held(randomUUID())] });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("isn't logged again when the Device says the same again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const shared = book();
+    const first = await pushed(laptop, { books: [shared], booksOnDevice: [held(shared.id)] });
+
+    const again = await pushed(laptop, { books: [shared], booksOnDevice: [held(shared.id)] });
+
+    expect(again.cursor).toBe(first.cursor);
+  });
+
+  it("is no longer held by a Device once it signs out", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const { cursor } = await pushed(laptop, {
+      books: [shared],
+      booksOnDevice: [held(shared.id)],
+    });
+
+    await post({ api, path: "/auth/logout", body: {}, headers: { cookie: laptop.cookie } });
+
+    expect((await pulled(phone, { since: cursor })).books).toEqual([synced(shared, laptop)]);
   });
 });

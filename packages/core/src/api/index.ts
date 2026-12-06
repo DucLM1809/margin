@@ -37,6 +37,7 @@ export {
   PushedBook,
   PushedBookChange,
   PushedBookmark,
+  PushedBookOnDevice,
   PushedHighlight,
   PushedHighlightChange,
   PushedReadingPosition,
