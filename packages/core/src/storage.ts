@@ -138,7 +138,9 @@ export type SettingRecord =
   /** The address a sign-in link was last sent to, until sign-in; parsed on the way out. */
   | { key: "signInAddress"; value: unknown }
   /** How far Sync has got for the Device signed in here; parsed on the way out. */
-  | { key: "sync"; value: unknown };
+  | { key: "sync"; value: unknown }
+  /** Whether the Sync switch is on on this Device; parsed on the way out. */
+  | { key: "syncSwitch"; value: unknown };
 
 /** A change waiting to sync, in the order made (`seq`). */
 export type OutboxRecord = PendingChange & { seq: number };

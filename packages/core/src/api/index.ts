@@ -22,6 +22,7 @@ export {
   SIGN_IN_LINK_TOKEN,
   VerifyRequest,
 } from "./auth";
+export { AccountDevice, DeviceParams, DEVICES_PATH, DevicesResponse } from "./devices";
 export { HealthResponse } from "./health";
 export {
   BOOK_TEXT_LIMIT,

@@ -16,4 +16,5 @@ export {
 } from "./segmented-control";
 export { Skeleton, type SkeletonProps } from "./skeleton";
 export { Stepper, type StepperProps } from "./stepper";
+export { Switch, type SwitchProps } from "./switch";
 export { Toast, ToastDetail, type ToastProps } from "./toast";
