@@ -4,8 +4,8 @@ import { DeviceId, DeviceKind } from "./auth";
 // Sync (#85): a Device pushes what changed on it and pulls what changed on the
 // Account's other Devices. A pull answers with each changed record as the
 // server now keeps it. Books' identity, Favorite and Book status, Reading
-// positions, Highlights with their Notes, and Bookmarks sync so far; the
-// other records arrive with later slices.
+// positions, Highlights with their Notes, Bookmarks, and which Devices hold
+// each Book's file sync so far; the other records arrive with later slices.
 
 /** Where a Device pushes its changes (POST) and pulls the Account's (GET), below the API's base path. */
 export const SYNC_PATH = "/sync";
@@ -75,14 +75,17 @@ export const ChangeStamp = z.object({ updatedAt: Time, deviceId: DeviceId });
 export type ChangeStamp = z.infer<typeof ChangeStamp>;
 
 /**
- * A Book as the server keeps it: its facts, and its Favorite and Book status
- * (one field with the finished time), each with the change it holds. Fields
- * no Device has changed hold the change of the Device that first pushed the
- * Book, at time 0, so any change made on a Device wins over them.
+ * A Book as the server keeps it: its facts, its Favorite and Book status
+ * (one field with the finished time), each with the change it holds, and
+ * the Account's Devices holding its file (Book on Device). Fields no Device
+ * has changed hold the change of the Device that first pushed the Book, at
+ * time 0, so any change made on a Device wins over them.
  */
 export const SyncedBook = PushedBook.extend({
   favorite: ChangeStamp.extend({ value: z.boolean() }),
   status: ChangeStamp.extend({ value: SyncedBookStatus }),
+  /** The signed-in Devices that hold its file, by id, smallest first. */
+  heldOn: z.array(DeviceId),
 });
 export type SyncedBook = z.infer<typeof SyncedBook>;
 
@@ -219,12 +222,21 @@ export const SyncedBookmark = PushedBookmark;
 export type SyncedBookmark = PushedBookmark;
 
 /**
+ * Whether the pushing Device holds a Book's file (Book on Device): importing
+ * it there adds the Device to the Book's, Removing it there takes it off. Only
+ * a Device says this of itself, so its latest word stands.
+ */
+export const PushedBookOnDevice = z.object({ bookId: z.uuid(), held: z.boolean() });
+export type PushedBookOnDevice = z.infer<typeof PushedBookOnDevice>;
+
+/**
  * `POST /sync`: the changes a Device made, applied in one transaction: all of
  * them or none. Books, Reading positions, Highlights and Bookmarks travel
  * whole, Books' Favorites and statuses and Highlights' colours and Notes a
- * field at a time. A Book change's, Reading position's, Highlight's or
- * Bookmark's Book must be in the push or already known to the Account, and a
- * Highlight change's Highlight likewise.
+ * field at a time, and whether the Device holds each Book's file. A Book
+ * change's, Reading position's, Highlight's, Bookmark's or Book on Device's
+ * Book must be in the push or already known to the Account, and a Highlight
+ * change's Highlight likewise.
  */
 export const PushRequest = z.object({
   books: z.array(PushedBook).max(PUSH_LIMIT),
@@ -234,6 +246,7 @@ export const PushRequest = z.object({
   highlights: z.array(PushedHighlight).max(PUSH_LIMIT).default([]),
   highlightChanges: z.array(PushedHighlightChange).max(PUSH_LIMIT).default([]),
   bookmarks: z.array(PushedBookmark).max(PUSH_LIMIT).default([]),
+  booksOnDevice: z.array(PushedBookOnDevice).max(PUSH_LIMIT).default([]),
 });
 export type PushRequest = z.infer<typeof PushRequest>;
 

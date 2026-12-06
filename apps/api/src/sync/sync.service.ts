@@ -28,6 +28,7 @@ import type { Clock } from "../clock";
 import { Database } from "../database";
 import type { Book, Bookmark, Highlight, ReadingPosition } from "../generated/prisma/client";
 import { BookStatus, ChangeEntity } from "../generated/prisma/enums";
+import { appendChanges, lockChangeLog, type LoggedChange } from "./change-log";
 
 /** An Account's view of the database, or a transaction on it. */
 type AccountDatabase = ReturnType<Database["forAccount"]>;
@@ -72,12 +73,8 @@ export class SyncService {
         // Locks the Account's counter until this push commits, so its pushes
         // take turns and sequence numbers follow the order they commit in.
         const { accountId } = claims;
-        await tx.changeCounter.createMany({ data: [{ accountId }], skipDuplicates: true });
-        const { seq: before } = await tx.changeCounter.update({
-          where: { accountId },
-          data: { seq: { increment: 0 } },
-        });
-        const changes: { entity: ChangeEntity; entityId: string }[] = [];
+        const before = await lockChangeLog({ tx, accountId });
+        const changes: LoggedChange[] = [];
 
         const bookIds: BookIdChange[] = [];
         const keptId = new Map<string, string>();
@@ -220,22 +217,26 @@ export class SyncService {
           changes.push({ entity: ChangeEntity.bookmark, entityId: pushed.id });
         }
 
-        const { seq: after } = await tx.changeCounter.update({
-          where: { accountId },
-          data: { seq: before + changes.length },
-        });
-        await tx.changeLog.createMany({
-          data: changes.map((change, index) => ({
-            ...change,
-            accountId,
-            seq: before + index + 1,
-            createdAt: now,
-          })),
-        });
+        // Only the pushing Device says whether it holds a Book's file.
+        for (const pushed of request.booksOnDevice) {
+          const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
+          if (!(await tx.book.findFirst({ where: { id: bookId } }))) throw new PushConflict();
+          const row = { bookId, deviceId: claims.deviceId };
+          const stored = await tx.bookOnDevice.findFirst({ where: row });
+          if (pushed.held === (stored !== null)) continue;
+          if (pushed.held) {
+            await tx.bookOnDevice.create({ data: { ...row, accountId, createdAt: now } });
+          } else {
+            await tx.bookOnDevice.deleteMany({ where: row });
+          }
+          changes.push({ entity: ChangeEntity.book, entityId: bookId });
+        }
+
+        const after = await appendChanges({ tx, accountId, before, changes, now });
         // Positions superseded later in this same push aren't worth sending back.
         const latest = new Map(kept.map((position) => [position.bookId, position]));
         const [books, positions, highlights, bookmarks] = await Promise.all([
-          tx.book.findMany({ where: { id: { in: [...keptBooks] } } }),
+          withHolders({ db: tx, ids: [...keptBooks] }),
           withDeviceKinds({ db: tx, positions: [...latest.values()] }),
           tx.highlight.findMany({ where: { id: { in: [...keptHighlights] } } }),
           tx.bookmark.findMany({ where: { id: { in: [...keptBookmarks] } } }),
@@ -243,7 +244,7 @@ export class SyncService {
         return {
           cursor: SyncCursor.parse(after),
           bookIds,
-          books: books.map(toSyncedBook),
+          books,
           readingPositions: positions,
           highlights: highlights.map(toSyncedHighlight),
           bookmarks: bookmarks.map(toSyncedBookmark),
@@ -269,7 +270,7 @@ export class SyncService {
       ...new Set(page.flatMap((change) => (change.entity === entity ? [change.entityId] : []))),
     ];
     const [books, positions, highlights, bookmarks] = await Promise.all([
-      db.book.findMany({ where: { id: { in: idsOf(ChangeEntity.book) } } }),
+      withHolders({ db, ids: idsOf(ChangeEntity.book) }),
       db.readingPosition.findMany({
         where: { bookId: { in: idsOf(ChangeEntity.readingPosition) } },
       }),
@@ -277,7 +278,7 @@ export class SyncService {
       db.bookmark.findMany({ where: { id: { in: idsOf(ChangeEntity.bookmark) } } }),
     ]);
     return {
-      books: books.map(toSyncedBook),
+      books,
       readingPositions: await withDeviceKinds({ db, positions }),
       highlights: highlights.map(toSyncedHighlight),
       bookmarks: bookmarks.map(toSyncedBookmark),
@@ -357,7 +358,27 @@ function isSameChange({ change, as }: { change: ChangeStamp; as: ChangeStamp }):
   return change.updatedAt === as.updatedAt && change.deviceId === as.deviceId;
 }
 
-function toSyncedBook(book: Book): SyncedBook {
+/** The Books with these ids, as they sync, each with the Devices holding its file. */
+async function withHolders({
+  db,
+  ids,
+}: {
+  db: Pick<AccountDatabase, "book" | "bookOnDevice">;
+  ids: string[];
+}): Promise<SyncedBook[]> {
+  if (ids.length === 0) return [];
+  const [stored, held] = await Promise.all([
+    db.book.findMany({ where: { id: { in: ids } } }),
+    db.bookOnDevice.findMany({ where: { bookId: { in: ids } } }),
+  ]);
+  const heldOn = new Map<string, DeviceId[]>();
+  for (const { bookId, deviceId } of held) {
+    heldOn.set(bookId, [...(heldOn.get(bookId) ?? []), DeviceId.parse(deviceId)]);
+  }
+  return stored.map((book) => toSyncedBook({ book, heldOn: (heldOn.get(book.id) ?? []).sort() }));
+}
+
+function toSyncedBook({ book, heldOn }: { book: Book; heldOn: DeviceId[] }): SyncedBook {
   const { id, contentHash, title, author, language, chapterCount, pageCount, addedAt } = book;
   return {
     id,
@@ -370,6 +391,7 @@ function toSyncedBook(book: Book): SyncedBook {
     addedAt: addedAt.getTime(),
     favorite: { value: book.favorite, ...fieldStamp({ book, field: "favorite" }) },
     status: { value: syncedStatus(book), ...fieldStamp({ book, field: "status" }) },
+    heldOn,
   };
 }
 

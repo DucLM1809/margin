@@ -873,3 +873,163 @@ describe("Highlights, Notes and Bookmarks", () => {
     ]);
   });
 });
+
+describe("On your other Devices", () => {
+  /** Two Devices on one Account, a Book imported only on the laptop, with a Highlight, a Bookmark and a Reading position. */
+  async function onLaptopOnly() {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    const highlight = await laptop.library.addHighlight({
+      bookId: book.id,
+      cfi: LATER_PASSAGE,
+      colour: "GREEN",
+      text: "a later passage",
+    });
+    const bookmark = await laptop.library.addBookmark({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      text: "aaaa",
+    });
+    const cfi = cfiAt({ spine: 1, offset: 1500 });
+    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await syncAll(laptop, phone);
+    return { laptop, phone, file, book, highlight, bookmark, cfi };
+  }
+
+  it("lists a Book imported only on another Device, with its Generated cover and progress, and leaves it out of the library", async () => {
+    const { laptop, phone, book } = await onLaptopOnly();
+
+    const [listed, ...others] = await phone.library.booksOnOtherDevices();
+
+    expect(others).toEqual([]);
+    expect(listed).toMatchObject({
+      id: book.id,
+      title: "Three Chapters",
+      cover: { kind: "generated" },
+      progress: (await onlyBook(laptop.library)).progress,
+    });
+    expect(await phone.library.books()).toEqual([]);
+    expect(shelfCounts(await phone.library.books()).all).toBe(0);
+    expect(await laptop.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("lists a Book with a cover image by its Generated cover", async () => {
+    const [laptop, phone] = await twoDevices();
+    const book = await importOne(laptop.library, await fixture("mary-shelley_frankenstein.epub"));
+    await syncAll(laptop, phone);
+
+    expect(book.cover).toEqual({ kind: "image" });
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([
+      { id: book.id, cover: { kind: "generated" } },
+    ]);
+    expect(await phone.library.cover(book.id)).toBeNull();
+  });
+
+  it("turns a Book into one here when its file is imported, with its Highlights, Bookmarks and Reading position", async () => {
+    const { laptop, phone, file, book, highlight, bookmark, cfi } = await onLaptopOnly();
+
+    const imported = await importOne(phone.library, file);
+
+    expect(imported.id).toBe(book.id);
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+    expect(await phone.library.books()).toEqual([imported]);
+    expect(await phone.library.highlights(book.id)).toEqual([highlight]);
+    expect(await phone.library.bookmarks(book.id)).toEqual([bookmark]);
+    expect(await openedAt(phone.library, book.id)).toBe(cfi);
+    // The laptop hears the phone holds it too: Removed there, it is on the phone.
+    await syncAll(phone, laptop);
+    await laptop.library.remove(book.id);
+    expect(await laptop.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+  });
+
+  it("keeps a different edition of the same title a Book of its own", async () => {
+    const { phone, book } = await onLaptopOnly();
+
+    const other = await importOne(
+      phone.library,
+      buildEpub({ ...BOOK, title: "Three Chapters", chapters: BOOK.chapters.slice(0, 2) }),
+    );
+
+    expect(other.id).not.toBe(book.id);
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+    expect(await phone.library.highlights(other.id)).toEqual([]);
+  });
+
+  it("moves a Book Removed here while another Device holds it there, leaving it on the other Device", async () => {
+    const { laptop, phone, file, book, highlight } = await onLaptopOnly();
+    await importOne(phone.library, file);
+    await syncAll(phone, laptop);
+
+    await phone.library.remove(book.id);
+    await syncAll(phone, laptop);
+
+    expect(await phone.library.books()).toEqual([]);
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+    expect(await laptop.library.books()).toMatchObject([{ id: book.id }]);
+    expect(await laptop.library.booksOnOtherDevices()).toEqual([]);
+    expect(await laptop.library.highlights(book.id)).toEqual([highlight]);
+  });
+
+  it("leaves out a Book on no Device, keeping its Highlights in Notes", async () => {
+    const { laptop, phone, book, highlight } = await onLaptopOnly();
+    const changes = syncedChanges(phone.library);
+
+    await laptop.library.remove(book.id);
+    await syncAll(laptop, phone);
+
+    expect(changes).toContainEqual({ kind: "book-changed", bookId: book.id });
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.books()).toEqual([]);
+      expect(await library.booksOnOtherDevices()).toEqual([]);
+      expect(await library.highlightsByBook()).toMatchObject([
+        { book: { id: book.id }, removed: true, highlights: [{ id: highlight?.id }] },
+      ]);
+    }
+  });
+
+  it("leaves out the Books of a Device once it signs out", async () => {
+    const { laptop, phone, book } = await onLaptopOnly();
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+
+    await laptop.library.signOut();
+    await syncAll(phone);
+
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("leaves out the Books of the Account a Device was signed in to before", async () => {
+    const { phone } = await onLaptopOnly();
+    await phone.library.signOut();
+
+    await signIn(phone.library);
+    await syncAll(phone);
+
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("are told, once, of the Books a Device signed in before Books on Devices synced holds", async () => {
+    const [laptop, phone] = await twoDevices();
+    const book = await importOne(laptop.library, buildEpub(BOOK));
+    await laptop.goOffline();
+    expect(await laptop.library.syncNow()).toEqual({ status: "offline" });
+    // A Sync state from before Books on Devices synced; its outbox already sent.
+    const raw = new Dexie(laptop.name);
+    await raw.open();
+    await raw.table("outbox").clear();
+    const stored: unknown = await raw.table("settings").get("sync");
+    const { value: state } = z
+      .object({ value: z.object({ deviceId: z.string(), cursor: z.number() }) })
+      .parse(stored);
+    await raw
+      .table("settings")
+      .put({ key: "sync", value: { ...state, highlightsAndBookmarksSent: true } });
+    raw.close();
+
+    await laptop.goOnline();
+    await syncAll(laptop, phone);
+
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+    expect(await laptop.library.pendingChanges()).toEqual([]);
+  });
+});

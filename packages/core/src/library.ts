@@ -75,8 +75,15 @@ export type QueuedImport = { id: string } & (
 );
 
 export interface Library {
-  /** Every Book in the library, excluding removed ones, oldest first. */
+  /** Every Book on this Device, oldest first: not Removed, nor Not on this Device. */
   books(): Promise<Book[]>;
+  /**
+   * The Books Not on this Device (Removed here, or imported only elsewhere)
+   * that another of the Account's Devices still holds, oldest first, each
+   * with its Generated cover (no cover image travels) and progress. They
+   * can't be read until their file is imported here.
+   */
+  booksOnOtherDevices(): Promise<Book[]>;
   /**
    * The Books read lately: opened on this Device, or read on another of the
    * Account's; the one opened or read last, here or there, first.
@@ -101,7 +108,8 @@ export interface Library {
    * Take a Book off this Device: its file and cover are deleted and it leaves
    * the library, but its record (Book status, Favorite), Reading position,
    * Bookmarks and Highlights are kept. Importing a file with the same content brings it back
-   * with all of them.
+   * with all of them. Other Devices keep their copies: while one holds it,
+   * it is among `booksOnOtherDevices` here.
    */
   remove(bookId: string): Promise<void>;
   /** A Book's table of contents with each chapter's start Page; none once it is removed. */
@@ -303,11 +311,13 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return lastStamp;
   }
 
-  /** The Books not removed, with their progress. */
-  async function listBooks(): Promise<{ record: BookRecord; book: Book }[]> {
+  /** The Books whose records `isListed` picks, with their progress. */
+  async function listBooks(
+    isListed: (record: BookRecord) => boolean = isHere,
+  ): Promise<{ record: BookRecord; book: Book }[]> {
     await writes;
     const [records, positions] = await Promise.all([
-      db.books.filter((book) => isHere(book)).toArray(),
+      db.books.filter(isListed).toArray(),
       db.readingPositions.toArray(),
     ]);
     const positionOf = new Map(positions.map((position) => [position.bookId, position]));
@@ -376,11 +386,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         return { file: file.name, status: "failed", reason: "duplicate" };
       }
       if (existing) {
-        return {
-          file: file.name,
-          status: "added",
-          book: await restoreBook({ record: existing, file, facts }),
-        };
+        const book = await restoreBook({ record: existing, file, facts });
+        sync.changed("now");
+        return { file: file.name, status: "added", book };
       }
       const book = await addBook({ file, facts });
       sync.changed("now");
@@ -427,16 +435,18 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       file,
       facts,
       commit: () =>
-        db.transaction("rw", db.books, db.bookTexts, db.readingPositions, async () => {
+        db.transaction("rw", db.books, db.bookTexts, db.readingPositions, db.outbox, async () => {
           // A Book from another Device has no text or cover here yet.
+          const now = Date.now();
           const restored: BookRecord = {
             ...record,
             cover: facts.cover ? { kind: "image" } : generatedCover(facts.contentHash),
             coverType: facts.cover?.type ?? null,
             presence: { kind: "here" },
-            updatedAt: Date.now(),
+            updatedAt: now,
           };
           await db.books.put(restored);
+          await db.outbox.add({ entity: "book", id: record.id, kind: "held", at: now });
           await db.bookTexts.put({
             bookId: record.id,
             chapters: facts.chapters,
@@ -472,6 +482,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         status: { at: 0, madeOn: { kind: "this-device" } },
       },
       presence: { kind: "here" },
+      onOtherDevices: false,
     };
 
     await storeFiles({
@@ -629,6 +640,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         .sort((a, b) => a.record.addedAt - b.record.addedAt)
         .map(({ book }) => book);
     },
+    async booksOnOtherDevices() {
+      const elsewhere = await listBooks((record) => !isHere(record) && record.onOtherDevices);
+      return elsewhere
+        .sort((a, b) => a.record.addedAt - b.record.addedAt)
+        .map(({ book }) => ({ ...book, cover: generatedCover(book.contentHash) }));
+    },
     async recent() {
       const read = (await listBooks()).flatMap(({ record, book }) => {
         const at = lastReadAt({ record, lastRead: book.lastRead });
@@ -663,21 +680,24 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (!queue.some((item) => item.id === importId && item.status === "failed")) return;
       setQueue(queue.filter((item) => item.id !== importId));
     },
-    remove(bookId) {
-      return write(async () => {
-        const removed = await db.transaction("rw", db.books, async () => {
-          const record = await db.books.get(bookId);
-          if (!record || !isHere(record)) return null;
+    async remove(bookId) {
+      const removed = await write(async () => {
+        const record = await db.transaction("rw", db.books, db.outbox, async () => {
+          const stored = await db.books.get(bookId);
+          if (!stored || !isHere(stored)) return null;
           const now = Date.now();
           await db.books.update(bookId, { presence: { kind: "removed", at: now }, updatedAt: now });
-          return record;
+          await db.outbox.add({ entity: "book", id: bookId, kind: "held", at: now });
+          return stored;
         });
-        if (!removed) return;
+        if (!record) return false;
         await Promise.all([
-          fileStore.delete(bookFileKey(removed.contentHash)),
-          fileStore.delete(coverFileKey(removed.contentHash)),
+          fileStore.delete(bookFileKey(record.contentHash)),
+          fileStore.delete(coverFileKey(record.contentHash)),
         ]);
+        return true;
       });
+      if (removed) sync.changed("now");
     },
     async chapters(bookId) {
       await writes;

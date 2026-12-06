@@ -20,6 +20,11 @@ export interface BookRecord extends Omit<Book, "progress" | "lastRead"> {
    */
   fieldChanges: Record<BookField, FieldChange>;
   presence: BookPresence;
+  /**
+   * Whether another Device of the Account holds its file (Book on Device), as
+   * Sync last heard; false on a Device that isn't signed in, or before it has.
+   */
+  onOtherDevices: boolean;
 }
 
 /** A Book's fields that sync field by field. */
@@ -272,6 +277,18 @@ export function openDatabase(name: string): MarginDatabase {
           .toCollection()
           .modify((bookmark: unknown) => addOrigin(bookmark)),
       ]),
+    );
+  // Which Devices hold each Book's file syncs: no Book is known to be on
+  // another Device until Sync says so.
+  db.version(11)
+    .stores({})
+    .upgrade((tx) =>
+      tx
+        .table("books")
+        .toCollection()
+        .modify((book: unknown) => {
+          if (isObject(book) && !("onOtherDevices" in book)) book.onOtherDevices = false;
+        }),
     );
   return db;
 }
