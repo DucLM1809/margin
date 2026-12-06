@@ -1,6 +1,5 @@
 import { ACCOUNT_PATH } from "@margin/core/api";
 import { Controller, Delete, HttpCode, HttpStatus, Inject, Req, Res } from "@nestjs/common";
-import { refused } from "../http";
 import { AuthService } from "./auth.service";
 import { clearRefreshCookie } from "./refresh-cookie";
 
@@ -28,8 +27,7 @@ export class AccountController {
     @Req() request: AccountRequest,
     @Res({ passthrough: true }) reply: AccountReply,
   ): Promise<void> {
-    const claims = await this.auth.authorize(request.headers.authorization);
-    if (!claims) throw refused({ error: "unauthorized", status: HttpStatus.UNAUTHORIZED });
+    const claims = await this.auth.signedIn(request.headers.authorization);
     await this.auth.deleteAccount(claims.accountId);
     reply.header("set-cookie", clearRefreshCookie());
   }

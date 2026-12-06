@@ -298,7 +298,7 @@ export const en = {
   "settings.account.keep": "Keep it",
   "settings.account.confirmDelete": "Delete",
   "settings.account.deleteFailed":
-    "Margin couldn’t delete your account. Check your connection and try again.",
+    "Margin couldn’t delete your Account. Check your connection and try again.",
   "settings.yourNotes": "Your notes",
   "settings.yourNotes.body":
     "Save every highlight and note, from every book, as one Markdown file you keep.",

@@ -299,21 +299,11 @@ export async function openAccount({
     async deleteAccount() {
       if (state.status !== "signed-in") return { status: "signed-out" };
       const answer = await apiSession.request({ method: "DELETE", path: ACCOUNT_PATH });
-      switch (answer.status) {
-        case "signed-out":
-          return { status: "signed-out" };
-        case "unreachable":
-          return { status: "offline" };
-        case "answered":
-          if (answer.response.status !== 204) return { status: "failed" };
-          // The API has signed out every Device, this one with them.
-          await forget("here");
-          return { status: "deleted" };
-        default: {
-          const _exhaustive: never = answer;
-          return _exhaustive;
-        }
-      }
+      if (answer.status !== "answered") return unanswered(answer);
+      if (!answer.response.ok) return { status: "failed" };
+      // The API has signed out every Device, this one with them.
+      await forget("here");
+      return { status: "deleted" };
     },
   };
   return { account, session: apiSession };
@@ -324,4 +314,20 @@ async function inTurn<T>(task: () => Promise<T>): Promise<T> {
   // Without Web Locks (older browsers), tabs refresh as they please.
   if (typeof navigator.locks === "undefined") return task();
   return navigator.locks.request(REFRESH_LOCK, task);
+}
+
+/** How a request the API didn't answer ends. */
+export function unanswered(
+  answer: Exclude<AuthorizedResponse, { status: "answered" }>,
+): { status: "signed-out" } | { status: "offline" } {
+  switch (answer.status) {
+    case "signed-out":
+      return { status: "signed-out" };
+    case "unreachable":
+      return { status: "offline" };
+    default: {
+      const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
 }

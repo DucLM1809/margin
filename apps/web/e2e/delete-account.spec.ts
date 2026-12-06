@@ -110,7 +110,7 @@ test("Delete that can't reach Margin says so, and stays signed in", async ({ pag
   await confirm(page).getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(page.getByRole("alert")).toHaveText(
-    "Margin couldn’t delete your account. Check your connection and try again.",
+    "Margin couldn’t delete your Account. Check your connection and try again.",
   );
   await expect(confirm(page).getByRole("button", { name: "Delete", exact: true })).toBeEnabled();
   await expectNoSeriousAxeIssues(page);
