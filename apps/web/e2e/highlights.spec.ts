@@ -3,15 +3,17 @@ import { expectNoSeriousAxeIssues } from "./axe";
 import {
   bookFrame,
   dragOver,
+  fillOver,
   highlight,
   highlightBar,
   importAndOpen,
   selectionBar,
   swatch,
   tap,
+  token,
   wordsBox,
 } from "./highlighting";
-import { contrast, distance, dominant, fromHex, pixelsIn } from "./pixels";
+import { contrast, distance, fromHex, pixelsIn } from "./pixels";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
 
@@ -73,24 +75,6 @@ async function savedHighlights(page: Page): Promise<Saved[]> {
   return records
     .sort((a, b) => a.createdAt - b.createdAt)
     .map(({ colour, text, cfi }) => ({ colour, text, cfi }));
-}
-
-/** A reader theme token's value, as the reader resolves it. */
-function token(page: Page, name: string): Promise<string> {
-  return page
-    .locator("[data-reader-theme]")
-    .first()
-    .evaluate((el, name) => getComputedStyle(el).getPropertyValue(name).trim(), name);
-}
-
-/**
- * The colour mostly drawn behind some words, their letters left out: the
- * Highlight's fill, if one is drawn there, else the page.
- */
-async function fillOver(page: Page, target: { line: number; words: string }) {
-  const ink = fromHex(await token(page, "--reader-ink"));
-  const pixels = await pixelsIn(page, await wordsBox(page, target));
-  return dominant(pixels.filter((pixel) => distance(pixel, ink) > 60));
 }
 
 async function chooseTheme(page: Page, theme: string) {

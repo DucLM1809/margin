@@ -56,6 +56,17 @@ function BookDetailOf({ bookId }: { bookId: string }) {
   }, [library, bookId, reads]);
 
   const refresh = useCallback(() => setReads((count) => count + 1), []);
+
+  // Read it again when Sync brings a Highlight or Note in this Book from another Device.
+  useEffect(
+    () =>
+      library.onSyncedChanges((changes) => {
+        if (changes.some((change) => change.kind === "highlight" && change.bookId === bookId)) {
+          refresh();
+        }
+      }),
+    [library, bookId, refresh],
+  );
   const retry = useCallback(() => {
     setLoad({ status: "failed", retrying: true });
     refresh();

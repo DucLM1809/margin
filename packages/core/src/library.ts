@@ -49,6 +49,7 @@ import {
   openDatabase,
   type BookRecord,
   type BookTextRecord,
+  type FieldChange,
   isHere,
   type ReadingPositionRecord,
 } from "./storage";
@@ -572,22 +573,24 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
    * Change one thing about a Highlight that isn't deleted, recording when, as
    * a change to sync: its colour, its Note, or deleting it (a tombstone).
    */
-  function changeHighlight({
+  async function changeHighlight({
     highlightId,
     change,
   }: {
     highlightId: HighlightId;
     change: HighlightChange;
   }): Promise<void> {
-    return write(() =>
+    const changed = await write(() =>
       db.transaction("rw", db.highlights, db.outbox, async () => {
         const record = await db.highlights.get(highlightId);
-        if (!record || isDeleted(record)) return;
+        if (!record || isDeleted(record)) return false;
         const at = stamp();
         await db.highlights.update(highlightId, { updatedAt: at, ...updateFor({ change, at }) });
         await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
+        return true;
       }),
     );
+    if (changed) sync.changed("now");
   }
 
   /** Every Highlight, grouped by Book and placed (see `highlightsByBook`). */
@@ -780,10 +783,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       await writes;
       const records = await db.bookmarks.where("bookId").equals(bookId).toArray();
       const kept = records.filter((record) => !isDeleted(record));
-      return inBookOrder(kept.map(({ deletedAt: _deletedAt, ...bookmark }) => bookmark));
+      return inBookOrder(
+        kept.map(({ deletedAt: _deletedAt, origin: _origin, ...bookmark }) => bookmark),
+      );
     },
-    addBookmark({ bookId, cfi, text }) {
-      return write(() =>
+    async addBookmark({ bookId, cfi, text }) {
+      const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.bookmarks, db.outbox, async () => {
           const [record, bookText] = await Promise.all([
             db.books.get(bookId),
@@ -798,7 +803,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             snippet: snippetOf(text),
             createdAt: Date.now(),
           };
-          await db.bookmarks.add({ ...bookmark, deletedAt: null });
+          await db.bookmarks.add({ ...bookmark, deletedAt: null, origin: "made-here" });
           await db.outbox.add({
             entity: "bookmark",
             id: bookmark.id,
@@ -808,17 +813,21 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           return bookmark;
         }),
       );
+      if (added) sync.changed("now");
+      return added;
     },
-    removeBookmark(bookmarkId) {
-      return write(() =>
+    async removeBookmark(bookmarkId) {
+      const removed = await write(() =>
         db.transaction("rw", db.bookmarks, db.outbox, async () => {
           const record = await db.bookmarks.get(bookmarkId);
-          if (!record || isDeleted(record)) return;
+          if (!record || isDeleted(record)) return false;
           const now = Date.now();
           await db.bookmarks.update(bookmarkId, { deletedAt: now });
           await db.outbox.add({ entity: "bookmark", id: bookmarkId, kind: "delete", at: now });
+          return true;
         }),
       );
+      if (removed) sync.changed("now");
     },
     async highlights(bookId) {
       await writes;
@@ -829,8 +838,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async exportNotes({ scope, date }) {
       return notesExport({ groups: await highlightGroups(), scope, date });
     },
-    addHighlight({ bookId, cfi, colour, text }) {
-      return write(() =>
+    async addHighlight({ bookId, cfi, colour, text }) {
+      const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.highlights, db.outbox, async () => {
           const [record, bookText] = await Promise.all([
             db.books.get(bookId),
@@ -854,13 +863,16 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           await db.highlights.add({
             ...highlight,
             deletedAt: null,
-            fieldTimes: { colour: now, note: now },
+            fieldChanges: { colour: changedHere(now), note: changedHere(now) },
+            origin: "made-here",
             ...(bookText ? { place: highlightPlace({ ...bookText, cfi }) } : {}),
           });
           await db.outbox.add({ entity: "highlight", id, kind: "put", at: now });
           return highlight;
         }),
       );
+      if (added) sync.changed("now");
+      return added;
     },
     recolourHighlight({ highlightId, colour }) {
       return changeHighlight({ highlightId, change: { kind: "colour", colour } });
@@ -1006,9 +1018,9 @@ const _highlightChangeIsPending: _HighlightChangeIsPending = true;
 function updateFor({ change, at }: { change: HighlightChange; at: number }) {
   switch (change.kind) {
     case "colour":
-      return { colour: change.colour, "fieldTimes.colour": at };
+      return { colour: change.colour, "fieldChanges.colour": changedHere(at) };
     case "note":
-      return { note: change.note, "fieldTimes.note": at };
+      return { note: change.note, "fieldChanges.note": changedHere(at) };
     case "delete":
       return { deletedAt: at };
     default: {
@@ -1016,6 +1028,11 @@ function updateFor({ change, at }: { change: HighlightChange; at: number }) {
       return _exhaustive;
     }
   }
+}
+
+/** A change made on this Device at `at`. */
+function changedHere(at: number): FieldChange {
+  return { at, madeOn: { kind: "this-device" } };
 }
 
 function toBook({

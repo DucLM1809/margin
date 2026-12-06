@@ -46,12 +46,27 @@ export function NotesAndHighlightsView() {
       .catch((error: unknown) => {
         if (cancelled) return;
         reportError(error);
-        setLoad({ status: "failed", retrying: false });
+        // A list already shown stays; one never read says it failed.
+        setLoad((current) =>
+          current.status === "loaded" ? current : { status: "failed", retrying: false },
+        );
       });
     return () => {
       cancelled = true;
     };
   }, [library, attempt]);
+
+  // Read them again when Sync brings a Highlight or Note from another Device.
+  useEffect(
+    () =>
+      library.onSyncedChanges((changes) => {
+        const highlightsChanged = changes.some(
+          ({ kind }) => kind === "highlight" || kind === "book-id-changed",
+        );
+        if (highlightsChanged) setAttempt((count) => count + 1);
+      }),
+    [library],
+  );
 
   const retry = useCallback(() => {
     setLoad({ status: "failed", retrying: true });

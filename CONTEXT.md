@@ -65,12 +65,12 @@ Text found by searching in a Book, marked on the Screen after jumping to it; it 
 _Avoid_: Highlight, result (for the marked text)
 
 **Bookmark**:
-A saved Reading position the user marked deliberately, shown with its Page and a snippet.
+A saved Reading position the user marked deliberately, shown with its Page and a snippet. Deleted on any Device, it is deleted on every one.
 
 ## Annotations
 
 **Highlight**:
-A saved text range in a Book with a colour: Yellow, Green or Pink. Highlights may overlap and never merge; deleting one deletes its Note.
+A saved text range in a Book with a colour: Yellow, Green or Pink. Highlights may overlap and never merge; deleting one deletes its Note. Across Devices its colour and its Note each keep the latest change, and a deletion wins over any change to it, whenever made: a deleted Highlight never comes back. It keeps the Page and chapter it was made at, so it shows them on a Device where its Book is Not on this Device.
 _Avoid_: Annotation, mark, butter/sage/blush (those are design token names only)
 
 **Note**:

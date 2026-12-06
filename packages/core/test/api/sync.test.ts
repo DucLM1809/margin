@@ -1,6 +1,7 @@
 import { isRangeCfi } from "@margin/epub";
 import { Dexie } from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { shelfCounts, type Library, type SyncedChange } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
@@ -19,6 +20,13 @@ const BOOK = {
 
 const PASSAGE = (() => {
   const cfi = "epubcfi(/6/2!/4/2,/1:10,/1:60)";
+  if (!isRangeCfi(cfi)) throw new Error(`Not a range CFI: ${cfi}`);
+  return cfi;
+})();
+
+/** A passage in chapter Two, starting on Page 5 (chapter One fills Pages 1–3). */
+const LATER_PASSAGE = (() => {
+  const cfi = "epubcfi(/6/4!/4/2,/1:1500,/1:1540)";
   if (!isRangeCfi(cfi)) throw new Error(`Not a range CFI: ${cfi}`);
   return cfi;
 })();
@@ -284,13 +292,15 @@ describe("Signing in on Devices that already have libraries", () => {
     expect(onPhone.id).not.toBe(onLaptop.id);
     expect(changes).toContainEqual({ kind: "book-id-changed", from: onPhone.id, to: onLaptop.id });
     expect((await onlyBook(phone.library)).id).toBe(onLaptop.id);
-    expect(await phone.library.bookmarks(onLaptop.id)).toEqual([
-      { ...phoneBookmark, bookId: onLaptop.id },
-    ]);
-    expect(await phone.library.highlights(onLaptop.id)).toEqual([
-      { ...phoneHighlight, bookId: onLaptop.id },
-    ]);
-    expect(await laptop.library.highlights(onLaptop.id)).toEqual([laptopHighlight]);
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.bookmarks(onLaptop.id)).toEqual([
+        { ...phoneBookmark, bookId: onLaptop.id },
+      ]);
+      expect(await library.highlights(onLaptop.id)).toEqual([
+        laptopHighlight,
+        { ...phoneHighlight, bookId: onLaptop.id },
+      ]);
+    }
     expect(await openedAt(phone.library, onLaptop.id)).toBe(cfi);
     expect(await openedAt(laptop.library, onLaptop.id)).toBe(cfi);
   });
@@ -330,12 +340,27 @@ describe("Signing in to another Account", () => {
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
+    const theirHighlight = await laptop.library.addHighlight({
+      bookId: theirs.id,
+      cfi: PASSAGE,
+      colour: "GREEN",
+      text: "aaaa",
+    });
+    const theirBookmark = await laptop.library.addBookmark({
+      bookId: theirs.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      text: "aaaa",
+    });
+    if (!theirHighlight || !theirBookmark) throw new Error("No Highlight or Bookmark");
     await signIn(phone.library, first);
     await syncAll(laptop, phone);
     const mine = await importOne(phone.library, buildEpub({ ...BOOK, title: "The Phone's Own" }));
 
     const second = newAddress();
     await phone.library.signOut();
+    // Changed after signing out: still the first Account's.
+    await phone.library.setNote({ highlightId: theirHighlight.id, note: "Edited signed out" });
+    await phone.library.removeBookmark(theirBookmark.id);
     await signIn(phone.library, second);
     await signIn(tablet.library, second);
     const changes = syncedChanges(tablet.library);
@@ -631,5 +656,220 @@ describe("Where and when a Book was last read", () => {
     await syncAll(laptop, phone);
 
     expect((await phone.library.recent()).map(({ id }) => id)).toEqual([readThere.id, readHere.id]);
+  });
+});
+
+describe("Highlights, Notes and Bookmarks", () => {
+  /** Two Devices on one Account, each with the same Book imported and synced. */
+  async function sharedBook() {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    await importOne(phone.library, file);
+    await syncAll(laptop, phone);
+    return { laptop, phone, book };
+  }
+
+  /** A Highlight with a Note on a Device, synced to the other. */
+  async function sharedHighlight() {
+    const shared = await sharedBook();
+    const made = await shared.laptop.library.addHighlight({
+      bookId: shared.book.id,
+      cfi: LATER_PASSAGE,
+      colour: "GREEN",
+      text: "a later passage",
+    });
+    if (!made) throw new Error("No Highlight");
+    await shared.laptop.library.setNote({ highlightId: made.id, note: "Worth keeping" });
+    await syncAll(shared.laptop, shared.phone);
+    return { ...shared, highlightId: made.id };
+  }
+
+  it("shows a Highlight with a Note made on one Device on the other, with its colour, text, Note, Page and chapter, though the Book is Not on this Device", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    const book = await importOne(laptop.library, file);
+    const made = await laptop.library.addHighlight({
+      bookId: book.id,
+      cfi: LATER_PASSAGE,
+      colour: "GREEN",
+      text: "a later passage",
+    });
+    if (!made) throw new Error("No Highlight");
+    await laptop.library.setNote({ highlightId: made.id, note: "Worth keeping" });
+
+    await syncAll(laptop, phone);
+
+    const [group, ...others] = await phone.library.highlightsByBook();
+    expect(others).toEqual([]);
+    expect(group).toMatchObject({
+      book: { id: book.id, title: "Three Chapters" },
+      removed: true,
+      highlights: [
+        {
+          id: made.id,
+          colour: "GREEN",
+          text: "a later passage",
+          note: "Worth keeping",
+          place: { page: 5, chapter: 2 },
+        },
+      ],
+    });
+    const exported = await phone.library.exportNotes({ scope: { kind: "all" }, date: new Date() });
+    expect(exported?.markdown).toContain("Worth keeping\n\nPage 5 · Green");
+    await importOne(phone.library, file);
+    expect(await phone.library.highlights(book.id)).toEqual(
+      await laptop.library.highlights(book.id),
+    );
+  });
+
+  it("keeps a colour changed on one Device and a Note edited on the other, both offline", async () => {
+    const { laptop, phone, book, highlightId } = await sharedHighlight();
+    await Promise.all([laptop.goOffline(), phone.goOffline()]);
+
+    await laptop.library.recolourHighlight({ highlightId, colour: "PINK" });
+    await phone.library.setNote({ highlightId, note: "Kept, and then some" });
+    await Promise.all([laptop.goOnline(), phone.goOnline()]);
+    await syncAll(laptop, phone);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.highlights(book.id)).toMatchObject([
+        { id: highlightId, colour: "PINK", note: "Kept, and then some" },
+      ]);
+    }
+  });
+
+  it("keeps the later edit of a Note edited on both Devices offline, whichever sends first", async () => {
+    const { laptop, phone, book, highlightId } = await sharedHighlight();
+    await Promise.all([laptop.goOffline(), phone.goOffline()]);
+
+    await laptop.library.setNote({ highlightId, note: "The laptop's, earlier" });
+    await nextMillisecond();
+    await phone.library.setNote({ highlightId, note: "The phone's, later" });
+    await laptop.goOnline();
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    await phone.goOnline();
+    await syncAll(phone, laptop);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.highlights(book.id)).toMatchObject([
+        { id: highlightId, note: "The phone's, later" },
+      ]);
+    }
+  });
+
+  it("keeps a Highlight deleted on one Device deleted on both, though the other edited its Note later offline", async () => {
+    const { laptop, phone, book, highlightId } = await sharedHighlight();
+    await Promise.all([laptop.goOffline(), phone.goOffline()]);
+
+    await laptop.library.deleteHighlight(highlightId);
+    await nextMillisecond();
+    await phone.library.setNote({ highlightId, note: "Edited after the deletion" });
+    await phone.library.recolourHighlight({ highlightId, colour: "YELLOW" });
+    await laptop.goOnline();
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    await phone.goOnline();
+    await syncAll(phone, laptop);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.highlights(book.id)).toEqual([]);
+      expect(await library.highlightsByBook()).toEqual([]);
+    }
+  });
+
+  it("brings Bookmarks over, and deletes them on both when deleted on either", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    const kept = await laptop.library.addBookmark({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      text: "Kept on both",
+    });
+    const deleted = await laptop.library.addBookmark({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 2, offset: 100 }),
+      text: "Deleted on the phone",
+    });
+    if (!kept || !deleted) throw new Error("No Bookmark");
+    await syncAll(laptop, phone);
+    expect(await phone.library.bookmarks(book.id)).toEqual([kept, deleted]);
+
+    await phone.library.removeBookmark(deleted.id);
+    await syncAll(phone, laptop);
+
+    for (const library of [laptop.library, phone.library]) {
+      expect(await library.bookmarks(book.id)).toEqual([kept]);
+    }
+  });
+
+  it("sends a Highlight at once, and says so on the other Device", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    const changes = syncedChanges(phone.library);
+
+    // Neither Device is asked to sync.
+    await laptop.library.addHighlight({
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "YELLOW",
+      text: "aaaa",
+    });
+
+    await vi.waitFor(() => expect(changes).toContainEqual({ kind: "highlight", bookId: book.id }), {
+      timeout: 15_000,
+      interval: 200,
+    });
+    expect(await phone.library.highlights(book.id)).toMatchObject([{ colour: "YELLOW" }]);
+  }, 30_000);
+
+  it("sends a Bookmark at once, and says so on the other Device", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    const changes = syncedChanges(phone.library);
+
+    await laptop.library.addBookmark({
+      bookId: book.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      text: "aaaa",
+    });
+
+    await vi.waitFor(() => expect(changes).toContainEqual({ kind: "bookmark", bookId: book.id }), {
+      timeout: 15_000,
+      interval: 200,
+    });
+  }, 30_000);
+
+  it("made on a Device signed in before they synced are sent once", async () => {
+    const { laptop, phone, book } = await sharedBook();
+    // A Highlight and a Bookmark made before Highlights and Bookmarks synced,
+    // never put in the outbox, on a Device whose Sync state predates them.
+    const highlightId = crypto.randomUUID();
+    const raw = new Dexie(laptop.name);
+    await raw.open();
+    await raw.table("highlights").add({
+      id: highlightId,
+      bookId: book.id,
+      cfi: PASSAGE,
+      colour: "PINK",
+      text: "aaaa",
+      note: "From long ago",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      deletedAt: null,
+      fieldChanges: {
+        colour: { at: Date.now(), madeOn: { kind: "this-device" } },
+        note: { at: Date.now(), madeOn: { kind: "this-device" } },
+      },
+      origin: "made-here",
+    });
+    const stored: unknown = await raw.table("settings").get("sync");
+    const { value: state } = z
+      .object({ value: z.object({ deviceId: z.string(), cursor: z.number() }) })
+      .parse(stored);
+    await raw.table("settings").put({ key: "sync", value: state });
+    raw.close();
+
+    await syncAll(laptop, phone);
+
+    expect(await phone.library.highlights(book.id)).toMatchObject([
+      { id: highlightId, note: "From long ago" },
+    ]);
   });
 });

@@ -1,8 +1,8 @@
 import { isRangeCfi, type RangeCfi } from "@margin/epub";
+import { HIGHLIGHT_COLOURS } from "./api/sync";
 import type { Book } from "./book";
 
-/** The colours a Highlight can have (see CONTEXT.md). */
-export const HIGHLIGHT_COLOURS = ["YELLOW", "GREEN", "PINK"] as const;
+export { HIGHLIGHT_COLOURS };
 export type HighlightColour = (typeof HIGHLIGHT_COLOURS)[number];
 
 /** A Highlight's id: a UUID made on the Device that made the Highlight. */

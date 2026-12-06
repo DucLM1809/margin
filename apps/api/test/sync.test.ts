@@ -10,10 +10,14 @@ import {
   type DeviceKind,
   type PushedBook,
   type PushedBookChange,
+  type PushedHighlight,
+  type PushedHighlightChange,
   type PushedReadingPosition,
   type PushRequest,
   type SyncedBook,
+  type SyncedBookmark,
   type SyncedBookStatus,
+  type SyncedHighlight,
   type SyncedReadingPosition,
 } from "@margin/core/api";
 import { describe, expect, it } from "vitest";
@@ -94,7 +98,15 @@ function push(device: Device, body: Partial<Record<keyof PushRequest, unknown[]>
   return post({
     api: device.api,
     path: "/sync",
-    body: { books: [], bookChanges: [], readingPositions: [], ...body },
+    body: {
+      books: [],
+      bookChanges: [],
+      readingPositions: [],
+      highlights: [],
+      highlightChanges: [],
+      bookmarks: [],
+      ...body,
+    },
     headers: bearer(device),
   });
 }
@@ -208,6 +220,66 @@ function position(
   };
 }
 
+/** A Highlight with a Note, made on a Device at TIME, on Page 4 of chapter 2. */
+function highlight(bookId: string): PushedHighlight {
+  return {
+    id: randomUUID(),
+    bookId,
+    cfi: "epubcfi(/6/4!/4/2,/1:10,/1:60)",
+    colour: "GREEN",
+    text: "It was a dark and stormy night",
+    note: "Too dark?",
+    createdAt: TIME,
+    place: { page: 4, chapter: 2 },
+    deletedAt: null,
+  };
+}
+
+/** A Highlight as a pull answers with it, pushed by `by` and its fields changed on no Device. */
+function syncedHighlight(pushedHighlight: PushedHighlight, by: Device): SyncedHighlight {
+  return {
+    ...pushedHighlight,
+    colour: { value: pushedHighlight.colour, updatedAt: 0, deviceId: deviceIdOf(by) },
+    note: { value: pushedHighlight.note, updatedAt: 0, deviceId: deviceIdOf(by) },
+  };
+}
+
+function colour({
+  highlightId,
+  value,
+  updatedAt = TIME,
+}: {
+  highlightId: string;
+  value: PushedHighlight["colour"];
+  updatedAt?: number;
+}): PushedHighlightChange {
+  return { highlightId, field: "colour", value, updatedAt };
+}
+
+function note({
+  highlightId,
+  value,
+  updatedAt = TIME,
+}: {
+  highlightId: string;
+  value: string | null;
+  updatedAt?: number;
+}): PushedHighlightChange {
+  return { highlightId, field: "note", value, updatedAt };
+}
+
+function bookmark(bookId: string): SyncedBookmark {
+  return {
+    id: randomUUID(),
+    bookId,
+    cfi: "epubcfi(/6/4!/4/2/1:4096)",
+    page: 5,
+    snippet: "It was a dark and stormy night…",
+    createdAt: TIME,
+    deletedAt: null,
+  };
+}
+
 async function errorOf(response: Response) {
   return ApiError.parse(await response.json()).error;
 }
@@ -306,6 +378,8 @@ describe("POST /sync and GET /sync", () => {
     expect(await pulled(laptop, { since: cursor })).toEqual({
       books: [],
       readingPositions: [],
+      highlights: [],
+      bookmarks: [],
       cursor,
       more: false,
     });
@@ -327,11 +401,23 @@ describe("Accounts", () => {
     const mine = await signIn(api);
     const theirs = await signIn(api);
     const secret = book();
-    await pushed(theirs, { books: [secret], readingPositions: [position(secret.id)] });
+    await pushed(theirs, {
+      books: [secret],
+      readingPositions: [position(secret.id)],
+      highlights: [highlight(secret.id)],
+      bookmarks: [bookmark(secret.id)],
+    });
 
     const page = await pulled(mine);
 
-    expect(page).toEqual({ books: [], readingPositions: [], cursor: 0, more: false });
+    expect(page).toEqual({
+      books: [],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+      cursor: 0,
+      more: false,
+    });
   });
 
   it("never write another Account's records", async () => {
@@ -340,19 +426,32 @@ describe("Accounts", () => {
     const theirs = await signIn(api);
     const theirBook = book("one file");
     const theirPosition = position(theirBook.id, { page: 4 });
-    await pushed(theirs, { books: [theirBook], readingPositions: [theirPosition] });
+    const theirHighlight = highlight(theirBook.id);
+    const theirBookmark = bookmark(theirBook.id);
+    await pushed(theirs, {
+      books: [theirBook],
+      readingPositions: [theirPosition],
+      highlights: [theirHighlight],
+      bookmarks: [theirBookmark],
+    });
 
-    // Their Book's id and file, and a newer position for it.
+    // Their Book's id and file, a newer position for it, and their
+    // Highlight and Bookmark deleted and changed.
     await pushed(mine, {
       books: [theirBook],
       readingPositions: [position(theirBook.id, { page: 90, updatedAt: TIME + MINUTE })],
+      highlights: [{ ...theirHighlight, deletedAt: TIME + MINUTE }],
+      bookmarks: [{ ...theirBookmark, deletedAt: TIME + MINUTE }],
     });
     const response = await push(mine, {
       readingPositions: [position(randomUUID(), { updatedAt: TIME + MINUTE })],
     });
 
     expect(response.status).toBe(409);
-    expect((await pulled(theirs)).readingPositions).toEqual([recorded(theirPosition, theirs)]);
+    const theirPage = await pulled(theirs);
+    expect(theirPage.readingPositions).toEqual([recorded(theirPosition, theirs)]);
+    expect(theirPage.highlights).toEqual([syncedHighlight(theirHighlight, theirs)]);
+    expect(theirPage.bookmarks).toEqual([theirBookmark]);
   });
 });
 
@@ -373,6 +472,8 @@ describe("a push", () => {
     expect(await pulled(phone)).toEqual({
       books: [],
       readingPositions: [],
+      highlights: [],
+      bookmarks: [],
       cursor: 0,
       more: false,
     });
@@ -487,7 +588,14 @@ describe("a Reading position", () => {
       readingPositions: [position(shared.id)],
     });
 
-    expect(again).toEqual({ cursor: first.cursor, bookIds: [], books: [], readingPositions: [] });
+    expect(again).toEqual({
+      cursor: first.cursor,
+      bookIds: [],
+      books: [],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+    });
   });
 });
 
@@ -639,7 +747,14 @@ describe("a Book's Favorite and Book status", () => {
       bookChanges: [favorite({ bookId: shared.id, value: true })],
     });
 
-    expect(again).toEqual({ cursor: first.cursor, bookIds: [], books: [], readingPositions: [] });
+    expect(again).toEqual({
+      cursor: first.cursor,
+      bookIds: [],
+      books: [],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+    });
   });
 
   it("refuse a Finished status without its finished time", async () => {
@@ -655,5 +770,199 @@ describe("a Book's Favorite and Book status", () => {
     });
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("a Highlight", () => {
+  it("pushed by one Device is pulled by the other with its colour, text, Note, Page and chapter", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = highlight(shared.id);
+
+    await pushed(laptop, { books: [shared], highlights: [made] });
+
+    expect((await pulled(phone)).highlights).toEqual([syncedHighlight(made, laptop)]);
+  });
+
+  it("keeps each Device's change to a different field, whatever order they are pushed in", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = highlight(shared.id);
+    await pushed(laptop, { books: [shared], highlights: [made] });
+
+    // The phone's Note is the newer change, but arrives first.
+    await pushed(phone, {
+      highlightChanges: [
+        note({ highlightId: made.id, value: "Stormy, then", updatedAt: TIME + 2 * MINUTE }),
+      ],
+    });
+    await pushed(laptop, {
+      highlightChanges: [colour({ highlightId: made.id, value: "PINK", updatedAt: TIME + MINUTE })],
+    });
+
+    expect((await pulled(phone)).highlights).toEqual([
+      {
+        ...made,
+        colour: { value: "PINK", updatedAt: TIME + MINUTE, deviceId: deviceIdOf(laptop) },
+        note: { value: "Stormy, then", updatedAt: TIME + 2 * MINUTE, deviceId: deviceIdOf(phone) },
+      },
+    ]);
+  });
+
+  it("keeps the later of two edits to its Note, answering the older push with the Highlight as kept", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = highlight(shared.id);
+    await pushed(laptop, { books: [shared], highlights: [made] });
+
+    await pushed(phone, {
+      highlightChanges: [
+        note({ highlightId: made.id, value: "Later", updatedAt: TIME + 2 * MINUTE }),
+      ],
+    });
+    const response = await pushed(laptop, {
+      highlightChanges: [
+        note({ highlightId: made.id, value: "Earlier", updatedAt: TIME + MINUTE }),
+      ],
+    });
+
+    const kept: SyncedHighlight = {
+      ...syncedHighlight(made, laptop),
+      note: { value: "Later", updatedAt: TIME + 2 * MINUTE, deviceId: deviceIdOf(phone) },
+    };
+    expect(response.highlights).toEqual([kept]);
+    expect((await pulled(laptop)).highlights).toEqual([kept]);
+  });
+
+  it("stays deleted when another Device edits it later, answering that push with the deletion", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = highlight(shared.id);
+    await pushed(laptop, { books: [shared], highlights: [made] });
+    const deleted = { ...made, deletedAt: TIME + MINUTE };
+    await pushed(laptop, { highlights: [deleted] });
+
+    // The phone, offline, edited the Note after the laptop deleted it.
+    const response = await pushed(phone, {
+      highlights: [made],
+      highlightChanges: [
+        note({ highlightId: made.id, value: "Still here?", updatedAt: TIME + 2 * MINUTE }),
+        colour({ highlightId: made.id, value: "YELLOW", updatedAt: TIME + 2 * MINUTE }),
+      ],
+    });
+
+    const tombstone = syncedHighlight(deleted, laptop);
+    expect(response.highlights).toEqual([tombstone]);
+    expect((await pulled(phone)).highlights).toEqual([tombstone]);
+  });
+
+  it("follows its Book to the id the Account keeps it by", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const onLaptop = book("the same file");
+    const onPhone = { ...book("the same file"), id: randomUUID() };
+    await pushed(laptop, { books: [onLaptop] });
+    const made = highlight(onPhone.id);
+
+    await pushed(phone, { books: [onPhone], highlights: [made] });
+
+    expect((await pulled(laptop)).highlights).toEqual([
+      syncedHighlight({ ...made, bookId: onLaptop.id }, phone),
+    ]);
+  });
+
+  it("is refused for a Book the Account doesn't know, and a change to it when the Account doesn't know it", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    expect((await push(device, { highlights: [highlight(randomUUID())] })).status).toBe(409);
+    expect(
+      (
+        await push(device, {
+          highlightChanges: [colour({ highlightId: randomUUID(), value: "PINK" })],
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it("is refused with a CFI that isn't a range, or a blank Note", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+    const shared = book();
+    await pushed(device, { books: [shared] });
+
+    const notARange = { ...highlight(shared.id), cfi: "epubcfi(/6/4!/4/2/1:10)" };
+    const blank = { ...highlight(shared.id), note: "  " };
+
+    expect((await push(device, { highlights: [notARange] })).status).toBe(400);
+    expect((await push(device, { highlights: [blank] })).status).toBe(400);
+  });
+
+  it("isn't logged again when it, or the same change, is pushed again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const shared = book();
+    const made = highlight(shared.id);
+    const change = colour({ highlightId: made.id, value: "PINK" });
+    const first = await pushed(laptop, {
+      books: [shared],
+      highlights: [made],
+      highlightChanges: [change],
+    });
+
+    const again = await pushed(laptop, { highlights: [made], highlightChanges: [change] });
+
+    expect(again).toMatchObject({ cursor: first.cursor, highlights: [] });
+  });
+});
+
+describe("a Bookmark", () => {
+  it("pushed by one Device is pulled by the other", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = bookmark(shared.id);
+
+    await pushed(laptop, { books: [shared], bookmarks: [made] });
+
+    expect((await pulled(phone)).bookmarks).toEqual([made]);
+  });
+
+  it("stays deleted once deleted on any Device, answering a push of it with the deletion", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const shared = book();
+    const made = bookmark(shared.id);
+    await pushed(laptop, { books: [shared], bookmarks: [made] });
+    const deleted = { ...made, deletedAt: TIME + MINUTE };
+
+    await pushed(phone, { bookmarks: [deleted] });
+    const response = await pushed(laptop, { bookmarks: [made] });
+
+    expect(response.bookmarks).toEqual([deleted]);
+    expect((await pulled(laptop)).bookmarks).toEqual([deleted]);
+  });
+
+  it("is refused for a Book the Account doesn't know", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    expect((await push(device, { bookmarks: [bookmark(randomUUID())] })).status).toBe(409);
+  });
+
+  it("isn't logged again when pushed again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const shared = book();
+    const made = bookmark(shared.id);
+    const first = await pushed(laptop, { books: [shared], bookmarks: [made] });
+
+    const again = await pushed(laptop, { bookmarks: [made] });
+
+    expect(again).toMatchObject({ cursor: first.cursor, bookmarks: [] });
   });
 });
