@@ -91,7 +91,7 @@ _Avoid_: Backup, download
 ## Sync
 
 **Account**:
-The user's identity for Sync, signed in with a link sent to their email; Margin works fully without one.
+The user's identity for Sync, signed in with a link sent to their email; Margin works fully without one. Deleting it erases Margin's copy of everything that syncs and signs out every Device, each keeping its own records; the address can then sign in to a new, empty Account.
 _Avoid_: Profile, login (as a noun)
 
 **Device**:

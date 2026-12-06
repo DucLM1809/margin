@@ -1,4 +1,9 @@
-export type { AccountState, SignInLinkOutcome, SignInOutcome } from "./account";
+export type {
+  AccountState,
+  DeleteAccountOutcome,
+  SignInLinkOutcome,
+  SignInOutcome,
+} from "./account";
 export type { DeviceSignOutOutcome, DevicesOutcome } from "./account-devices";
 export type { DeviceId, DeviceKind, EmailAddress } from "./api/auth";
 export type { AccountDevice } from "./api/devices";

@@ -27,6 +27,13 @@ export const AUTH_PATHS = {
 } as const;
 
 /**
+ * `DELETE /account`: erase the Account of the access token's Device, every
+ * record of it on the server, and sign out every one of its Devices (204).
+ * Its address can sign in again, to a new, empty Account.
+ */
+export const ACCOUNT_PATH = "/account";
+
+/**
  * Where a sign-in link opens the web app. The token travels in the fragment,
  * which browsers never send to a server or in a Referer.
  */
