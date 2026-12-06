@@ -1,7 +1,7 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { DeviceId, DeviceKind } from "./api/auth";
-import type { PushedBookChange } from "./api/sync";
+import type { PushedBookChange, PushedHighlightChange } from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
@@ -79,8 +79,15 @@ export type RecordedOn =
    */
   | { kind: "other-device"; deviceId: DeviceId; deviceKind: DeviceKind | null };
 
-/** A Bookmark, stored as it is handed out, plus when it was deleted. */
-export type BookmarkRecord = Bookmark & Tombstoned;
+/** A Bookmark, stored as it is handed out, plus when it was deleted and where it came from. */
+export type BookmarkRecord = Bookmark & Tombstoned & { origin: Origin };
+
+/**
+ * Where a Highlight or Bookmark came from: made on this Device, so Sync
+ * sends it to whichever Account the Device signs in to, or brought by Sync
+ * from another Device of the Account, which sent it.
+ */
+export type Origin = "made-here" | "synced";
 
 /**
  * A record that syncs is never removed: deleting it marks when (ms since the
@@ -95,14 +102,19 @@ export function isDeleted(record: unknown): boolean {
   return isObject(record) && typeof record.deletedAt === "number";
 }
 
+/** A Highlight's fields that sync field by field. */
+export type HighlightField = PushedHighlightChange["field"];
+
 /**
- * A Highlight, stored as it is handed out, plus when it was deleted and when
- * each field that syncs field by field last changed; parsed on the way out
- * (parseHighlight).
+ * A Highlight, stored as it is handed out, plus when it was deleted, where it
+ * came from, and the change each field that syncs field by field holds (a
+ * field unchanged since the Highlight was made holds the time it was made);
+ * parsed on the way out (parseHighlight).
  */
 export type HighlightRecord = Highlight &
   Tombstoned & {
-    fieldTimes: { colour: number; note: number };
+    fieldChanges: Record<HighlightField, FieldChange>;
+    origin: Origin;
     /**
      * Where it was when made, so it can be shown without the Book's text;
      * absent when its Book's text wasn't here to place it.
@@ -242,7 +254,47 @@ export function openDatabase(name: string): MarginDatabase {
           }),
       ]),
     );
+  // Highlights and Bookmarks sync: each says where it came from (every earlier
+  // one made here), and a Highlight's field times become changes made here.
+  db.version(10)
+    .stores({})
+    .upgrade((tx) =>
+      Promise.all([
+        tx
+          .table("highlights")
+          .toCollection()
+          .modify((highlight: unknown) => {
+            addOrigin(highlight);
+            addHighlightFieldChanges(highlight);
+          }),
+        tx
+          .table("bookmarks")
+          .toCollection()
+          .modify((bookmark: unknown) => addOrigin(bookmark)),
+      ]),
+    );
   return db;
+}
+
+/** Mark a stored Highlight or Bookmark made here, as every one was before they synced. */
+function addOrigin(record: unknown): void {
+  if (isObject(record) && !("origin" in record)) record.origin = "made-here" satisfies Origin;
+}
+
+/** Turn a stored Highlight's field times (version 7) into changes made on this Device. */
+function addHighlightFieldChanges(highlight: unknown): void {
+  if (!isObject(highlight) || "fieldChanges" in highlight) return;
+  const times = isObject(highlight.fieldTimes) ? highlight.fieldTimes : {};
+  const updatedAt = typeof highlight.updatedAt === "number" ? highlight.updatedAt : 0;
+  const changeAt = (time: unknown): FieldChange => ({
+    at: typeof time === "number" ? time : updatedAt,
+    madeOn: { kind: "this-device" },
+  });
+  highlight.fieldChanges = {
+    colour: changeAt(times.colour),
+    note: changeAt(times.note),
+  } satisfies HighlightRecord["fieldChanges"];
+  delete highlight.fieldTimes;
 }
 
 /**
@@ -334,8 +386,8 @@ function addTombstone(record: unknown): void {
   if (isObject(record) && !("deletedAt" in record)) record.deletedAt = null;
 }
 
-// The fields each record times on its own: a Book's as version 7 stored them
-// (fieldChanges since), and a Highlight's (fieldTimes on HighlightRecord).
+// The fields each record timed on its own as version 7 stored them
+// (fieldChanges since): a Book's and a Highlight's.
 const BOOK_FIELD_TIMES = [
   "favorite",
   "status",
@@ -343,7 +395,7 @@ const BOOK_FIELD_TIMES = [
 const HIGHLIGHT_FIELD_TIMES = [
   "colour",
   "note",
-] as const satisfies readonly (keyof HighlightRecord["fieldTimes"])[];
+] as const satisfies readonly (keyof HighlightRecord["fieldChanges"])[];
 
 /** Give a stored record's fields the record's last update as their change times. */
 function addFieldTimes({

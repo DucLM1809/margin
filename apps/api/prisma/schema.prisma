@@ -93,6 +93,8 @@ model ChangeCounter {
 enum ChangeEntity {
   book
   readingPosition
+  highlight
+  bookmark
 }
 
 /// One change to an Account's records: which record changed, in order. A
@@ -147,6 +149,8 @@ model Book {
 
   account         Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   readingPosition ReadingPosition?
+  highlights      Highlight[]
+  bookmarks       Bookmark[]
 
   @@id([accountId, id])
   @@unique([accountId, contentHash])
@@ -169,4 +173,62 @@ model ReadingPosition {
   book Book @relation(fields: [accountId, bookId], references: [accountId, id], onDelete: Cascade)
 
   @@id([accountId, bookId])
+}
+
+/// Highlight colours (CONTEXT.md).
+enum HighlightColour {
+  YELLOW
+  GREEN
+  PINK
+}
+
+/// A Highlight (CONTEXT.md), by the id the Device that made it gave it, with
+/// its Note. Its range and text never change; its colour and Note change
+/// field by field, the newest change winning (ties go to the larger Device
+/// id), each with when and on which Device it last changed. A field no Device
+/// has changed holds time 0 and the Device that first pushed it. Deleting it
+/// keeps it as a tombstone (`deletedAt`), which no later change undoes.
+model Highlight {
+  accountId       String          @db.Uuid
+  id              String          @db.Uuid
+  bookId          String          @db.Uuid
+  cfi             String
+  text            String
+  /// When the Device that made it made it.
+  createdAt       DateTime
+  /// The Page its text starts on, where the Device that made it placed it; null with chapter when unplaced.
+  page            Int?
+  /// The chapter its text starts in (from 1), or null before the first chapter or when unplaced.
+  chapter         Int?
+  colour          HighlightColour
+  colourUpdatedAt DateTime
+  colourDeviceId  String          @db.Uuid
+  note            String?
+  noteUpdatedAt   DateTime
+  noteDeviceId    String          @db.Uuid
+  deletedAt       DateTime?
+
+  book Book @relation(fields: [accountId, bookId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, id])
+  @@index([accountId, bookId])
+}
+
+/// A Bookmark (CONTEXT.md), by the id the Device that made it gave it. Nothing
+/// about it changes once made; deleting it keeps it as a tombstone (`deletedAt`).
+model Bookmark {
+  accountId String    @db.Uuid
+  id        String    @db.Uuid
+  bookId    String    @db.Uuid
+  cfi       String
+  page      Int
+  snippet   String
+  /// When the Device that made it made it.
+  createdAt DateTime
+  deletedAt DateTime?
+
+  book Book @relation(fields: [accountId, bookId], references: [accountId, id], onDelete: Cascade)
+
+  @@id([accountId, id])
+  @@index([accountId, bookId])
 }

@@ -33,23 +33,3 @@ export function bookIdOf(change: PendingChange): string | null {
     }
   }
 }
-
-/**
- * Whether Sync sends a change yet: Books (their identity, Favorite and Book
- * status) and Reading positions so far. The other changes wait in the outbox
- * for the slices that send them.
- */
-export function isSent(change: PendingChange): boolean {
-  switch (change.entity) {
-    case "book":
-    case "readingPosition":
-      return true;
-    case "bookmark":
-    case "highlight":
-      return false;
-    default: {
-      const _exhaustive: never = change;
-      return _exhaustive;
-    }
-  }
-}

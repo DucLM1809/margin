@@ -53,6 +53,18 @@ export function NotesAndHighlightsView() {
     };
   }, [library, attempt]);
 
+  // Read them again when Sync brings a Highlight or Note from another Device.
+  useEffect(
+    () =>
+      library.onSyncedChanges((changes) => {
+        const highlightsChanged = changes.some(
+          ({ kind }) => kind === "highlight" || kind === "book-id-changed",
+        );
+        if (highlightsChanged) setAttempt((count) => count + 1);
+      }),
+    [library],
+  );
+
   const retry = useCallback(() => {
     setLoad({ status: "failed", retrying: true });
     setAttempt((count) => count + 1);

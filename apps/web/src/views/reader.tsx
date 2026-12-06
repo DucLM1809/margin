@@ -411,8 +411,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     };
   }, [library, reading, onDamaged]);
 
-  // Sync (#96): a Reading position recorded on another Device moves this
-  // Screen there; a Book taking the id the Account knows it by opens under it.
+  // Sync (#96, #101): a Reading position recorded on another Device moves
+  // this Screen there; Highlights and Bookmarks made, changed or deleted on
+  // another Device show at once; a Book taking the id the Account knows it by
+  // opens under it.
   useEffect(() => {
     const bookId = reading.book.id;
     return library.onSyncedChanges((changes) => {
@@ -423,6 +425,18 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         if (change.kind === "book-id-changed" && change.from === bookId) {
           void navigate(`/read/${change.to}`, { replace: true });
         }
+      }
+      if (changes.some((change) => change.kind === "highlight" && change.bookId === bookId)) {
+        library
+          .highlights(bookId)
+          .then(setHighlights)
+          .catch(() => {});
+      }
+      if (changes.some((change) => change.kind === "bookmark" && change.bookId === bookId)) {
+        library
+          .bookmarks(bookId)
+          .then(setBookmarks)
+          .catch(() => {});
       }
     });
   }, [library, reading, navigate]);

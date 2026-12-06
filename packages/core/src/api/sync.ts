@@ -3,8 +3,9 @@ import { DeviceId, DeviceKind } from "./auth";
 
 // Sync (#85): a Device pushes what changed on it and pulls what changed on the
 // Account's other Devices. A pull answers with each changed record as the
-// server now keeps it. Books' identity, Favorite and Book status, and Reading
-// positions sync so far; the other records arrive with later slices.
+// server now keeps it. Books' identity, Favorite and Book status, Reading
+// positions, Highlights with their Notes, and Bookmarks sync so far; the
+// other records arrive with later slices.
 
 /** Where a Device pushes its changes (POST) and pulls the Account's (GET), below the API's base path. */
 export const SYNC_PATH = "/sync";
@@ -127,17 +128,109 @@ export const SyncedReadingPosition = PushedReadingPosition.extend({
 });
 export type SyncedReadingPosition = z.infer<typeof SyncedReadingPosition>;
 
+/** The colours a Highlight can have (see CONTEXT.md). */
+export const HIGHLIGHT_COLOURS = ["YELLOW", "GREEN", "PINK"] as const;
+
+/** The longest highlighted text, or Note, a Highlight syncs with. */
+export const HIGHLIGHT_TEXT_LIMIT = 100_000;
+
+/** The longest CFI a Highlight or Bookmark syncs with. */
+const CFI_LIMIT = 10_000;
+
+/** A Note as it syncs: never blank, or null when the Highlight has none. */
+const SyncedNote = z.string().max(HIGHLIGHT_TEXT_LIMIT).regex(/\S/).nullable();
+
+/** Where a Highlight's text starts in its Book: the same on every Device (ADR-0002). */
+export const SyncedHighlightPlace = z.object({
+  page: z.number().int().positive(),
+  /** Number of the chapter (from 1), or null before the first chapter. */
+  chapter: z.number().int().positive().nullable(),
+});
+
+/**
+ * A Highlight as a Device pushes it: its id (made on the Device that made
+ * it), its Book, its text range, and where it is in the Book when the Device
+ * placed it, so Devices without the Book's text can show its Page and
+ * chapter. Its colour and Note as they are now are kept only by an Account
+ * that doesn't know the Highlight yet, as changed on no Device; changes to
+ * them travel as `PushedHighlightChange`s. A deleted one carries when it was
+ * deleted: a deletion wins over any change, whatever the times.
+ */
+export const PushedHighlight = z.object({
+  id: z.uuid(),
+  bookId: z.uuid(),
+  /** A range CFI (the shape `isRangeCfi` in @margin/epub checks). */
+  cfi: z
+    .string()
+    .max(CFI_LIMIT)
+    .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
+  text: z.string().max(HIGHLIGHT_TEXT_LIMIT),
+  colour: z.enum(HIGHLIGHT_COLOURS),
+  note: SyncedNote,
+  createdAt: Time,
+  place: SyncedHighlightPlace.nullable(),
+  deletedAt: Time.nullable(),
+});
+export type PushedHighlight = z.infer<typeof PushedHighlight>;
+
+/**
+ * A Highlight as the server keeps it: its colour and Note each with the
+ * change it holds (newest wins, field by field). Fields no Device has changed
+ * hold the change of the Device that first pushed it, at time 0.
+ */
+export const SyncedHighlight = PushedHighlight.extend({
+  colour: ChangeStamp.extend({ value: z.enum(HIGHLIGHT_COLOURS) }),
+  note: ChangeStamp.extend({ value: SyncedNote }),
+});
+export type SyncedHighlight = z.infer<typeof SyncedHighlight>;
+
+/**
+ * A change a Device made to one field of a Highlight, with when it was made:
+ * a new colour, or a Note written, edited or cleared. The pushing Device made it.
+ */
+export const PushedHighlightChange = z.discriminatedUnion("field", [
+  z.object({
+    highlightId: z.uuid(),
+    field: z.literal("colour"),
+    value: z.enum(HIGHLIGHT_COLOURS),
+    updatedAt: Time,
+  }),
+  z.object({ highlightId: z.uuid(), field: z.literal("note"), value: SyncedNote, updatedAt: Time }),
+]);
+export type PushedHighlightChange = z.infer<typeof PushedHighlightChange>;
+
+/**
+ * A Bookmark as a Device pushes it, and as the server keeps it: nothing about
+ * it changes once made, but deleting it, which carries when it was deleted
+ * and wins whatever the times.
+ */
+export const SyncedBookmark = z.object({
+  id: z.uuid(),
+  bookId: z.uuid(),
+  cfi: z.string().min(1).max(CFI_LIMIT),
+  page: z.number().int().positive(),
+  snippet: z.string().max(BOOK_TEXT_LIMIT),
+  createdAt: Time,
+  deletedAt: Time.nullable(),
+});
+export type SyncedBookmark = z.infer<typeof SyncedBookmark>;
+
 /**
  * `POST /sync`: the changes a Device made, applied in one transaction: all of
- * them or none. Books and Reading positions travel whole, Books' Favorites
- * and statuses a field at a time. A Book change's or Reading position's Book
- * must be in the push or already known to the Account.
+ * them or none. Books, Reading positions, Highlights and Bookmarks travel
+ * whole, Books' Favorites and statuses and Highlights' colours and Notes a
+ * field at a time. A Book change's, Reading position's, Highlight's or
+ * Bookmark's Book must be in the push or already known to the Account, and a
+ * Highlight change's Highlight likewise.
  */
 export const PushRequest = z.object({
   books: z.array(PushedBook).max(PUSH_LIMIT),
-  // A push from a Device on an older version of the app has none.
+  // A push from a Device on an older version of the app has none of these.
   bookChanges: z.array(PushedBookChange).max(PUSH_LIMIT).default([]),
   readingPositions: z.array(PushedReadingPosition).max(PUSH_LIMIT),
+  highlights: z.array(PushedHighlight).max(PUSH_LIMIT).default([]),
+  highlightChanges: z.array(PushedHighlightChange).max(PUSH_LIMIT).default([]),
+  bookmarks: z.array(SyncedBookmark).max(PUSH_LIMIT).default([]),
 });
 export type PushRequest = z.infer<typeof PushRequest>;
 
@@ -148,14 +241,17 @@ export type BookIdChange = z.infer<typeof BookIdChange>;
 /**
  * What a push did besides storing the records: the Account's cursor after
  * it, the Books the server keeps under another id (the Device rewrites them),
- * and the Books and Reading positions it kept instead of the changes pushed,
- * holding newer ones.
+ * and the records it kept instead of the changes pushed: Books, Reading
+ * positions and Highlights holding newer ones, and Highlights and Bookmarks
+ * deleted on another Device.
  */
 export const PushResponse = z.object({
   cursor: SyncCursor,
   bookIds: z.array(BookIdChange),
   books: z.array(SyncedBook),
   readingPositions: z.array(SyncedReadingPosition),
+  highlights: z.array(SyncedHighlight),
+  bookmarks: z.array(SyncedBookmark),
 });
 export type PushResponse = z.infer<typeof PushResponse>;
 
@@ -173,6 +269,8 @@ export type PullQuery = z.infer<typeof PullQuery>;
 export const PullResponse = z.object({
   books: z.array(SyncedBook),
   readingPositions: z.array(SyncedReadingPosition),
+  highlights: z.array(SyncedHighlight),
+  bookmarks: z.array(SyncedBookmark),
   cursor: SyncCursor,
   more: z.boolean(),
 });
@@ -180,7 +278,7 @@ export type PullResponse = z.infer<typeof PullResponse>;
 
 /**
  * Whether one change wins over another to the same thing (a Reading
- * position, or one field of a Book): the newer, or, made in the same
+ * position, or one field of a Book or Highlight): the newer, or, made in the same
  * millisecond, the one from the larger Device id, so every Device and the
  * server settle a tie the same way.
  */

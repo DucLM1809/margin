@@ -1,6 +1,6 @@
 import { expect, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
-import type { ViewportBox } from "./pixels";
+import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { readFromDetail } from "./book-detail-page";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -134,4 +134,22 @@ export async function highlight(
 export async function tap(page: Page, target: { line: number; words: string }) {
   const box = await wordsBox(page, target);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** A reader theme token's value, as the reader resolves it. */
+export function token(page: Page, name: string): Promise<string> {
+  return page
+    .locator("[data-reader-theme]")
+    .first()
+    .evaluate((el, name) => getComputedStyle(el).getPropertyValue(name).trim(), name);
+}
+
+/**
+ * The colour mostly drawn behind some words, their letters left out: the
+ * Highlight's fill, if one is drawn there, else the page.
+ */
+export async function fillOver(page: Page, target: { line: number; words: string }) {
+  const ink = fromHex(await token(page, "--reader-ink"));
+  const pixels = await pixelsIn(page, await wordsBox(page, target));
+  return dominant(pixels.filter((pixel) => distance(pixel, ink) > 60));
 }
