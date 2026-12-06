@@ -1,6 +1,15 @@
 export type { AccountState, SignInLinkOutcome, SignInOutcome } from "./account";
-export type { EmailAddress } from "./api/auth";
-export type { Book, BookCover, BookStatus, Chapter, CoverColour, ReadingProgress } from "./book";
+export type { DeviceKind, EmailAddress } from "./api/auth";
+export type {
+  Book,
+  BookCover,
+  BookStatus,
+  Chapter,
+  CoverColour,
+  LastRead,
+  ReadingProgress,
+  ReadOn,
+} from "./book";
 export { LATEST_HIGHLIGHTS, type BookDetail } from "./book-detail";
 export { isOnScreen, type Bookmark, type ScreenRange } from "./bookmarks";
 export type { ExportScope, NotesExport } from "./export";

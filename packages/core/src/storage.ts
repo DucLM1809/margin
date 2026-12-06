@@ -1,25 +1,41 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
-import type { DeviceId } from "./api/auth";
+import type { DeviceId, DeviceKind } from "./api/auth";
+import type { PushedBookChange } from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
 import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
 
-export interface BookRecord extends Omit<Book, "progress"> {
+export interface BookRecord extends Omit<Book, "progress" | "lastRead"> {
   /** Media type of the cover image in the file store, when the Book has one. */
   coverType: string | null;
   lastOpenedAt: number | null;
-  finishedAt: number | null;
   updatedAt: number;
   /**
-   * When each field that syncs field by field last changed (ms since the
-   * epoch), so Sync can keep the newest change to each.
+   * The change each field that syncs field by field holds (Book status with
+   * its finished time is one field), so Sync can keep the newest change to
+   * each. A field unchanged since import holds time 0.
    */
-  fieldTimes: { favorite: number; status: number };
+  fieldChanges: Record<BookField, FieldChange>;
   presence: BookPresence;
 }
+
+/** A Book's fields that sync field by field. */
+export type BookField = PushedBookChange["field"];
+
+/** When a field last changed (ms since the epoch), and on which Device. */
+export interface FieldChange {
+  at: number;
+  madeOn: MadeOn;
+}
+
+/** Which Device made a change. */
+export type MadeOn =
+  | { kind: "this-device" }
+  /** Another Device of the Account, whose change Sync brought here. */
+  | { kind: "other-device"; deviceId: DeviceId };
 
 /**
  * Whether a Book's file is on this Device. Removed and Not on this Device
@@ -57,8 +73,11 @@ export interface ReadingPositionRecord extends ReadingProgress {
 /** Which Device recorded a Reading position. */
 export type RecordedOn =
   | { kind: "this-device" }
-  /** Another Device of the Account, whose position Sync brought here. */
-  | { kind: "other-device"; deviceId: DeviceId };
+  /**
+   * Another Device of the Account, whose position Sync brought here, with
+   * its kind; null for one brought before Devices' kinds synced.
+   */
+  | { kind: "other-device"; deviceId: DeviceId; deviceKind: DeviceKind | null };
 
 /** A Bookmark, stored as it is handed out, plus when it was deleted. */
 export type BookmarkRecord = Bookmark & Tombstoned;
@@ -200,7 +219,49 @@ export function openDatabase(name: string): MarginDatabase {
           }),
       ]),
     );
+  // Books' Favorite and Book status sync with the Device that changed them
+  // (every earlier change this one's); Reading positions from other Devices
+  // say what kind of Device recorded them, unknown for earlier ones.
+  db.version(9)
+    .stores({})
+    .upgrade((tx) =>
+      Promise.all([
+        tx
+          .table("books")
+          .toCollection()
+          .modify((book: unknown) => addFieldChanges(book)),
+        tx
+          .table("readingPositions")
+          .toCollection()
+          .modify((position: unknown) => {
+            if (!isObject(position) || !isObject(position.recordedOn)) return;
+            const { recordedOn } = position;
+            if (recordedOn.kind === "other-device" && !("deviceKind" in recordedOn)) {
+              recordedOn.deviceKind = null;
+            }
+          }),
+      ]),
+    );
   return db;
+}
+
+/**
+ * Turn a stored Book's field times into changes made on this Device. Version
+ * 7 timed every field from import, so a field still as imported (not a
+ * Favorite, New) is taken as unchanged: time 0.
+ */
+function addFieldChanges(book: unknown): void {
+  if (!isObject(book) || "fieldChanges" in book) return;
+  const times = isObject(book.fieldTimes) ? book.fieldTimes : {};
+  const changeAt = ({ time, changed }: { time: unknown; changed: boolean }): FieldChange => ({
+    at: changed && typeof time === "number" ? time : 0,
+    madeOn: { kind: "this-device" },
+  });
+  book.fieldChanges = {
+    favorite: changeAt({ time: times.favorite, changed: book.favorite === true }),
+    status: changeAt({ time: times.status, changed: book.status !== "NEW" }),
+  } satisfies BookRecord["fieldChanges"];
+  delete book.fieldTimes;
 }
 
 /** Turn a stored Book's time of Remove (or none) into its presence. */
@@ -273,11 +334,12 @@ function addTombstone(record: unknown): void {
   if (isObject(record) && !("deletedAt" in record)) record.deletedAt = null;
 }
 
-// The fields each record times on its own (see fieldTimes on BookRecord and HighlightRecord).
+// The fields each record times on its own: a Book's as version 7 stored them
+// (fieldChanges since), and a Highlight's (fieldTimes on HighlightRecord).
 const BOOK_FIELD_TIMES = [
   "favorite",
   "status",
-] as const satisfies readonly (keyof BookRecord["fieldTimes"])[];
+] as const satisfies readonly (keyof BookRecord["fieldChanges"])[];
 const HIGHLIGHT_FIELD_TIMES = [
   "colour",
   "note",
