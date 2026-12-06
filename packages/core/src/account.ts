@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ACCOUNT_PATH,
   AUTH_PATHS,
   DeviceId,
   EmailAddress,
@@ -39,6 +40,17 @@ export type SignInOutcome =
   /** The API couldn't be reached, or failed. */
   | { status: "failed" };
 
+/** How deleting the Account went. */
+export type DeleteAccountOutcome =
+  /** Erased on the server, every Device signed out; everything on this Device stays. */
+  | { status: "deleted" }
+  /** This Device isn't signed in, or its session had ended: nothing was deleted from here. */
+  | { status: "signed-out" }
+  /** The API couldn't be reached; nothing was deleted, and this Device stays signed in. */
+  | { status: "offline" }
+  /** The API failed; nothing was deleted, and this Device stays signed in. */
+  | { status: "failed" };
+
 /** What this Device keeps about its Account: settings key "account". */
 const StoredAccount = z.object({ email: EmailAddress, deviceId: DeviceId });
 
@@ -61,6 +73,7 @@ export type Account = Pick<
   | "completeSignIn"
   | "checkAccount"
   | "signOut"
+  | "deleteAccount"
 >;
 
 /** What answered a request made for the signed-in Device. */
@@ -282,6 +295,16 @@ export async function openAccount({
       await post({ path: AUTH_PATHS.logout });
       await forget("here");
     },
+
+    async deleteAccount() {
+      if (state.status !== "signed-in") return { status: "signed-out" };
+      const answer = await apiSession.request({ method: "DELETE", path: ACCOUNT_PATH });
+      if (answer.status !== "answered") return unanswered(answer);
+      if (!answer.response.ok) return { status: "failed" };
+      // The API has signed out every Device, this one with them.
+      await forget("here");
+      return { status: "deleted" };
+    },
   };
   return { account, session: apiSession };
 }
@@ -291,4 +314,20 @@ async function inTurn<T>(task: () => Promise<T>): Promise<T> {
   // Without Web Locks (older browsers), tabs refresh as they please.
   if (typeof navigator.locks === "undefined") return task();
   return navigator.locks.request(REFRESH_LOCK, task);
+}
+
+/** How a request the API didn't answer ends. */
+export function unanswered(
+  answer: Exclude<AuthorizedResponse, { status: "answered" }>,
+): { status: "signed-out" } | { status: "offline" } {
+  switch (answer.status) {
+    case "signed-out":
+      return { status: "signed-out" };
+    case "unreachable":
+      return { status: "offline" };
+    default: {
+      const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
 }

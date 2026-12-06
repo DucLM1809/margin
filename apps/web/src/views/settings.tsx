@@ -1,6 +1,6 @@
-import type { AccountState, Library } from "@margin/core";
+import type { AccountState, DeleteAccountOutcome, Library } from "@margin/core";
 import { Button, buttonVariants, Toast } from "@margin/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { FLOATING_TOAST, useToast } from "../use-toast";
@@ -82,8 +82,8 @@ function ReadingDefaults({
 }
 
 /**
- * The Account section: signed out, a way to sign in; signed in, the address
- * and Sign out, which keeps everything on this Device.
+ * The Account section: signed out, a way to sign in; signed in, the address,
+ * Sign out, which keeps everything on this Device, and Delete Account.
  */
 function AccountSection({ library, account }: { library: Library; account: AccountState }) {
   const [toast, setToast] = useToast();
@@ -113,6 +113,7 @@ function AccountSection({ library, account }: { library: Library; account: Accou
           <Button variant="outline" className="self-start" disabled={signingOut} onClick={signOut}>
             {t("settings.account.signOut")}
           </Button>
+          <DeleteAccount library={library} onDeleted={() => setToast(t("account.deleted"))} />
         </>
       ) : (
         <>
@@ -124,6 +125,115 @@ function AccountSection({ library, account }: { library: Library; account: Accou
       )}
       <Toast className={FLOATING_TOAST}>{toast}</Toast>
     </section>
+  );
+}
+
+/** How Delete Account is going: not asked, asking to confirm, deleting, or failed (asking again). */
+type Deletion = "idle" | "confirming" | "deleting" | "failed";
+
+/**
+ * Delete Account, which asks inline before it deletes. Deleted, the Device is
+ * signed out and the section shows sign-in; failed, the confirm stays and says so.
+ */
+function DeleteAccount({ library, onDeleted }: { library: Library; onDeleted: () => void }) {
+  const [deletion, setDeletion] = useState<Deletion>("idle");
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  // Set by Keep it: the focus goes back to Delete Account.
+  const kept = useRef(false);
+  const questionId = useId();
+  const asking = deletion !== "idle";
+
+  useEffect(() => {
+    if (asking) {
+      keepButton.current?.focus();
+    } else if (kept.current) {
+      kept.current = false;
+      deleteButton.current?.focus();
+    }
+  }, [asking]);
+
+  const keep = () => {
+    kept.current = true;
+    setDeletion("idle");
+  };
+
+  const settle = (outcome: DeleteAccountOutcome) => {
+    switch (outcome.status) {
+      case "deleted":
+        onDeleted();
+        return;
+      case "signed-out":
+        // Signed out already (elsewhere): the section shows sign-in.
+        return;
+      case "offline":
+      case "failed":
+        setDeletion("failed");
+        return;
+      default: {
+        const _exhaustive: never = outcome;
+        return _exhaustive;
+      }
+    }
+  };
+
+  const confirmDelete = () => {
+    setDeletion("deleting");
+    library
+      .deleteAccount()
+      .then(settle)
+      .catch((error: unknown) => {
+        reportError(new Error("Deleting the Account failed", { cause: error }));
+        setDeletion("failed");
+      });
+  };
+
+  if (!asking) {
+    return (
+      <Button
+        ref={deleteButton}
+        variant="danger-text"
+        className="self-start"
+        onClick={() => setDeletion("confirming")}
+      >
+        {t("settings.account.delete")}
+      </Button>
+    );
+  }
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={questionId}
+      className="flex flex-col gap-4 rounded-[18px] border-[1.5px] border-danger bg-card px-[clamp(16px,2.4vw,24px)] py-5"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || deletion === "deleting") return;
+        event.preventDefault();
+        keep();
+      }}
+    >
+      <p id={questionId} className="m-0 text-[17px] leading-normal">
+        <strong>{t("settings.account.deleteConfirm")}</strong> {t("settings.account.deleteErases")}
+      </p>
+      {deletion === "failed" ? (
+        <p role="alert" className="m-0 text-[15px] text-danger">
+          {t("settings.account.deleteFailed")}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <Button
+          ref={keepButton}
+          variant="outline"
+          disabled={deletion === "deleting"}
+          onClick={keep}
+        >
+          {t("settings.account.keep")}
+        </Button>
+        <Button variant="danger" disabled={deletion === "deleting"} onClick={confirmDelete}>
+          {t("settings.account.confirmDelete")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

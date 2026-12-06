@@ -6,6 +6,7 @@ export const API_BASE_PATH = "/api/v1";
 
 export {
   ACCESS_TOKEN_LIFETIME,
+  ACCOUNT_PATH,
   API_ERRORS,
   ApiError,
   AUTH_PATHS,

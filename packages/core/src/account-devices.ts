@@ -1,4 +1,4 @@
-import type { ApiSession, AuthorizedResponse } from "./account";
+import { unanswered, type ApiSession } from "./account";
 import { DEVICES_PATH, DevicesResponse, type AccountDevice } from "./api/devices";
 import type { DeviceId } from "./api/auth";
 import type { Library } from "./library";
@@ -47,20 +47,4 @@ export function accountDevices(session: ApiSession): AccountDevices {
       return answer.response.ok ? { status: "device-signed-out" } : { status: "failed" };
     },
   };
-}
-
-/** How a request the API didn't answer ends. */
-function unanswered(
-  answer: Exclude<AuthorizedResponse, { status: "answered" }>,
-): { status: "signed-out" } | { status: "offline" } {
-  switch (answer.status) {
-    case "signed-out":
-      return { status: "signed-out" };
-    case "unreachable":
-      return { status: "offline" };
-    default: {
-      const _exhaustive: never = answer;
-      return _exhaustive;
-    }
-  }
 }

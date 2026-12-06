@@ -38,6 +38,7 @@ export const en = {
   "signInLink.toLibrary": "Go to library",
   "account.signedIn": "Signed in as {email}",
   "account.signedOut": "Signed out. Your books and notes stay on this device.",
+  "account.deleted": "Account deleted. Your books and notes stay on this device.",
   "account.signedOutElsewhere": "This device was signed out. Your books and notes are still here.",
   "account.signInAgain": "Sign in again",
   "sync.title": "Sync",
@@ -290,6 +291,14 @@ export const en = {
   "settings.account.signedInAs": "Signed in as",
   "settings.account.signOut": "Sign out",
   "settings.account.signOutKeeps": "Signing out keeps every book and note on this device.",
+  "settings.account.delete": "Delete Account",
+  "settings.account.deleteConfirm": "Delete your Account?",
+  "settings.account.deleteErases":
+    "Margin’s copy of your highlights, notes and places is erased, and every device is signed out. Books and notes on your devices stay.",
+  "settings.account.keep": "Keep it",
+  "settings.account.confirmDelete": "Delete",
+  "settings.account.deleteFailed":
+    "Margin couldn’t delete your Account. Check your connection and try again.",
   "settings.yourNotes": "Your notes",
   "settings.yourNotes.body":
     "Save every highlight and note, from every book, as one Markdown file you keep.",

@@ -1,6 +1,7 @@
 import {
   openAccount,
   type AccountState,
+  type DeleteAccountOutcome,
   type SignInLinkOutcome,
   type SignInOutcome,
 } from "./account";
@@ -244,6 +245,14 @@ export interface Library {
    * request to the API, and keeps everything on it.
    */
   signOutDevice(deviceId: DeviceId): Promise<DeviceSignOutOutcome>;
+  /**
+   * Delete the Account: the server's copy of its Books, Reading positions,
+   * Highlights, Notes and Bookmarks is erased and every Device is signed out,
+   * this one at once and the others on their next request to the API. Every
+   * record stays on each Device; signing in again with the address starts a
+   * new, empty Account, into which each Device's library merges.
+   */
+  deleteAccount(): Promise<DeleteAccountOutcome>;
   /** A Book's cover image, or null when it has a Generated cover or is removed. */
   cover(bookId: string): Promise<Blob | null>;
   /**
