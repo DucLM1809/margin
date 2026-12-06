@@ -10,6 +10,7 @@ import { AppShell, TITLE_HEADING } from "./app-shell";
 import { exportableIn, ExportNotesButton, type Exportable } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
 import { ReadingSample, ReadingSettingsControls } from "./reading-settings-controls";
+import { SyncSection } from "./sync-section";
 
 /** Each Settings section's heading. */
 const SECTION_HEADING =
@@ -17,7 +18,8 @@ const SECTION_HEADING =
 
 /**
  * `/settings`: the Reading settings every Book opens with, with a live sample;
- * the Account (sign in, or the address and Sign out); and Export.
+ * Sync (its switch, status and the Account's Devices); the Account (sign in,
+ * or the address and Sign out); and Export.
  * The library error offers Settings, so when the library failed to open the
  * error shows here too.
  */
@@ -31,6 +33,12 @@ export function SettingsView() {
           <ReadingDefaults
             readingSettings={load.state.readingSettings}
             changeReadingSettings={load.state.changeReadingSettings}
+          />
+          <SyncSection
+            library={load.state.library}
+            account={load.state.account}
+            status={load.state.syncStatus}
+            headingClassName={SECTION_HEADING}
           />
           <AccountSection library={load.state.library} account={load.state.account} />
           <YourNotes library={load.state.library} />

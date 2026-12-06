@@ -250,6 +250,7 @@ export class SyncService {
           bookmarks: bookmarks.map(toSyncedBookmark),
         } satisfies PushResponse;
       });
+      await markSynced({ db, deviceId: claims.deviceId, now });
       return { status: "pushed", response };
     } catch (error) {
       if (error instanceof PushConflict) return { status: "conflict" };
@@ -265,6 +266,7 @@ export class SyncService {
       orderBy: { seq: "asc" },
       take: query.limit + 1,
     });
+    await markSynced({ db, deviceId: claims.deviceId, now: this.clock.now() });
     const page = logged.slice(0, query.limit);
     const idsOf = (entity: ChangeEntity) => [
       ...new Set(page.flatMap((change) => (change.entity === entity ? [change.entityId] : []))),
@@ -286,6 +288,35 @@ export class SyncService {
       more: logged.length > query.limit,
     };
   }
+}
+
+/** How stale a Device's last-synced time may get before a push or pull renews it (ms). */
+const SYNCED_PRECISION = 30 * 1000;
+
+/**
+ * Record that a Device pushed or pulled at `now`, for the Devices list. Kept
+ * to within half a minute, so a Device polling every few seconds doesn't
+ * write its row each time.
+ */
+async function markSynced({
+  db,
+  deviceId,
+  now,
+}: {
+  db: AccountDatabase;
+  deviceId: DeviceId;
+  now: Date;
+}): Promise<void> {
+  await db.device.updateMany({
+    where: {
+      id: deviceId,
+      OR: [
+        { lastSyncedAt: null },
+        { lastSyncedAt: { lt: new Date(now.getTime() - SYNCED_PRECISION) } },
+      ],
+    },
+    data: { lastSyncedAt: now },
+  });
 }
 
 /** The columns of a Book first pushed by `deviceId`, its Favorite and status changed on no Device. */

@@ -81,6 +81,26 @@ export async function appendChanges({
 }
 
 /**
+ * What `revokeDevice` uses of a transaction's Device tables, besides the
+ * change log's: an Account's client (scoped) or the sign-in one, whose Prisma
+ * types don't unify.
+ */
+interface DeviceTables {
+  device: {
+    updateMany(args: {
+      where: { id: string; accountId: string; revokedAt: null };
+      data: { revokedAt: Date };
+    }): PromiseLike<{ count: number }>;
+  };
+  bookOnDevice: {
+    findMany(args: {
+      where: { accountId: string; deviceId: string };
+    }): PromiseLike<{ bookId: string }[]>;
+    deleteMany(args: { where: { accountId: string; deviceId: string } }): PromiseLike<unknown>;
+  };
+}
+
+/**
  * Sign a Device out for good, in `tx`, unless it is already. The Books it
  * held are no longer on any of the Account's Devices through it, logged as
  * changes to those Books so the other Devices hear.
@@ -91,7 +111,7 @@ export async function revokeDevice({
   deviceId,
   now,
 }: {
-  tx: ChangeLogTables & Pick<Prisma.TransactionClient, "device" | "bookOnDevice">;
+  tx: ChangeLogTables & DeviceTables;
   accountId: string;
   deviceId: string;
   now: Date;

@@ -7,7 +7,7 @@ import {
   EmailAddress,
   type SessionResponse,
 } from "@margin/core/api";
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { HttpStatus, Inject, Injectable, Logger } from "@nestjs/common";
 import { AccountId } from "../account-id";
 import type { Clock } from "../clock";
 import { Database } from "../database";
@@ -15,6 +15,7 @@ import type { Env } from "../env";
 import type { Mailer } from "../mail";
 import type { Prisma } from "../generated/prisma/client";
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from "./access-token";
+import { refused } from "../http";
 import { revokeDevice } from "../sync/change-log";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
 import { hashOf, ipKeyOf, newSecret } from "./secrets";
@@ -236,6 +237,16 @@ export class AuthService {
       .forAccount({ accountId: claims.accountId, tombstones: "hidden" })
       .device.findFirst({ where: { id: claims.deviceId, revokedAt: null }, select: { id: true } });
     return device ? claims : null;
+  }
+
+  /**
+   * Who a request's `Authorization` header speaks for (see `authorize`), or
+   * a 401 that tells the Device to refresh, and sign in again if that fails.
+   */
+  async signedIn(header: string | undefined): Promise<AccessClaims> {
+    const claims = await this.authorize(header);
+    if (!claims) throw refused({ error: "unauthorized", status: HttpStatus.UNAUTHORIZED });
+    return claims;
   }
 
   private async session({

@@ -56,7 +56,27 @@ export type SyncOutcome =
   /** The API couldn't be reached; changes made here wait until it can. */
   | { status: "offline" }
   /** The API failed, or answered with something it shouldn't have; Sync tries again later. */
-  | { status: "failed" };
+  | { status: "failed" }
+  /** The Sync switch is off on this Device: nothing was sent or received. */
+  | { status: "off" };
+
+/**
+ * What Sync is doing on this Device, for the reader to see. `lastSyncedAt`
+ * is when a run last sent and received everything (ms since the epoch), null
+ * before the first since signing in.
+ */
+export type SyncStatus =
+  /** This Device isn't signed in: there is nothing to sync with. */
+  | { kind: "signed-out" }
+  /** The Sync switch is off on this Device: changes made here wait until it is on. */
+  | { kind: "off" }
+  | { kind: "syncing"; lastSyncedAt: number | null }
+  /** Waiting for something to change, or for the next look at the Account's changes. */
+  | { kind: "idle"; lastSyncedAt: number | null }
+  /** The API couldn't be reached: Sync tries again when the network returns. */
+  | { kind: "waiting-for-network"; lastSyncedAt: number | null }
+  /** The API failed: Sync tries again on its own, or when asked. */
+  | { kind: "failed"; lastSyncedAt: number | null };
 
 /** Something Sync changed on this Device, for views showing it to update. */
 export type SyncedChange =
@@ -84,7 +104,10 @@ export type Urgency =
   | "soon";
 
 /** The Sync part of the Library, and what the Library tells it. */
-export type SyncEngine = Pick<Library, "syncNow" | "onSyncedChanges"> & {
+export type SyncEngine = Pick<
+  Library,
+  "syncNow" | "onSyncedChanges" | "syncStatus" | "onSyncStatusChange" | "setSyncSwitch"
+> & {
   /** A change that syncs was made here. */
   changed(urgency: Urgency): void;
   stop(): void;
@@ -95,15 +118,23 @@ export type SyncEngine = Pick<Library, "syncNow" | "onSyncedChanges"> & {
  * `highlightsAndBookmarksSent` once the Highlights and Bookmarks made here
  * before they synced have been put in the outbox, and `booksOnDeviceSent`
  * once the Books whose files are here, before Books on Devices synced (a
- * Device signed in before then has not).
+ * Device signed in before then has not). `lastSyncedAt` is when a run last
+ * sent and received everything, for the Sync status.
  */
 const SyncState = z.object({
   deviceId: DeviceId,
   cursor: SyncCursor,
   highlightsAndBookmarksSent: z.boolean().default(false),
   booksOnDeviceSent: z.boolean().default(false),
+  lastSyncedAt: z.number().int().nonnegative().nullable().default(null),
 });
 type SyncState = z.infer<typeof SyncState>;
+
+/**
+ * Whether the Sync switch is on on this Device (settings key "syncSwitch"):
+ * on unless turned off, whichever Account the Device is signed in to.
+ */
+const SyncSwitch = z.boolean().catch(true);
 
 /** How often a visible tab asks for the Account's changes (ms). */
 const POLL_INTERVAL = 5_000;
@@ -124,9 +155,10 @@ interface PushUnit {
  * Sync for one library: pushes its outbox and pulls the Account's changes
  * since its cursor, each applied in one transaction. Runs when a change is
  * made here, every 5 s while the tab is visible, and when the window regains
- * focus or the network returns; never in a hidden tab.
+ * focus or the network returns; never in a hidden tab, nor while the Sync
+ * switch is off. Tells subscribers its status as it changes.
  */
-export function startSync({
+export async function startSync({
   db,
   name,
   session,
@@ -139,14 +171,54 @@ export function startSync({
   session: ApiSession;
   onAccountChange: (listener: (signedIn: boolean) => void) => () => void;
   write: WriteQueue;
-}): SyncEngine {
+}): Promise<SyncEngine> {
+  const [storedSwitch, stored] = await Promise.all([
+    db.settings.get("syncSwitch"),
+    storedSyncState(db),
+  ]);
+  let switchedOn = SyncSwitch.parse(storedSwitch?.value);
   const listeners = new Set<(changes: readonly SyncedChange[]) => void>();
+  const statusListeners = new Set<(status: SyncStatus) => void>();
   let stopped = false;
   let lastStarted = 0;
   let positionPush: ReturnType<typeof setTimeout> | undefined;
   // One run at a time, and at most one waiting: asking while one waits joins it.
   let running: Promise<unknown> = Promise.resolve();
   let waiting: Promise<SyncOutcome> | null = null;
+  // What the last run did, and when one last synced everything, for the status.
+  let lastRun: "none" | "running" | Exclude<SyncOutcome["status"], "signed-out" | "off"> = "none";
+  let lastSyncedAt =
+    stored !== null && stored.deviceId === session.deviceId() ? stored.lastSyncedAt : null;
+  let status = currentStatus();
+
+  /** The status as it stands. */
+  function currentStatus(): SyncStatus {
+    if (session.deviceId() === null) return { kind: "signed-out" };
+    if (!switchedOn) return { kind: "off" };
+    switch (lastRun) {
+      case "none":
+      case "synced":
+        return { kind: "idle", lastSyncedAt };
+      case "running":
+        return { kind: "syncing", lastSyncedAt };
+      case "offline":
+        return { kind: "waiting-for-network", lastSyncedAt };
+      case "failed":
+        return { kind: "failed", lastSyncedAt };
+      default: {
+        const _exhaustive: never = lastRun;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Work out the status again, and tell subscribers when it changed. */
+  function updateStatus(): void {
+    const next = currentStatus();
+    if (isSameStatus({ status: next, as: status })) return;
+    status = next;
+    for (const listener of statusListeners) listener(status);
+  }
 
   function notify(changes: readonly SyncedChange[]): void {
     if (changes.length === 0) return;
@@ -155,9 +227,12 @@ export function startSync({
 
   function syncNow(): Promise<SyncOutcome> {
     if (waiting) return waiting;
-    const run = running.then(() => {
+    const run = running.then(async () => {
       waiting = null;
       if (stopped) return { status: "signed-out" } satisfies SyncOutcome;
+      // Read each time: another tab of this library may have turned it.
+      await followSwitch();
+      if (!switchedOn) return { status: "off" } satisfies SyncOutcome;
       lastStarted = Date.now();
       return inTurn({ name, task: runOnce }).catch((): SyncOutcome => ({ status: "failed" }));
     });
@@ -166,7 +241,17 @@ export function startSync({
     return run;
   }
 
-  /** Sync in the background, when signed in; the outcome shows next time. */
+  /** Take the Sync switch as stored, which another tab may have turned. */
+  async function followSwitch(): Promise<void> {
+    const stored = await db.settings.get("syncSwitch").catch(() => undefined);
+    switchedOn = SyncSwitch.parse(stored?.value ?? switchedOn);
+    updateStatus();
+  }
+
+  /**
+   * Sync in the background, when signed in; the outcome shows next time.
+   * With the switch off, a run only looks at the switch again.
+   */
   function syncLater(): void {
     if (stopped || session.deviceId() === null) return;
     void syncNow();
@@ -175,6 +260,36 @@ export function startSync({
   async function runOnce(): Promise<SyncOutcome> {
     const deviceId = session.deviceId();
     if (deviceId === null) return { status: "signed-out" };
+    lastRun = "running";
+    updateStatus();
+    const outcome = await syncOnce(deviceId).catch((): SyncOutcome => ({ status: "failed" }));
+    // Signed in again (a new Device) during the run: this run was the old one's.
+    if (session.deviceId() !== deviceId) return outcome;
+    if (outcome.status === "synced") {
+      const at = Date.now();
+      lastSyncedAt = at;
+      await write(() => recordSynced({ db, deviceId, at }));
+    }
+    switch (outcome.status) {
+      case "synced":
+      case "offline":
+      case "failed":
+        lastRun = outcome.status;
+        break;
+      case "signed-out":
+      case "off":
+        lastRun = "none";
+        break;
+      default: {
+        const _exhaustive: never = outcome;
+        return _exhaustive;
+      }
+    }
+    updateStatus();
+    return outcome;
+  }
+
+  async function syncOnce(deviceId: DeviceId): Promise<SyncOutcome> {
     const state = await write(() => syncStateFor({ db, deviceId }));
     const pushed = await pushAll(deviceId);
     // Changes from other Devices still arrive when the API fails a push.
@@ -255,7 +370,8 @@ export function startSync({
       const changes = await write(() =>
         db.transaction("rw", [db.settings, ...tablesNamingBooks(db)], async () => {
           // Signed in again while this page was on its way: it is the old Device's.
-          if ((await storedSyncState(db))?.deviceId !== deviceId) return null;
+          const stored = await storedSyncState(db);
+          if (stored?.deviceId !== deviceId) return null;
           const applied = await applyFromServer({
             db,
             deviceId,
@@ -265,7 +381,7 @@ export function startSync({
           await db.settings.put({
             key: "sync",
             value: {
-              deviceId,
+              ...stored,
               cursor: page.value.cursor,
               highlightsAndBookmarksSent: true,
               booksOnDeviceSent: true,
@@ -288,7 +404,15 @@ export function startSync({
   window.addEventListener("focus", syncLater);
   window.addEventListener("online", syncLater);
   document.addEventListener("visibilitychange", onVisible);
+  // A Device signed in again is a new Device, which hasn't synced yet.
+  let statusDevice = session.deviceId();
   const stopFollowing = onAccountChange((signedIn) => {
+    if (session.deviceId() !== statusDevice) {
+      statusDevice = session.deviceId();
+      lastRun = "none";
+      lastSyncedAt = null;
+    }
+    updateStatus();
     if (signedIn) syncLater();
   });
 
@@ -309,6 +433,20 @@ export function startSync({
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    syncStatus: () => status,
+    onSyncStatusChange(listener) {
+      statusListeners.add(listener);
+      listener(status);
+      return () => statusListeners.delete(listener);
+    },
+    async setSyncSwitch(on) {
+      await write(() => db.settings.put({ key: "syncSwitch", value: on }));
+      switchedOn = on;
+      // A run under way finishes; what it did shows once the switch is on again.
+      if (!on) lastRun = "none";
+      updateStatus();
+      syncLater();
+    },
     stop() {
       stopped = true;
       clearInterval(poll);
@@ -318,8 +456,33 @@ export function startSync({
       document.removeEventListener("visibilitychange", onVisible);
       stopFollowing();
       listeners.clear();
+      statusListeners.clear();
     },
   };
+}
+
+/** Whether two statuses say the same. */
+function isSameStatus({ status, as }: { status: SyncStatus; as: SyncStatus }): boolean {
+  if (status.kind !== as.kind) return false;
+  const lastSynced = (of: SyncStatus) => ("lastSyncedAt" in of ? of.lastSyncedAt : null);
+  return lastSynced(status) === lastSynced(as);
+}
+
+/** Record when the Device signed in as `deviceId` last synced everything. */
+async function recordSynced({
+  db,
+  deviceId,
+  at,
+}: {
+  db: MarginDatabase;
+  deviceId: DeviceId;
+  at: number;
+}): Promise<void> {
+  await db.transaction("rw", db.settings, async () => {
+    const stored = await storedSyncState(db);
+    if (stored?.deviceId !== deviceId) return;
+    await db.settings.put({ key: "sync", value: { ...stored, lastSyncedAt: at } });
+  });
 }
 
 /** Run `task` when no other tab of this library is syncing. */
@@ -442,6 +605,7 @@ async function syncStateFor({
         cursor: START_CURSOR,
         highlightsAndBookmarksSent: true,
         booksOnDeviceSent: true,
+        lastSyncedAt: null,
       };
       await db.settings.put({ key: "sync", value: fresh });
       return fresh;

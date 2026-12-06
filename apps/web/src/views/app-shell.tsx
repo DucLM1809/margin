@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { t } from "../i18n/t";
 import { OfflineBanner } from "./offline-banner";
+import { SidebarSync } from "./sidebar-sync";
+import { SignedOutNotice } from "./signed-out-notice";
 import { Underline } from "./underline";
 
 const NAV_LINK =
@@ -73,10 +75,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             {t("nav.settings")}
           </NavLink>
         </nav>
+        <SidebarSync />
       </aside>
       <main className="min-w-0 flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)] pt-10 pb-14">
         <div className="mx-auto flex max-w-[1180px] flex-col gap-8">
           <OfflineBanner />
+          <SignedOutNotice />
           {children}
         </div>
       </main>

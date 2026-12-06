@@ -1,5 +1,8 @@
 export type { AccountState, SignInLinkOutcome, SignInOutcome } from "./account";
-export type { DeviceKind, EmailAddress } from "./api/auth";
+export type { DeviceSignOutOutcome, DevicesOutcome } from "./account-devices";
+export type { DeviceId, DeviceKind, EmailAddress } from "./api/auth";
+export type { AccountDevice } from "./api/devices";
+export { describeDevice, type BrowserFacts } from "./device";
 export type {
   Book,
   BookCover,
@@ -34,7 +37,7 @@ export {
   type QueuedImport,
 } from "./library";
 export type { PendingChange } from "./pending-changes";
-export type { SyncedChange, SyncOutcome } from "./sync";
+export type { SyncedChange, SyncOutcome, SyncStatus } from "./sync";
 export {
   CONTINUE_LIMIT,
   SHELF_FILTERS,

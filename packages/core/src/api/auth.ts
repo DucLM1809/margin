@@ -99,6 +99,8 @@ export const API_ERRORS = [
   "unauthorized",
   /** A Reading position pushed for a Book the Account doesn't know, or an id already used by another Book. */
   "conflict",
+  /** No such Device signed in on the Account. */
+  "not-found",
 ] as const;
 export const ApiError = z.object({ error: z.enum(API_ERRORS) });
 export type ApiError = z.infer<typeof ApiError>;
