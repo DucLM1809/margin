@@ -200,11 +200,10 @@ export const PushedHighlightChange = z.discriminatedUnion("field", [
 export type PushedHighlightChange = z.infer<typeof PushedHighlightChange>;
 
 /**
- * A Bookmark as a Device pushes it, and as the server keeps it: nothing about
- * it changes once made, but deleting it, which carries when it was deleted
- * and wins whatever the times.
+ * A Bookmark as a Device pushes it: nothing about it changes once made, but
+ * deleting it, which carries when it was deleted and wins whatever the times.
  */
-export const SyncedBookmark = z.object({
+export const PushedBookmark = z.object({
   id: z.uuid(),
   bookId: z.uuid(),
   cfi: z.string().min(1).max(CFI_LIMIT),
@@ -213,7 +212,11 @@ export const SyncedBookmark = z.object({
   createdAt: Time,
   deletedAt: Time.nullable(),
 });
-export type SyncedBookmark = z.infer<typeof SyncedBookmark>;
+export type PushedBookmark = z.infer<typeof PushedBookmark>;
+
+/** A Bookmark as the server keeps it: as it was pushed, deleted once any Device deleted it. */
+export const SyncedBookmark = PushedBookmark;
+export type SyncedBookmark = PushedBookmark;
 
 /**
  * `POST /sync`: the changes a Device made, applied in one transaction: all of
@@ -230,7 +233,7 @@ export const PushRequest = z.object({
   readingPositions: z.array(PushedReadingPosition).max(PUSH_LIMIT),
   highlights: z.array(PushedHighlight).max(PUSH_LIMIT).default([]),
   highlightChanges: z.array(PushedHighlightChange).max(PUSH_LIMIT).default([]),
-  bookmarks: z.array(SyncedBookmark).max(PUSH_LIMIT).default([]),
+  bookmarks: z.array(PushedBookmark).max(PUSH_LIMIT).default([]),
 });
 export type PushRequest = z.infer<typeof PushRequest>;
 

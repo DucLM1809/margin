@@ -46,7 +46,10 @@ export function NotesAndHighlightsView() {
       .catch((error: unknown) => {
         if (cancelled) return;
         reportError(error);
-        setLoad({ status: "failed", retrying: false });
+        // A list already shown stays; one never read says it failed.
+        setLoad((current) =>
+          current.status === "loaded" ? current : { status: "failed", retrying: false },
+        );
       });
     return () => {
       cancelled = true;

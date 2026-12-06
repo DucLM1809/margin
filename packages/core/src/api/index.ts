@@ -29,7 +29,6 @@ export {
   ChangeStamp,
   ContentHash,
   HIGHLIGHT_COLOURS,
-  HIGHLIGHT_TEXT_LIMIT,
   isNewerChange,
   PULL_LIMIT,
   PullQuery,
@@ -37,6 +36,7 @@ export {
   PUSH_LIMIT,
   PushedBook,
   PushedBookChange,
+  PushedBookmark,
   PushedHighlight,
   PushedHighlightChange,
   PushedReadingPosition,
@@ -49,6 +49,5 @@ export {
   SyncedBookmark,
   SyncedBookStatus,
   SyncedHighlight,
-  SyncedHighlightPlace,
   SyncedReadingPosition,
 } from "./sync";

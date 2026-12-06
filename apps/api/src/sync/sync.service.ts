@@ -10,6 +10,7 @@ import {
   type PullResponse,
   type PushedBook,
   type PushedBookChange,
+  type PushedBookmark,
   type PushedHighlight,
   type PushedHighlightChange,
   type PushRequest,
@@ -138,23 +139,31 @@ export class SyncService {
           const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
           if (!(await tx.book.findFirst({ where: { id: bookId } }))) throw new PushConflict();
           const stored = await tx.highlight.findFirst({ where: { id: pushed.id } });
-          if (!stored) {
-            await tx.highlight.create({
-              data: {
-                ...newHighlightData({ pushed, bookId, deviceId: claims.deviceId }),
-                accountId,
-              },
-            });
-          } else if (stored.deletedAt !== null) {
-            if (pushed.deletedAt === null) keptHighlights.add(stored.id);
-            continue;
-          } else if (pushed.deletedAt !== null) {
-            await tx.highlight.updateMany({
-              where: { id: pushed.id },
-              data: { deletedAt: new Date(pushed.deletedAt) },
-            });
-          } else {
-            continue;
+          const outcome = tombstonedPush({ stored, pushed });
+          switch (outcome.kind) {
+            case "create":
+              await tx.highlight.create({
+                data: {
+                  ...newHighlightData({ pushed, bookId, deviceId: claims.deviceId }),
+                  accountId,
+                },
+              });
+              break;
+            case "delete":
+              await tx.highlight.updateMany({
+                where: { id: pushed.id },
+                data: { deletedAt: outcome.at },
+              });
+              break;
+            case "answer-with-stored":
+              keptHighlights.add(pushed.id);
+              continue;
+            case "unchanged":
+              continue;
+            default: {
+              const _exhaustive: never = outcome;
+              return _exhaustive;
+            }
           }
           changes.push({ entity: ChangeEntity.highlight, entityId: pushed.id });
         }
@@ -185,20 +194,28 @@ export class SyncService {
           const bookId = keptId.get(pushed.bookId) ?? pushed.bookId;
           if (!(await tx.book.findFirst({ where: { id: bookId } }))) throw new PushConflict();
           const stored = await tx.bookmark.findFirst({ where: { id: pushed.id } });
-          if (!stored) {
-            await tx.bookmark.create({
-              data: { ...bookmarkData({ ...pushed, bookId }), accountId },
-            });
-          } else if (stored.deletedAt !== null) {
-            if (pushed.deletedAt === null) keptBookmarks.add(stored.id);
-            continue;
-          } else if (pushed.deletedAt !== null) {
-            await tx.bookmark.updateMany({
-              where: { id: pushed.id },
-              data: { deletedAt: new Date(pushed.deletedAt) },
-            });
-          } else {
-            continue;
+          const outcome = tombstonedPush({ stored, pushed });
+          switch (outcome.kind) {
+            case "create":
+              await tx.bookmark.create({
+                data: { ...bookmarkData({ pushed, bookId }), accountId },
+              });
+              break;
+            case "delete":
+              await tx.bookmark.updateMany({
+                where: { id: pushed.id },
+                data: { deletedAt: outcome.at },
+              });
+              break;
+            case "answer-with-stored":
+              keptBookmarks.add(pushed.id);
+              continue;
+            case "unchanged":
+              continue;
+            default: {
+              const _exhaustive: never = outcome;
+              return _exhaustive;
+            }
           }
           changes.push({ entity: ChangeEntity.bookmark, entityId: pushed.id });
         }
@@ -526,14 +543,43 @@ function toSyncedHighlight(highlight: Highlight): SyncedHighlight {
   };
 }
 
-/** The columns of a Bookmark, kept by the Book the Account keeps it by. */
-function bookmarkData(bookmark: SyncedBookmark) {
-  const { createdAt, deletedAt } = bookmark;
+/** The columns of a pushed Bookmark, for the Book the Account keeps as `bookId`. */
+function bookmarkData({ pushed, bookId }: { pushed: PushedBookmark; bookId: string }) {
+  const { createdAt, deletedAt } = pushed;
   return {
-    ...bookmark,
+    ...pushed,
+    bookId,
     createdAt: new Date(createdAt),
     deletedAt: deletedAt === null ? null : new Date(deletedAt),
   };
+}
+
+/** What a pushed Highlight or Bookmark does to the one stored (if any). */
+type TombstonedPush =
+  /** The Account doesn't know it: store it as pushed. */
+  | { kind: "create" }
+  /** Deleted on the pushing Device: the stored one is deleted, at `at`. */
+  | { kind: "delete"; at: Date }
+  /** Deleted on another Device though pushed alive: the deletion wins, and goes back to the Device. */
+  | { kind: "answer-with-stored" }
+  /** Nothing to change. */
+  | { kind: "unchanged" };
+
+/** A deletion wins over anything pushed after it, whatever the times. */
+function tombstonedPush({
+  stored,
+  pushed,
+}: {
+  stored: { deletedAt: Date | null } | null;
+  pushed: { deletedAt: number | null };
+}): TombstonedPush {
+  if (!stored) return { kind: "create" };
+  if (stored.deletedAt !== null) {
+    return pushed.deletedAt === null ? { kind: "answer-with-stored" } : { kind: "unchanged" };
+  }
+  return pushed.deletedAt === null
+    ? { kind: "unchanged" }
+    : { kind: "delete", at: new Date(pushed.deletedAt) };
 }
 
 function toSyncedBookmark(bookmark: Bookmark): SyncedBookmark {

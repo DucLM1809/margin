@@ -6,7 +6,7 @@ import {
   BOOK_TEXT_LIMIT,
   isNewerChange,
   PullResponse,
-  SyncedBookmark,
+  PushedBookmark,
   PushedBook,
   PushedHighlight,
   PushedReadingPosition,
@@ -20,12 +20,13 @@ import {
   type PushedHighlightChange,
   type PushRequest,
   type SyncedBook,
+  type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
 } from "./api/sync";
 import { generatedCover } from "./book";
-import { isHighlightId, noteOf } from "./highlights";
+import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
 import type { PendingChange } from "./pending-changes";
 import {
@@ -86,13 +87,13 @@ export type SyncEngine = Pick<Library, "syncNow" | "onSyncedChanges"> & {
 
 /**
  * How far Sync has got for the Device signed in here: settings key "sync".
- * `marksSent` once the Highlights and Bookmarks made here before they synced
+ * `highlightsAndBookmarksSent` once the Highlights and Bookmarks made here before they synced
  * have been put in the outbox (a Device signed in before then has not).
  */
 const SyncState = z.object({
   deviceId: DeviceId,
   cursor: SyncCursor,
-  marksSent: z.boolean().default(false),
+  highlightsAndBookmarksSent: z.boolean().default(false),
 });
 type SyncState = z.infer<typeof SyncState>;
 
@@ -255,7 +256,11 @@ export function startSync({
           });
           await db.settings.put({
             key: "sync",
-            value: { deviceId, cursor: page.value.cursor, marksSent: true } satisfies SyncState,
+            value: {
+              deviceId,
+              cursor: page.value.cursor,
+              highlightsAndBookmarksSent: true,
+            } satisfies SyncState,
           });
           return applied;
         }),
@@ -364,8 +369,9 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
  * changes made here to its Favorite and Book status, every Reading position
  * recorded here, and every Highlight and Bookmark made here and not deleted,
  * so a library kept before signing in merges into the Account's. What came
- * from another Device (perhaps on another Account) isn't sent. A Device
- * signed in before Highlights and Bookmarks synced sends its own once.
+ * from another Device (perhaps on another Account) isn't sent, nor are
+ * changes made to it since. A Device signed in before Highlights and
+ * Bookmarks synced sends its own once.
  */
 async function syncStateFor({
   db,
@@ -379,15 +385,16 @@ async function syncStateFor({
     [db.settings, db.books, db.readingPositions, db.highlights, db.bookmarks, db.outbox],
     async () => {
       const state = await storedSyncState(db);
-      if (state?.deviceId === deviceId && state.marksSent) return state;
+      if (state?.deviceId === deviceId && state.highlightsAndBookmarksSent) return state;
       const at = Date.now();
-      const marks = await marksMadeHere({ db, at });
+      const madeHere = await highlightsAndBookmarksMadeHere({ db, at });
       if (state?.deviceId === deviceId) {
-        await db.outbox.bulkAdd(marks);
-        const sent: SyncState = { ...state, marksSent: true };
+        await db.outbox.bulkAdd(madeHere);
+        const sent: SyncState = { ...state, highlightsAndBookmarksSent: true };
         await db.settings.put({ key: "sync", value: sent });
         return sent;
       }
+      await dropChangesFromOtherDevices(db);
       const [books, positions] = await Promise.all([
         db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
         db.readingPositions
@@ -407,17 +414,37 @@ async function syncStateFor({
           kind: "put",
           at,
         })),
-        ...marks,
+        ...madeHere,
       ]);
-      const fresh: SyncState = { deviceId, cursor: START_CURSOR, marksSent: true };
+      const fresh: SyncState = { deviceId, cursor: START_CURSOR, highlightsAndBookmarksSent: true };
       await db.settings.put({ key: "sync", value: fresh });
       return fresh;
     },
   );
 }
 
+/**
+ * Forget the changes waiting to sync to Highlights and Bookmarks that came
+ * from another Device: they belong to the Account the Device was signed in
+ * to then, perhaps not the one it joins now.
+ */
+async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
+  const [highlights, bookmarks] = await Promise.all([
+    db.highlights.filter(({ origin }) => origin === "synced").primaryKeys(),
+    db.bookmarks.filter(({ origin }) => origin === "synced").primaryKeys(),
+  ]);
+  const synced = { highlight: new Set<string>(highlights), bookmark: new Set(bookmarks) };
+  await db.outbox
+    .filter(
+      (change) =>
+        (change.entity === "highlight" && synced.highlight.has(change.id)) ||
+        (change.entity === "bookmark" && synced.bookmark.has(change.id)),
+    )
+    .delete();
+}
+
 /** A change sending each Highlight and Bookmark made here and not deleted. */
-async function marksMadeHere({
+async function highlightsAndBookmarksMadeHere({
   db,
   at,
 }: {
@@ -510,7 +537,7 @@ async function requestOf({
     }
     case "bookmark": {
       const bookmark = await db.bookmarks.get(entry.id);
-      const pushed = bookmark ? SyncedBookmark.safeParse(bookmark) : null;
+      const pushed = bookmark ? PushedBookmark.safeParse(bookmark) : null;
       if (!bookmark || !pushed?.success || !(await withBook(bookmark.bookId))) {
         return emptyRequest();
       }
@@ -653,7 +680,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
   const positions = new Map<string, PushRequest["readingPositions"][number]>();
   const highlights = new Map<string, PushedHighlight>();
   const highlightChanges = new Map<string, PushedHighlightChange>();
-  const bookmarks = new Map<string, SyncedBookmark>();
+  const bookmarks = new Map<string, PushedBookmark>();
   for (const { request } of units) {
     for (const book of request.books) books.set(book.id, book);
     for (const change of request.bookChanges)
@@ -675,12 +702,7 @@ function mergedRequest(units: readonly PushUnit[]): PushRequest {
 }
 
 /** The records an answer of the API (a push's or a pull's) carries. */
-interface ServerRecords {
-  books: readonly SyncedBook[];
-  readingPositions: readonly SyncedReadingPosition[];
-  highlights: readonly SyncedHighlight[];
-  bookmarks: readonly SyncedBookmark[];
-}
+type ServerRecords = Pick<PullResponse, "books" | "readingPositions" | "highlights" | "bookmarks">;
 
 /**
  * Apply what the API answered: Books taking the ids the Account keeps them
@@ -966,7 +988,7 @@ function newHighlightRecord({
     cfi,
     text,
     colour: colour.value,
-    note: note.value === null ? null : noteOf(note.value),
+    note: note.value,
     createdAt,
     updatedAt: Math.max(createdAt, colour.updatedAt, note.updatedAt),
     deletedAt: null,
@@ -1004,7 +1026,7 @@ function withNewerHighlightFields({
   return {
     ...local,
     ...(colour ? { colour: highlight.colour.value } : {}),
-    ...(note ? { note: highlight.note.value === null ? null : noteOf(highlight.note.value) } : {}),
+    ...(note ? { note: highlight.note.value } : {}),
     updatedAt: Math.max(local.updatedAt, changedAt),
     fieldChanges: {
       colour: colour

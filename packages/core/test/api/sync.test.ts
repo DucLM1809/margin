@@ -340,23 +340,27 @@ describe("Signing in to another Account", () => {
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
-    await laptop.library.addHighlight({
+    const theirHighlight = await laptop.library.addHighlight({
       bookId: theirs.id,
       cfi: PASSAGE,
       colour: "GREEN",
       text: "aaaa",
     });
-    await laptop.library.addBookmark({
+    const theirBookmark = await laptop.library.addBookmark({
       bookId: theirs.id,
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
+    if (!theirHighlight || !theirBookmark) throw new Error("No Highlight or Bookmark");
     await signIn(phone.library, first);
     await syncAll(laptop, phone);
     const mine = await importOne(phone.library, buildEpub({ ...BOOK, title: "The Phone's Own" }));
 
     const second = newAddress();
     await phone.library.signOut();
+    // Changed after signing out: still the first Account's.
+    await phone.library.setNote({ highlightId: theirHighlight.id, note: "Edited signed out" });
+    await phone.library.removeBookmark(theirBookmark.id);
     await signIn(phone.library, second);
     await signIn(tablet.library, second);
     const changes = syncedChanges(tablet.library);

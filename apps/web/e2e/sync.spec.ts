@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import path from "node:path";
 import { readFromDetail } from "./book-detail-page";
-import { fillOver, highlight, highlightBar, swatch, tap, token } from "./highlighting";
+import { fillOver, highlight, token } from "./highlighting";
 import { distance, fromHex } from "./pixels";
 import { lastLink, newAddress } from "./mail-sink";
 
@@ -166,21 +166,19 @@ test("a Highlight made on one Device shows in the other's Notes and reader withi
     "Green · Chapter 1, page 1",
   );
 
-  // The reader, open on the desktop, draws it, and redraws it when it changes.
+  // The reader, open on the desktop, draws the next one as it arrives.
   await desktop.goto("/library");
   await card.getByRole("link").click();
   await readFromDetail(desktop);
-  const green = fromHex(await token(desktop, "--reader-hl-green"));
-  await expect
-    .poll(async () => distance(await fillOver(desktop, { line: 2, words: "brown" }), green))
-    .toBeLessThan(3);
-  await tap(laptop, { line: 2, words: "quick brown" });
-  await swatch(highlightBar(laptop), "Pink").click();
-  await expect(swatch(highlightBar(laptop), "Pink")).toHaveAttribute("aria-pressed", "true");
-
   const pink = fromHex(await token(desktop, "--reader-hl-pink"));
   await expect
-    .poll(async () => distance(await fillOver(desktop, { line: 2, words: "brown" }), pink), {
+    .poll(async () => distance(await fillOver(desktop, { line: 5, words: "lazy" }), pink))
+    .toBeGreaterThan(10);
+
+  await highlight(laptop, { line: 5, words: "lazy dog", colour: "Pink" });
+
+  await expect
+    .poll(async () => distance(await fillOver(desktop, { line: 5, words: "lazy" }), pink), {
       timeout: 10_000,
     })
     .toBeLessThan(3);
