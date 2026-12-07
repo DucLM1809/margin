@@ -18,7 +18,7 @@ const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText:
 async function importAndOpen(page: Page, file: string) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(file);
   await page.getByRole("link", { name: "Go to library" }).click();
   await books(page).getByRole("listitem").first().getByRole("link").click();
@@ -314,7 +314,7 @@ test.describe("a Book that can’t be opened", () => {
 
     // Importing the file again brings the Book back.
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Choose files" }).click();
+    await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
     await (await chooser).setFiles(TIME_MACHINE);
     await page.getByRole("link", { name: "Go to library" }).click();
     await expect(books(page).getByRole("listitem")).toHaveCount(1);

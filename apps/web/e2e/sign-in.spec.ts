@@ -139,7 +139,7 @@ test("the welcome’s “I already have a library” leads to sign in", async ({
 test("Settings offers sign-in when signed out, and Sign out keeps every book", async ({ page }) => {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(NO_COVER);
   await page.getByRole("link", { name: "Go to library" }).click();
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");

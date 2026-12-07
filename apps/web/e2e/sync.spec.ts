@@ -27,7 +27,7 @@ async function footerPage(page: Page): Promise<number> {
 async function importBook(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(NUMBERED);
   await page.getByRole("link", { name: "Go to library" }).click();
   const card = page.getByRole("list", { name: "Books" }).getByRole("listitem");

@@ -85,7 +85,7 @@ test("after one online visit, the app imports and reads a Book with the network 
 
   // Import a fixture.
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await page.getByRole("link", { name: "Go to library" }).click();

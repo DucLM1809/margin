@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -17,7 +18,7 @@ const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 /** Pick files through the "Choose files" button on screen. */
 async function chooseFiles(page: Page, files: string | string[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(files);
 }
 
@@ -47,6 +48,16 @@ async function dropFiles({ target, files }: { target: Locator; files: string[] }
   await target.dispatchEvent("drop", { dataTransfer });
 }
 
+/**
+ * Where the empty library takes dropped files: the desktop artboards' drop
+ * zone, or on a phone (LibraryEmpty) its Add books options, by their button.
+ */
+function emptyShelfDropTarget(page: Page) {
+  return isDesktop(page)
+    ? page.getByRole("region", { name: "Drop .epub files here" })
+    : page.getByRole("button", { name: "Choose EPUB files" });
+}
+
 /** A file's row in the import queue, by its file name, or its Book's title once added. */
 function queueRow(page: Page, fileOrTitle: string) {
   return page
@@ -70,7 +81,7 @@ test("Choose files opens a picker for several .epub files", async ({ page }) => 
   await page.goto("/library");
 
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
 
   const fileChooser = await chooser;
   expect(fileChooser.isMultiple()).toBe(true);
@@ -277,10 +288,12 @@ test("leaving the import queue doesn't stop it, and Books join the library as ea
   await chooseFiles(page, [CONRAD, AWAKENING, NO_COVER]);
   await expect(page).toHaveURL(/\/import$/);
 
-  await page
-    .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Library" })
-    .click();
+  // The sidebar's Library, or on a phone (no tab bar here) the back link.
+  await (
+    isDesktop(page)
+      ? page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library" })
+      : page.getByRole("link", { name: "Back to library" })
+  ).click();
 
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
   await expect(books).toHaveCount(3, { timeout: 30_000 });
@@ -291,9 +304,10 @@ test("dropping files anywhere on the empty shelf imports the EPUBs and leaves ou
   page,
 }) => {
   await page.goto("/library");
-  const dropZone = page.getByRole("region", { name: "Drop .epub files here" });
+  const dropZone = emptyShelfDropTarget(page);
+  const inside = isDesktop(page) ? dropZone.getByRole("heading") : dropZone;
 
-  await dropFiles({ target: dropZone.getByRole("heading"), files: [NO_COVER, NOT_EPUB] });
+  await dropFiles({ target: inside, files: [NO_COVER, NOT_EPUB] });
 
   await expect(page).toHaveURL(/\/import$/);
   await expect(page.getByRole("alert")).toHaveText(
@@ -305,9 +319,8 @@ test("dropping files anywhere on the empty shelf imports the EPUBs and leaves ou
 
 test("dropping only files that aren't EPUBs says so and imports nothing", async ({ page }) => {
   await page.goto("/library");
-  const dropZone = page.getByRole("region", { name: "Drop .epub files here" });
 
-  await dropFiles({ target: dropZone, files: [NOT_EPUB] });
+  await dropFiles({ target: emptyShelfDropTarget(page), files: [NOT_EPUB] });
 
   await expect(page.getByRole("alert")).toHaveText(
     "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
@@ -315,12 +328,18 @@ test("dropping only files that aren't EPUBs says so and imports nothing", async 
   await expect(page).toHaveURL(/\/library$/);
 });
 
-const addBooks = (page: Page) => page.getByRole("button", { name: "Add books" });
+const addBooks = (page: Page) => page.getByRole("button", { name: "Add books", exact: true });
 const dropPanel = (page: Page) => page.getByRole("region", { name: "Drop .epub files here" });
+
+/** The desktop artboards' Add books panel; on a phone it is a sheet (phone-library.spec.ts). */
+function skipBelowDesktop(page: Page) {
+  test.skip(!isDesktop(page), "The desktop artboards' Add books panel");
+}
 
 test("Add books opens a drop panel under the header; its toggle and Escape close it", async ({
   page,
 }) => {
+  skipBelowDesktop(page);
   await page.goto("/library");
   await chooseFile(page, NO_COVER);
   await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
@@ -331,7 +350,9 @@ test("Add books opens a drop panel under the header; its toggle and Escape close
 
   await expect(addBooks(page)).toHaveAttribute("aria-expanded", "true");
   await expect(dropPanel(page)).toBeVisible();
-  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeVisible();
+  await expect(
+    dropPanel(page).getByRole("button", { name: /^Choose (EPUB )?files/ }),
+  ).toBeVisible();
   // A panel in the page, not a sheet over it.
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectNoSeriousAxeIssues(page);
@@ -351,7 +372,9 @@ test("Add books opens a drop panel under the header; its toggle and Escape close
   // And from inside the panel.
   await addBooks(page).click();
   await page.keyboard.press("Tab");
-  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeFocused();
+  await expect(
+    dropPanel(page).getByRole("button", { name: /^Choose (EPUB )?files/ }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dropPanel(page)).toHaveCount(0);
   await expect(addBooks(page)).toBeFocused();
@@ -371,6 +394,7 @@ test("files chosen in the Add books panel go to the import queue", async ({ page
 test("files dropped on the Add books panel import the EPUBs and leave out the rest", async ({
   page,
 }) => {
+  skipBelowDesktop(page);
   await page.goto("/library");
   await chooseFile(page, NO_COVER);
   await addBooks(page).click();

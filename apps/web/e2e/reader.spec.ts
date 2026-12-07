@@ -18,7 +18,7 @@ const SPREAD_MIN_WIDTH = 1024;
 async function importBook(page: Page, file: string) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(file);
   // Choosing files opens the import queue; go back once the Book is added.
   await page.getByRole("link", { name: "Go to library" }).click();

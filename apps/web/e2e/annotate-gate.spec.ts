@@ -135,7 +135,7 @@ test("with the pointer: highlight, write a Note, find, export, search and finish
 
   // Import the Book and open it from its detail page.
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await page.getByRole("link", { name: "Go to library" }).click();
@@ -224,7 +224,7 @@ test("keyboard only: highlight, write a Note, find, export, search and finish, o
 
   // Import the Book and open it from its detail page.
   const chooser = page.waitForEvent("filechooser");
-  await tabToAndEnter(page.getByRole("button", { name: "Choose files" }));
+  await tabToAndEnter(page.getByRole("button", { name: /^Choose (EPUB )?files/ }));
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await tabToAndEnter(page.getByRole("link", { name: "Go to library" }));

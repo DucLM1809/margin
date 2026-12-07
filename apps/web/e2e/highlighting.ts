@@ -11,7 +11,7 @@ export const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 export async function importAndOpenDetail(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(NUMBERED);
   await page.getByRole("link", { name: "Go to library" }).click();
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");

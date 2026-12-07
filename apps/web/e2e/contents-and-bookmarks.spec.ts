@@ -10,7 +10,7 @@ const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 async function importAndOpen(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
   await (await chooser).setFiles(NUMBERED);
   // Choosing files opens the import queue; go back once the Book is added.
   await page.getByRole("link", { name: "Go to library" }).click();
