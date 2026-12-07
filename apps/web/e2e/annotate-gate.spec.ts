@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -167,7 +168,7 @@ test("with the pointer: highlight, write a Note, find, export, search and finish
 
   // Find it in Notes.
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await page.getByRole("link", { name: "Notes & highlights" }).click();
+  await notesLink(page).click();
   await expect(page.getByText("1 highlight across 1 book")).toBeVisible();
   await expect(notesItems(page)).toHaveCount(1);
   await expect(notesItems(page).getByRole("blockquote")).toHaveText(PASSAGE);
@@ -264,7 +265,7 @@ test("keyboard only: highlight, write a Note, find, export, search and finish, o
   // Find it in Notes.
   await tabToAndEnter(page.getByRole("link", { name: "Library", exact: true }));
   await expect(page).toHaveURL("/library");
-  await tabToAndEnter(page.getByRole("link", { name: "Notes & highlights" }));
+  await tabToAndEnter(notesLink(page));
   await expect(notesItems(page)).toHaveCount(1);
   await expect(notesItems(page).getByRole("blockquote")).toHaveText(PASSAGE);
   await expect(notesItems(page)).toContainText(NOTE);

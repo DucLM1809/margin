@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { bookFrame, highlight, highlightBar, importAndOpen, tap } from "./highlighting";
 
 const footer = (page: Page) => page.getByRole("contentinfo");
-const notesLink = (page: Page) => page.getByRole("link", { name: "Notes & highlights" });
 const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Notes & highlights" });
 const filters = (page: Page) => page.getByRole("group", { name: "Filter by book" });
 const chip = (page: Page, name: string | RegExp) => filters(page).getByRole("button", { name });
@@ -76,7 +76,7 @@ test("with no Highlights, the screen says how to make one", async ({ page }) => 
     page.getByRole("heading", { level: 2, name: "Your marked passages collect here" }),
   ).toBeVisible();
   // Each step after its number, which is drawn for the eye only.
-  await expect(page.getByRole("listitem")).toHaveText([
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveText([
     /Open any book in your library\.$/,
     /Select a sentence with your mouse\.$/,
     /Pick a colour, or write a note in the margin\.$/,

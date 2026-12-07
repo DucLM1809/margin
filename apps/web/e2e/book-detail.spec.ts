@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { highlight, importAndOpen } from "./highlighting";
@@ -184,7 +185,7 @@ test("Remove asks first, Keep it cancels, and Remove keeps the Highlights in Not
   await expect(toast).toContainText(`${TITLE} removed from your library`);
   await expect(page.getByRole("link", { name: new RegExp(TITLE) })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Notes & highlights" }).click();
+  await notesLink(page).click();
   await expect(page.getByText("2 highlights across 1 book")).toBeVisible();
 });
 

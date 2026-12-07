@@ -1,6 +1,9 @@
+import { DESKTOP_MIN_WIDTH } from "@margin/epub";
+import { cn, TabBar, type TabBarLinkProps } from "@margin/ui";
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
+import { Link, matchPath, NavLink, useLocation } from "react-router";
 import { t } from "../i18n/t";
+import { useMediaQuery } from "../use-media-query";
 import { OfflineBanner } from "./offline-banner";
 import { SidebarSync } from "./sidebar-sync";
 import { SignedOutNotice } from "./signed-out-notice";
@@ -13,77 +16,169 @@ const NAV_LINK =
 export const TITLE_HEADING =
   "m-0 font-display text-[clamp(44px,7vw,60px)] leading-[0.95] font-extrabold tracking-[-0.03em]";
 
-/** Desktop layout: left sidebar navigation, then the current view. Stacks at phone width. */
+type Tab = "library" | "notes" | "settings";
+
+const TABS = ["library", "notes", "settings"] as const satisfies readonly Tab[];
+
+const TAB_PATHS: Record<Tab, string> = {
+  library: "/library",
+  notes: "/notes",
+  settings: "/settings",
+};
+
+/**
+ * The tab a path sits under: each tab's own page, and in Library's section
+ * Adding books, Book detail and Finished. None elsewhere (the start, where a
+ * library that failed to open says so).
+ */
+function tabOf(pathname: string): { tab: Tab; at: "page" | "section" } | null {
+  const own = TABS.find((tab) => matchPath(TAB_PATHS[tab], pathname));
+  if (own) return { tab: own, at: "page" };
+  const inLibrary = ["/import", "/book/:id/*"].some((pattern) => matchPath(pattern, pathname));
+  return inLibrary ? { tab: "library", at: "section" } : null;
+}
+
+/**
+ * The app frame: from DESKTOP_MIN_WIDTH the desktop artboards' left sidebar
+ * beside the current view (stacking above it on a narrow desktop window);
+ * narrower, the phone artboards' tab bar under it. The view keeps its place
+ * in the tree either way (each frame's own part leaves an empty slot when it
+ * isn't shown), so crossing the threshold keeps what the view holds.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
+  const desktop = useMediaQuery(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
   return (
-    <div className="flex min-h-dvh flex-wrap items-stretch bg-paper text-ink">
-      <aside className="flex max-w-full flex-[1_1_248px] flex-col gap-7 border-r border-line bg-paper-2 px-4 pt-7 pb-6">
-        <div className="flex flex-col px-2.5">
-          <span className="font-display text-[30px] leading-none font-extrabold tracking-[-0.025em]">
-            {t("app.name")}
-          </span>
-          <Underline width={92} />
-        </div>
-        <nav aria-label={t("nav.main")} className="flex flex-col gap-0.5">
-          <NavLink to="/library" className={NAV_LINK}>
-            <svg
-              aria-hidden="true"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            >
-              <path d="M4 4h4v16H4zM10 4h4v16h-4zM15.8 5.2l3.4-.9 3.3 14.6-3.4.9z" />
-            </svg>
-            {t("nav.library")}
-          </NavLink>
-          <NavLink to="/notes" className={NAV_LINK}>
-            <svg
-              aria-hidden="true"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            >
-              <path d="M4 20h4L19 9l-4-4L4 16v4z" />
-              <path d="M13.5 6.5l4 4" />
-            </svg>
-            {t("nav.notes")}
-          </NavLink>
-          <NavLink to="/settings" className={NAV_LINK}>
-            <svg
-              aria-hidden="true"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-              <circle cx="16" cy="7" r="2" />
-              <circle cx="10" cy="17" r="2" />
-            </svg>
-            {t("nav.settings")}
-          </NavLink>
-        </nav>
-        <SidebarSync />
-      </aside>
-      <main className="min-w-0 flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)] pt-10 pb-14">
+    <div
+      className={cn(
+        "flex min-h-dvh bg-paper text-ink",
+        desktop ? "flex-wrap items-stretch" : "flex-col",
+      )}
+    >
+      {desktop ? <Sidebar /> : null}
+      <main
+        className={cn(
+          "min-w-0 px-[clamp(16px,3.5vw,56px)] pt-10 pb-14",
+          desktop ? "flex-[999_1_560px]" : "flex-1",
+        )}
+      >
         <div className="mx-auto flex max-w-[1180px] flex-col gap-8">
           <OfflineBanner />
           <SignedOutNotice />
           {children}
         </div>
       </main>
+      {desktop ? null : <PhoneTabBar />}
     </div>
+  );
+}
+
+/** The desktop artboards' sidebar: the wordmark, the main navigation and the Sync block. */
+function Sidebar() {
+  return (
+    <aside className="flex max-w-full flex-[1_1_248px] flex-col gap-7 border-r border-line bg-paper-2 px-4 pt-7 pb-6">
+      <div className="flex flex-col px-2.5">
+        <span className="font-display text-[30px] leading-none font-extrabold tracking-[-0.025em]">
+          {t("app.name")}
+        </span>
+        <Underline width={92} />
+      </div>
+      <nav aria-label={t("nav.main")} className="flex flex-col gap-0.5">
+        <NavLink to={TAB_PATHS.library} className={NAV_LINK}>
+          <LibraryIcon size={20} />
+          {t("nav.library")}
+        </NavLink>
+        <NavLink to={TAB_PATHS.notes} className={NAV_LINK}>
+          <NotesIcon size={20} />
+          {t("nav.notes")}
+        </NavLink>
+        <NavLink to={TAB_PATHS.settings} className={NAV_LINK}>
+          <SettingsIcon size={20} />
+          {t("nav.settings")}
+        </NavLink>
+      </nav>
+      <SidebarSync />
+    </aside>
+  );
+}
+
+/** The phone artboards' tab bar, kept at the bottom of the window. */
+function PhoneTabBar() {
+  const current = tabOf(useLocation().pathname);
+  const items = [
+    { tab: "library", label: t("nav.library"), icon: <LibraryIcon size={22} /> },
+    { tab: "notes", label: t("nav.tab.notes"), icon: <NotesIcon size={22} /> },
+    { tab: "settings", label: t("nav.settings"), icon: <SettingsIcon size={22} /> },
+  ] as const satisfies readonly { tab: Tab; label: string; icon: ReactNode }[];
+  return (
+    <TabBar
+      label={t("nav.main")}
+      link={RouterLink}
+      className="sticky bottom-0 z-10"
+      items={items.map(({ tab, label, icon }) => ({ href: TAB_PATHS[tab], label, icon }))}
+      current={current ? { href: TAB_PATHS[current.tab], at: current.at } : null}
+    />
+  );
+}
+
+function RouterLink({ href, children, ...props }: TabBarLinkProps) {
+  return (
+    <Link to={href} {...props}>
+      {children}
+    </Link>
+  );
+}
+
+function LibraryIcon({ size }: { size: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinejoin="round"
+    >
+      <path d="M4 4h4v16H4zM10 4h4v16h-4zM15.8 5.2l3.4-.9 3.3 14.6-3.4.9z" />
+    </svg>
+  );
+}
+
+function NotesIcon({ size }: { size: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+      <path d="M13.5 6.5l4 4" />
+    </svg>
+  );
+}
+
+function SettingsIcon({ size }: { size: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </svg>
   );
 }
