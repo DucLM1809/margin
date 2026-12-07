@@ -98,6 +98,42 @@ describe("where a Screen is in its Book", () => {
     });
   });
 
+  it("counts the Book's Pages and finds where each one starts", async () => {
+    const library = await freshLibrary();
+    const reading = await openOne(
+      library,
+      (await importOne(library, buildEpub(THREE_CHAPTERS))).id,
+    );
+
+    expect(reading.pageCount).toBe(7);
+    // Each Page's start is on that Page, for any Page of the Book.
+    for (let page = 1; page <= 7; page++) {
+      const start = reading.pageStart(page);
+      expect(start).not.toBeNull();
+      expect(reading.locate(start ?? "").page).toBe(page);
+    }
+    // Chapter Two's first Page starts where chapter Two does.
+    expect(reading.locate(reading.pageStart(4) ?? "").chapter).toMatchObject({
+      number: 2,
+      page: 1,
+    });
+    // Pages outside the Book are its first or last.
+    expect(reading.pageStart(0)).toBe(reading.pageStart(1));
+    expect(reading.pageStart(99)).toBe(reading.pageStart(7));
+  });
+
+  it("has one Page, starting at the Book's start, for a Book with no counted text", async () => {
+    const library = await freshLibrary();
+    const book = buildEpub({
+      chapters: [{ title: "Cover", body: `<img src="missing.png" alt=""/>` }],
+    });
+    const reading = await openOne(library, (await importOne(library, book)).id);
+
+    expect(reading.pageCount).toBe(1);
+    expect(reading.locate(reading.pageStart(1) ?? "").page).toBe(1);
+    expect(reading.pageStart(2)).toBe(reading.pageStart(1));
+  });
+
   it("puts a Screen that starts before the first counted character on Page 1", async () => {
     const library = await freshLibrary();
     const book = buildEpub({

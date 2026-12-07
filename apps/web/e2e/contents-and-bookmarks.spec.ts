@@ -3,7 +3,7 @@ import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import { isWide, settled } from "./reader-layout";
 import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
@@ -34,6 +34,16 @@ const bookmarkToggle = (page: Page) => page.getByRole("button", { name: "Bookmar
 async function openContents(page: Page) {
   await page.getByRole("button", { name: "Contents", exact: true }).click();
   await expect(contents(page)).toBeVisible();
+}
+
+/** Open the contents at their Bookmarks: on phones (ReaderToc) a tab of their own. */
+async function openBookmarks(page: Page) {
+  await openContents(page);
+  if (isDesktop(page)) return;
+  await contents(page)
+    .getByRole("group", { name: "Show" })
+    .getByRole("button", { name: "Bookmarks" })
+    .click();
 }
 
 /** The Page number the footer shows. */
@@ -171,10 +181,13 @@ test("a jump to a chapter is the Reading position after a reload", async ({ page
 test("with no Bookmarks, the list says how to make one, in hand lettering", async ({ page }) => {
   await importAndOpen(page);
 
-  await openContents(page);
+  await openBookmarks(page);
 
   const hint = bookmarkList(page).getByText(
-    "No bookmarks yet. Use the bookmark button in the top bar.",
+    isDesktop(page)
+      ? "No bookmarks yet. Use the bookmark button in the top bar."
+      : "No bookmarks yet",
+    { exact: true },
   );
   await expect(hint).toBeVisible();
   await expect(hint).toHaveCSS("font-family", /^"?Gochi Hand/);
@@ -228,7 +241,9 @@ test("opening and closing Contents keeps the Reading position", async ({ page })
   await expect.poll(() => linesOnScreen(page)).toContain(line);
   await expect(footer(page)).toContainText(`Page ${pageNumber} of 24`);
 
-  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  // The phone's sheet is modal: Escape closes it, as the top bar behind it is out of reach.
+  if (isDesktop(page)) await page.getByRole("button", { name: "Contents", exact: true }).click();
+  else await page.keyboard.press("Escape");
   await expect(contents(page)).toBeHidden();
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
   await expect.poll(width).toBe(before);
@@ -249,7 +264,7 @@ test("the bookmark button marks the current Screen, listed with its Page and a s
   await bookmarkToggle(page).click();
 
   await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "true");
-  await openContents(page);
+  await openBookmarks(page);
   const marks = bookmarkList(page).getByRole("listitem");
   await expect(marks).toHaveCount(1);
   await expect(marks).toContainText(`Page ${pageNumber}`);
@@ -273,7 +288,7 @@ test("the bookmark button shows whether the Screen has a Bookmark, and removes i
   await bookmarkToggle(page).click();
 
   await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "false");
-  await openContents(page);
+  await openBookmarks(page);
   await expect(bookmarkList(page)).toContainText("No bookmarks yet");
 });
 
@@ -290,7 +305,7 @@ test("choosing a Bookmark jumps to it, and Bookmarks survive a reload", async ({
 
   await page.reload();
   await expect(footer(page)).toContainText("Page ");
-  await openContents(page);
+  await openBookmarks(page);
   await bookmarkList(page).getByRole("button").click();
 
   await expect(contents(page)).toBeHidden();
@@ -312,6 +327,7 @@ test("Escape closes the contents and returns focus to the Contents button", asyn
 test("Escape closes the contents with focus outside them, focus back on Contents", async ({
   page,
 }) => {
+  test.skip(!isDesktop(page), "The phone's contents sheet is modal");
   await importAndOpen(page);
   await openContents(page);
   // Non-modal: the reader can use the top bar while the contents stay open.
@@ -336,7 +352,7 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
         await bookmarkToggle(page).click();
         await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "true");
       }
-      await openContents(page);
+      await openBookmarks(page);
       await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(marked ? 1 : 0);
       // Measured mid-fade, the sheet's colours would be its background's.
       await settled(contents(page));

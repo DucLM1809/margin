@@ -5,7 +5,7 @@ import { expectNoSeriousAxeIssues } from "./axe";
 import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -252,6 +252,8 @@ test("the Text & theme sheet closes with Close, Escape or its toggle", async ({ 
   await expect(sheet(page)).toBeHidden();
   await expect(toggle).toBeFocused();
 
+  // The phone's sheet is modal: its toggle is behind the scrim.
+  if (!isDesktop(page)) return;
   await openSheet(page);
   await toggle.click();
   await expect(sheet(page)).toBeHidden();
@@ -520,6 +522,8 @@ test("/settings edits the same Reading settings as the sheet, with a live sample
     group(page, "Typeface").getByRole("radio", { name: "Atkinson Hyperlegible" }),
   ).toBeChecked();
   await choose(page, { setting: "Text size", option: "16 px" });
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toBeHidden();
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await page.getByRole("link", { name: "Settings" }).click();
