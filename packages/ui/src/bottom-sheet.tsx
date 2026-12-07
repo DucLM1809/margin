@@ -34,6 +34,17 @@ export interface BottomSheetProps {
   onClose: () => void;
   /** The dialog's id, for its opener's aria-controls. */
   id?: string;
+  /**
+   * The dialog's name, when it isn't the heading (Contents, headed by its
+   * Book's title). The heading names it otherwise.
+   */
+  label?: string;
+  /** A picture before the heading (a Book's cover); the heading is then smaller. */
+  lead?: ReactNode;
+  /** A line under the heading (a Book's author). */
+  detail?: string;
+  /** Classes for the sheet itself, such as a fixed height. */
+  className?: string;
   children: ReactNode;
 }
 
@@ -45,7 +56,17 @@ export interface BottomSheetProps {
  * Tab inside it, stops the page behind it scrolling, and on unmounting hands
  * focus back to what had it. It rises without animation under reduced motion.
  */
-export function BottomSheet({ title, closeLabel, onClose, id, children }: BottomSheetProps) {
+export function BottomSheet({
+  title,
+  closeLabel,
+  onClose,
+  id,
+  label,
+  lead,
+  detail,
+  className,
+  children,
+}: BottomSheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -154,13 +175,15 @@ export function BottomSheet({ title, closeLabel, onClose, id, children }: Bottom
     <dialog
       ref={dialog}
       id={id}
-      aria-labelledby={titleId}
+      aria-labelledby={label === undefined ? titleId : undefined}
+      aria-label={label}
       onClick={onClick}
       onKeyDown={onKeyDown}
       className={cn(
         "inset-x-0 top-auto bottom-0 m-0 mx-auto flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-y-auto overscroll-contain rounded-t-sheet border-0 bg-card p-0 text-ink shadow-sheet",
         "backdrop:bg-scrim motion-safe:animate-sheet-up motion-safe:backdrop:animate-scrim-in",
         "motion-safe:transition-[translate] motion-safe:duration-(--motion-sheet) data-dragging:transition-none",
+        className,
       )}
     >
       <div
@@ -171,13 +194,20 @@ export function BottomSheet({ title, closeLabel, onClose, id, children }: Bottom
         className="sticky top-0 z-[1] flex touch-none flex-col bg-card px-4 pt-2"
       >
         <div aria-hidden="true" className="mb-2 h-1 w-9 self-center rounded-full bg-line" />
-        <div className="flex items-center justify-between gap-3 px-1 pb-2">
-          <h2
-            id={titleId}
-            className="m-0 font-display text-[28px] leading-tight font-extrabold tracking-[-0.015em]"
-          >
-            {title}
-          </h2>
+        <div className="flex items-center justify-between gap-3.5 px-1 pb-2">
+          {lead}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2
+              id={titleId}
+              className={cn(
+                "m-0 font-display leading-tight font-extrabold",
+                lead ? "text-xl tracking-[-0.01em]" : "text-[28px] tracking-[-0.015em]",
+              )}
+            >
+              {title}
+            </h2>
+            {detail ? <p className="m-0 text-sm text-ink-2">{detail}</p> : null}
+          </div>
           <button
             ref={close}
             type="button"

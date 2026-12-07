@@ -49,8 +49,15 @@ export interface ReadingBook {
   position: string | null;
   /** The chapter and Page the Book opens at, to show while its pages are laid out. */
   opening: ReadingProgress;
+  /** How many Pages the Book has (ADR-0002); at least 1. */
+  pageCount: number;
   /** Where the Screen starting at this CFI is in the Book. */
   locate(cfi: string): ScreenPlace;
+  /**
+   * CFI of a Page's first character, to jump to it; a Page before the first or
+   * after the last is taken as that one. Null for a Book with no counted text.
+   */
+  pageStart(page: number): string | null;
   /**
    * Search in book: where the Book's text holds the query, ignoring case,
    * accents and runs of whitespace, within one paragraph at a time. Finds
@@ -104,7 +111,9 @@ export function readingBook({
     position,
     // With no position and no counted text, any CFI is on Page 1.
     opening: progressAt(placeOf({ chapters, positions, cfi: position ?? positions[0] ?? "" })),
+    pageCount: Math.max(1, positions.length),
     locate,
+    pageStart: (page) => positions[Math.min(Math.max(page, 1), positions.length) - 1] ?? null,
     async search(query) {
       // A failed read is tried again by the next search.
       text ??= readSearchableText(file).catch((error: unknown) => {

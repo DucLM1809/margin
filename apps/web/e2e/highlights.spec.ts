@@ -279,7 +279,8 @@ test("a tap while a selection is shown clears it instead of turning", async ({ p
   const centre = await page.getByRole("button", { name: "Hide reader controls" }).boundingBox();
   if (!centre) throw new Error("No turn zones");
 
-  await page.mouse.click(centre.x + centre.width * 1.5, centre.y + centre.height * 0.9);
+  // Below the selection, and above the phone's footer, which lies over the page's foot.
+  await page.mouse.click(centre.x + centre.width * 1.5, centre.y + centre.height * 0.6);
 
   await expect(selectionBar(page)).toBeHidden();
   await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 24");

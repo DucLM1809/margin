@@ -1,4 +1,5 @@
 import type { ReadingSettings } from "@margin/core";
+import { BottomSheet } from "@margin/ui";
 import { t } from "../i18n/t";
 import {
   FIRST_SETTING_CONTROL,
@@ -19,7 +20,8 @@ const FIELDS: readonly SettingField[] = [
 /**
  * The Text & theme sheet: every Reading setting, applied to the Book as it
  * changes, so the text keeps reflowing behind it. A popover under its toggle
- * on wide windows, a bottom sheet below that.
+ * on wide windows, a bottom sheet below that, and on phones (ReaderType) the
+ * modal bottom sheet over a scrim.
  */
 export function TextAndThemeSheet({
   id,
@@ -30,12 +32,32 @@ export function TextAndThemeSheet({
   onClose,
 }: {
   id: string;
-  placement: Extract<SheetPlacement, "popover" | "bottom">;
+  placement: Extract<SheetPlacement, "popover" | "bottom"> | "phone";
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
   onClose: () => void;
 }) {
+  const controls = (
+    <ReadingSettingsControls
+      fields={FIELDS}
+      settings={settings}
+      onChange={onChange}
+      reducedMotion={reducedMotion}
+    />
+  );
+  if (placement === "phone") {
+    return (
+      <BottomSheet
+        id={id}
+        title={t("reader.textAndTheme")}
+        closeLabel={t("reader.closeTextAndTheme")}
+        onClose={onClose}
+      >
+        <div className="px-1">{controls}</div>
+      </BottomSheet>
+    );
+  }
   return (
     <Sheet
       id={id}
@@ -45,12 +67,7 @@ export function TextAndThemeSheet({
       initialFocus={FIRST_SETTING_CONTROL}
       onClose={onClose}
     >
-      <ReadingSettingsControls
-        fields={FIELDS}
-        settings={settings}
-        onChange={onChange}
-        reducedMotion={reducedMotion}
-      />
+      {controls}
     </Sheet>
   );
 }

@@ -24,7 +24,7 @@ import {
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router";
 import { t } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import {
@@ -38,7 +38,8 @@ import { useMediaQuery } from "../use-media-query";
 import { useToast } from "../use-toast";
 import { BookError, type BookProblem } from "./book-error";
 import { BookSearch } from "./book-search";
-import { ContentsSheet } from "./contents-sheet";
+import { useDesktopLayout } from "./app-shell";
+import { ContentsSheet, PhoneContentsSheet } from "./contents-sheet";
 import { finishedScreen } from "./finished";
 import { LibraryLink } from "./library-link";
 import {
@@ -127,7 +128,10 @@ function OpenBook({ id }: { id: string }) {
   switch (state.kind) {
     case "opening":
       return (
-        <div {...readerThemeProps(readingSettings.theme)} className="min-h-dvh bg-reader-backdrop">
+        <div
+          {...readerThemeProps(readingSettings.theme)}
+          className="min-h-dvh bg-reader-backdrop max-md:bg-reader-page"
+        >
           <p role="status" className="sr-only">
             {t("reader.opening")}
           </p>
@@ -146,6 +150,16 @@ function OpenBook({ id }: { id: string }) {
 
 const CHROME_BUTTON =
   "flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-hover";
+
+/**
+ * The phone reader's bands (Reader): the page frame sits between them, and the
+ * chrome lies over it, so showing or hiding the chrome never lays the Book out
+ * again. The top band holds the running head, or the top bar; the bottom band
+ * the Page, or the chrome's footer, which rises higher. Each clears the
+ * notch or the home indicator of an installed app.
+ */
+const PHONE_BANDS =
+  "[--phone-reader-top:calc(env(safe-area-inset-top)+52px)] [--phone-reader-bottom:max(48px,calc(env(safe-area-inset-bottom)+36px))]";
 // The focus ring sits inside the zone: the page frame's edges would clip one outside it.
 const TURN_ZONE = "cursor-default bg-transparent focus-visible:-outline-offset-4";
 // WIDE_MIN_WIDTH in @margin/epub counts 160 px for these two buttons, the
@@ -310,6 +324,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const [screens, setScreens] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
+  // Below DESKTOP_MIN_WIDTH the phone artboards: Reader, ReaderType, ReaderToc.
+  const phone = !useDesktopLayout();
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   // The Highlights the Book should draw, for a Book shown after they load.
   const highlightsToDraw = useRef<Highlight[]>([]);
@@ -778,6 +794,37 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     void view.current?.goTo(cfi).catch(() => {});
   };
 
+  // The Page in chapter the phone footer's slider was dragged to, until the
+  // Book has gone there; jumps run one at a time, to the last Page asked for.
+  const [scrubbedTo, setScrubbedTo] = useState<number | null>(null);
+  const scrub = useRef<{ running: boolean; next: string | null }>({ running: false, next: null });
+  const scrubTo = (pageInChapter: number) => {
+    const chapter = place?.chapter;
+    if (!place || !chapter) return;
+    const firstPage = place.page - chapter.page + 1;
+    // The chapter's first Page may start in the chapter before: go to where this one starts.
+    const start =
+      pageInChapter <= 1
+        ? (reading.chapters[chapter.number - 1]?.start ?? null)
+        : reading.pageStart(firstPage + pageInChapter - 1);
+    if (start === null) return;
+    setScrubbedTo(pageInChapter);
+    scrub.current.next = start;
+    if (scrub.current.running) return;
+    scrub.current.running = true;
+    void (async () => {
+      for (let cfi = scrub.current.next; cfi !== null; cfi = scrub.current.next) {
+        scrub.current.next = null;
+        await view.current?.goTo(cfi).catch(() => {});
+      }
+      scrub.current.running = false;
+      setScrubbedTo(null);
+    })();
+  };
+
+  /** Title of the chapter a CFI is in, or null before the first. */
+  const chapterOf = (cfi: string) => reading.locate(cfi).chapter?.title ?? null;
+
   const toggleSheet = (which: Exclude<OpenSheet, null>) => {
     // Below the wide layout every sheet rises from the bottom edge: one at a time.
     if (!wide) setOpenNote(null);
@@ -910,110 +957,285 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       );
   };
 
+  const bookmarked = onScreen.length > 0;
+
+  const searchButton = (
+    <button
+      type="button"
+      aria-label={t("reader.search")}
+      className={CHROME_BUTTON}
+      onClick={openSearch}
+    >
+      <svg
+        aria-hidden="true"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      >
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5" />
+      </svg>
+    </button>
+  );
+
+  const contentsButton = (
+    <button
+      type="button"
+      aria-label={t("reader.contents")}
+      aria-expanded={sheet === "contents"}
+      aria-controls="contents"
+      className={CHROME_BUTTON}
+      onClick={() => toggleSheet("contents")}
+    >
+      <svg
+        aria-hidden="true"
+        width="21"
+        height="21"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      >
+        <path d="M9 6h11M9 12h11M9 18h11" />
+        <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth="2.8" />
+      </svg>
+    </button>
+  );
+
+  const bookmarkButton = (
+    <button
+      type="button"
+      aria-label={t("reader.bookmark")}
+      aria-pressed={bookmarked}
+      disabled={!screen}
+      className={cn(
+        CHROME_BUTTON,
+        "disabled:opacity-50",
+        // The phone top bar marks a bookmarked Screen in the accent.
+        phone && bookmarked && "text-reader-accent",
+      )}
+      onClick={() => void toggleBookmark()}
+    >
+      <svg
+        aria-hidden="true"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill={bookmarked ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      >
+        <path d="M6 4h12v17l-6-4-6 4z" />
+      </svg>
+    </button>
+  );
+
+  const textAndThemeButton = (
+    <button
+      type="button"
+      aria-label={t("reader.textAndTheme")}
+      aria-expanded={sheet === "text-and-theme"}
+      aria-controls="text-and-theme"
+      className={cn(CHROME_BUTTON, "font-display text-lg font-extrabold")}
+      onClick={() => toggleSheet("text-and-theme")}
+    >
+      <span aria-hidden="true">Aa</span>
+    </button>
+  );
+
+  /*
+    What lies on the Book in the page frame. Turn zones: left third back,
+    right third forward, centre shows or hides the chrome. Text is selected
+    and Highlights opened from here too (ADR-0004), as the Book's frame takes
+    no input.
+  */
+  const onTheBook = (
+    <>
+      <div ref={host} className="absolute inset-0" />
+      <div
+        className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none [-webkit-touch-callout:none]"
+        onPointerDown={gestures.onPointerDown}
+        onPointerMove={gestures.onPointerMove}
+        onPointerUp={gestures.onPointerUp}
+        onPointerCancel={gestures.onPointerCancel}
+        onContextMenu={gestures.onContextMenu}
+        onClickCapture={gestures.onClickCapture}
+      >
+        <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
+        <button
+          type="button"
+          aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
+          aria-expanded={chromeShown}
+          aria-controls="reader-top-bar reader-footer"
+          className={TURN_ZONE}
+          onClick={toggleChrome}
+        />
+        <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
+      </div>
+      {marginColumns ? null : noteMarkers}
+      {popover ? (
+        <HighlightPopover
+          frame={pageFrame}
+          target={popover}
+          takeFocus={popoverFocus}
+          onPick={(colour) => void pickColour(colour)}
+          onNote={() => void noteFromPopover()}
+          onCopy={() => void copy()}
+          onDelete={() => void deleteHighlight()}
+        />
+      ) : null}
+      {searchMatch ? (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-[6] flex justify-center">
+          <button
+            type="button"
+            className="pointer-events-auto flex h-10 items-center gap-1.5 rounded-full border-[1.5px] border-line bg-reader-chrome pr-4 pl-3 text-sm font-semibold text-ink shadow-reader-popover hover:bg-hover"
+            onClick={backToResults}
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            {t("reader.backToResults")}
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+
+  const lastScreen = atEnd ? (
+    <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
+  ) : null;
+
+  const offScreen = (
+    <>
+      <p id="reader-keyboard-selection" hidden>
+        {t("reader.keyboardSelection")}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {popover?.kind === "selection" && popoverFocus ? selectedText : ""}
+      </p>
+      <p role="status" className="sr-only">
+        {place ? t("reader.page", { page: place.page, pageCount: place.pageCount }) : ""}
+        {/* A changed text node makes screen readers announce the same words again. */}
+        {screens % 2 === 0 ? "" : "\u00a0"}
+      </p>
+      {searching ? (
+        <BookSearch
+          reading={reading}
+          initialQuery={searchParams.get(QUERY_PARAM) ?? ""}
+          onQueryChange={changeQuery}
+          onPick={pickResult}
+          onClose={closeSearch}
+        />
+      ) : null}
+    </>
+  );
+
+  const chapter = place?.chapter ?? null;
+
+  // One tree at every width: crossing DESKTOP_MIN_WIDTH changes classes and
+  // the chrome around the page frame, never the frame itself, so the Book
+  // stays shown (it lives in `host`) and keeps the Reading position.
   return (
     <div
       ref={root}
       {...readerThemeProps(readingSettings.theme)}
-      className="relative flex h-dvh flex-col overflow-hidden bg-reader-backdrop text-ink"
+      className={
+        phone
+          ? cn("relative h-dvh overflow-hidden bg-reader-page text-ink", PHONE_BANDS)
+          : "relative flex h-dvh flex-col overflow-hidden bg-reader-backdrop text-ink"
+      }
     >
       {/*
         The top bar and footer keep fixed heights: a band that grew or shrank
-        as its text changed would lay the Book out again on a Page turn.
+        as its text changed would lay the Book out again on a Page turn. On
+        phones they lie over the page frame instead (PHONE_BANDS).
       */}
       <header
-        hidden={!chromeShown}
+        // On phones the opening state covers it until the first Screen is laid out.
+        hidden={!chromeShown || (phone && place === null)}
         inert={searching}
         id="reader-top-bar"
-        className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]"
+        className={
+          phone
+            ? "absolute inset-x-0 top-0 z-10 flex h-(--phone-reader-top) items-center gap-0.5 border-b border-line bg-reader-chrome px-1.5 pt-[env(safe-area-inset-top)]"
+            : "flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]"
+        }
       >
-        <LibraryLink iconOnlyOnPhone />
-        <div className="flex min-w-0 flex-1 items-baseline justify-center gap-x-2.5 overflow-hidden whitespace-nowrap max-[599px]:flex-col max-[599px]:items-center">
-          <p className="m-0 max-w-full min-w-0 truncate font-display text-lg leading-6 font-extrabold tracking-[-0.01em]">
-            {reading.book.title}
-          </p>
-          {reading.book.author ? (
-            <p className="m-0 max-w-full min-w-0 truncate text-sm leading-5 text-ink-2">
-              {reading.book.author}
-            </p>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          aria-label={t("reader.search")}
-          className={CHROME_BUTTON}
-          onClick={openSearch}
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          aria-label={t("reader.contents")}
-          aria-expanded={sheet === "contents"}
-          aria-controls="contents"
-          className={CHROME_BUTTON}
-          onClick={() => toggleSheet("contents")}
-        >
-          <svg
-            aria-hidden="true"
-            width="21"
-            height="21"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          >
-            <path d="M9 6h11M9 12h11M9 18h11" />
-            <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth="2.8" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          aria-label={t("reader.bookmark")}
-          aria-pressed={onScreen.length > 0}
-          disabled={!screen}
-          className={cn(CHROME_BUTTON, "disabled:opacity-50")}
-          onClick={() => void toggleBookmark()}
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill={onScreen.length > 0 ? "currentColor" : "none"}
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          >
-            <path d="M6 4h12v17l-6-4-6 4z" />
-          </svg>
-        </button>
-        {/* The popover hangs from this wrapper, under Aa. */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-label={t("reader.textAndTheme")}
-            aria-expanded={sheet === "text-and-theme"}
-            aria-controls="text-and-theme"
-            className={cn(CHROME_BUTTON, "font-display text-lg font-extrabold")}
-            onClick={() => toggleSheet("text-and-theme")}
-          >
-            <span aria-hidden="true">Aa</span>
-          </button>
-          {wide && sheet === "text-and-theme" ? textAndThemeSheet("popover") : null}
-        </div>
+        {phone ? (
+          <>
+            <Link
+              to="/library"
+              aria-label={t("reader.library")}
+              className={cn(CHROME_BUTTON, "no-underline")}
+            >
+              <svg
+                aria-hidden="true"
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </Link>
+            <div className="flex min-w-0 flex-1 flex-col items-center gap-px">
+              <p className="m-0 max-w-full truncate font-display text-[17px] leading-[22px] font-extrabold tracking-[-0.01em]">
+                {reading.book.title}
+              </p>
+              {reading.book.author ? (
+                <p className="m-0 max-w-full truncate text-xs leading-4 text-ink-2">
+                  {reading.book.author}
+                </p>
+              ) : null}
+            </div>
+            {searchButton}
+            {contentsButton}
+            {bookmarkButton}
+            {textAndThemeButton}
+          </>
+        ) : (
+          <>
+            <LibraryLink iconOnlyOnPhone />
+            <div className="flex min-w-0 flex-1 items-baseline justify-center gap-x-2.5 overflow-hidden whitespace-nowrap max-[599px]:flex-col max-[599px]:items-center">
+              <p className="m-0 max-w-full min-w-0 truncate font-display text-lg leading-6 font-extrabold tracking-[-0.01em]">
+                {reading.book.title}
+              </p>
+              {reading.book.author ? (
+                <p className="m-0 max-w-full min-w-0 truncate text-sm leading-5 text-ink-2">
+                  {reading.book.author}
+                </p>
+              ) : null}
+            </div>
+            {searchButton}
+            {contentsButton}
+            {bookmarkButton}
+            {/* The popover hangs from this wrapper, under Aa. */}
+            <div className="relative shrink-0">
+              {textAndThemeButton}
+              {wide && sheet === "text-and-theme" ? textAndThemeSheet("popover") : null}
+            </div>
+          </>
+        )}
       </header>
 
       {/*
@@ -1021,13 +1243,20 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         narrows while the panel is open and the Book lays out again, keeping
         the Reading position. Below the wide layout Contents is a bottom sheet.
       */}
-      <div inert={searching} className="flex min-h-0 flex-1">
-        {sheet === "contents" ? (
+      <div
+        inert={searching}
+        className={
+          phone
+            ? "absolute inset-x-0 top-(--phone-reader-top) bottom-(--phone-reader-bottom) flex"
+            : "flex min-h-0 flex-1"
+        }
+      >
+        {!phone && sheet === "contents" ? (
           <ContentsSheet
             id="contents"
             placement={wide ? "side" : "bottom"}
             chapters={reading.chapters}
-            currentChapter={place?.chapter?.number ?? null}
+            currentChapter={chapter?.number ?? null}
             bookmarks={bookmarks}
             onGoTo={goTo}
             onClose={closeSheet}
@@ -1054,127 +1283,190 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
               wide && "max-w-[1080px] rounded-sm shadow-reader-page",
             )}
           >
-            <div ref={host} className="absolute inset-0" />
-            {/*
-              Turn zones: left third back, right third forward, centre shows or
-              hides the chrome. Text is selected and Highlights opened from here
-              too (ADR-0004), as the Book's frame takes no input.
-            */}
-            <div
-              className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none [-webkit-touch-callout:none]"
-              onPointerDown={gestures.onPointerDown}
-              onPointerMove={gestures.onPointerMove}
-              onPointerUp={gestures.onPointerUp}
-              onPointerCancel={gestures.onPointerCancel}
-              onContextMenu={gestures.onContextMenu}
-              onClickCapture={gestures.onClickCapture}
-            >
-              <TurnZone label={t("reader.previous")} besideButton={wide} onClick={prev} />
-              <button
-                type="button"
-                aria-label={t(chromeShown ? "reader.hideControls" : "reader.showControls")}
-                aria-expanded={chromeShown}
-                aria-controls="reader-top-bar reader-footer"
-                className={TURN_ZONE}
-                onClick={toggleChrome}
-              />
-              <TurnZone label={t("reader.next")} besideButton={wide} onClick={next} />
-            </div>
-            {marginColumns ? null : noteMarkers}
-            {popover ? (
-              <HighlightPopover
-                frame={pageFrame}
-                target={popover}
-                takeFocus={popoverFocus}
-                onPick={(colour) => void pickColour(colour)}
-                onNote={() => void noteFromPopover()}
-                onCopy={() => void copy()}
-                onDelete={() => void deleteHighlight()}
-              />
-            ) : null}
-            {searchMatch ? (
-              <div className="pointer-events-none absolute inset-x-0 top-3 z-[6] flex justify-center">
-                <button
-                  type="button"
-                  className="pointer-events-auto flex h-10 items-center gap-1.5 rounded-full border-[1.5px] border-line bg-reader-chrome pr-4 pl-3 text-sm font-semibold text-ink shadow-reader-popover hover:bg-hover"
-                  onClick={backToResults}
-                >
-                  <svg
-                    aria-hidden="true"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M15 5l-7 7 7 7" />
-                  </svg>
-                  {t("reader.backToResults")}
-                </button>
-              </div>
-            ) : null}
-            {atEnd ? (
-              <LastScreen finished={status === "FINISHED"} onMarkFinished={markFinished} />
-            ) : null}
-            {place ? null : <LayingOut reading={reading} />}
+            {onTheBook}
+            {phone ? null : lastScreen}
+            {place || phone ? null : <LayingOut reading={reading} />}
           </div>
           {marginColumns ? marginColumn("right") : null}
           {wide ? <TurnButton direction="next" onClick={next} /> : null}
         </main>
       </div>
-      {/* Outside the top bar, so hiding the chrome leaves the bottom sheet up. */}
-      {!wide && sheet === "text-and-theme" ? textAndThemeSheet("bottom") : null}
-      {noteSheet}
 
-      <footer
-        hidden={!chromeShown}
-        inert={searching}
-        id="reader-footer"
-        className="flex h-14 shrink-0 flex-wrap content-center items-center gap-x-6 gap-y-1 border-t border-line bg-reader-chrome px-[clamp(16px,3vw,24px)] text-sm leading-5 text-ink-2 tabular-nums max-[479px]:h-[60px] max-[479px]:gap-x-4"
-      >
-        {place ? (
-          <>
-            <span className="max-[479px]:basis-full">
-              {t("reader.page", { page: place.page, pageCount: place.pageCount })}
-            </span>
-            {place.chapter ? (
-              <span>
-                {t("reader.chapterPage", {
-                  page: place.chapter.page,
-                  pageCount: place.chapter.pageCount,
-                })}
-              </span>
+      {phone ? (
+        <>
+          {/* Under the chrome: the running head, and a ribbon on a bookmarked Screen. */}
+          {chromeShown ? null : (
+            <>
+              <p className="absolute inset-x-0 top-0 m-0 flex h-(--phone-reader-top) items-end justify-center truncate px-12 pb-3 text-[13px] text-ink-2">
+                {chapter
+                  ? t("reader.runningHead", {
+                      title: reading.book.title,
+                      chapter: chapter.title || t("contents.untitled"),
+                    })
+                  : reading.book.title}
+              </p>
+              {bookmarked ? (
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="44"
+                  viewBox="0 0 18 44"
+                  className="absolute top-0 right-[26px] fill-reader-accent"
+                >
+                  <path d="M0 0h18v44l-9-7-9 7z" />
+                </svg>
+              ) : null}
+            </>
+          )}
+          {/* The bottom: Mark as finished over the footer, or over the Page when the chrome is hidden. */}
+          <div inert={searching} className="absolute inset-x-0 bottom-0 z-10 flex flex-col">
+            <div className="relative">{lastScreen}</div>
+            {chromeShown ? null : (
+              <p className="m-0 flex h-(--phone-reader-bottom) items-center justify-end px-6 pb-[env(safe-area-inset-bottom)] text-[13px] text-ink-2 tabular-nums">
+                {place ? t("reader.page", { page: place.page, pageCount: place.pageCount }) : null}
+              </p>
+            )}
+            <footer
+              hidden={!chromeShown}
+              id="reader-footer"
+              className="flex flex-col gap-1 border-t border-line bg-reader-chrome px-3.5 pt-3 pb-[max(20px,calc(env(safe-area-inset-bottom)+8px))] text-[13px] text-ink-2 tabular-nums"
+            >
+              {place ? (
+                <>
+                  <div className="flex justify-between gap-3 px-1.5">
+                    <span>
+                      {t("reader.page", { page: place.page, pageCount: place.pageCount })}
+                    </span>
+                    <span>
+                      {t("reader.percentOfBook", { percent: percent.format(place.fraction) })}
+                    </span>
+                  </div>
+                  {chapter ? (
+                    <input
+                      type="range"
+                      min={1}
+                      max={chapter.pageCount}
+                      value={scrubbedTo ?? chapter.page}
+                      aria-label={t("reader.pageInChapter")}
+                      aria-valuetext={t("reader.chapterPage", {
+                        page: scrubbedTo ?? chapter.page,
+                        pageCount: chapter.pageCount,
+                      })}
+                      className="m-0 h-8 w-full cursor-pointer accent-reader-accent"
+                      onChange={(event) => scrubTo(event.currentTarget.valueAsNumber)}
+                    />
+                  ) : null}
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      className={cn(FOOTER_TURN, "-ml-1 pr-3.5 pl-2")}
+                      onClick={prev}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M15 5l-7 7 7 7" />
+                      </svg>
+                      {t("reader.previousShort")}
+                    </button>
+                    {chapter ? (
+                      <span>
+                        {t("reader.chapterPage", {
+                          page: scrubbedTo ?? chapter.page,
+                          pageCount: chapter.pageCount,
+                        })}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={atEnd}
+                      className={cn(FOOTER_TURN, "-mr-1 pr-2 pl-3.5")}
+                      onClick={next}
+                    >
+                      {t("reader.nextShort")}
+                      <svg
+                        aria-hidden="true"
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M9 5l7 7-7 7" />
+                      </svg>
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </footer>
+          </div>
+          {sheet === "contents" ? (
+            <PhoneContentsSheet
+              id="contents"
+              book={reading.book}
+              chapters={reading.chapters}
+              currentChapter={chapter?.number ?? null}
+              bookmarks={bookmarks}
+              chapterOf={chapterOf}
+              onGoTo={goTo}
+              onClose={closeSheet}
+            />
+          ) : null}
+          {sheet === "text-and-theme" ? textAndThemeSheet("phone") : null}
+        </>
+      ) : (
+        <>
+          {/* Outside the top bar, so hiding the chrome leaves the bottom sheet up. */}
+          {!wide && sheet === "text-and-theme" ? textAndThemeSheet("bottom") : null}
+          <footer
+            hidden={!chromeShown}
+            inert={searching}
+            id="reader-footer"
+            className="flex h-14 shrink-0 flex-wrap content-center items-center gap-x-6 gap-y-1 border-t border-line bg-reader-chrome px-[clamp(16px,3vw,24px)] text-sm leading-5 text-ink-2 tabular-nums max-[479px]:h-[60px] max-[479px]:gap-x-4"
+          >
+            {place ? (
+              <>
+                <span className="max-[479px]:basis-full">
+                  {t("reader.page", { page: place.page, pageCount: place.pageCount })}
+                </span>
+                {place.chapter ? (
+                  <span>
+                    {t("reader.chapterPage", {
+                      page: place.chapter.page,
+                      pageCount: place.chapter.pageCount,
+                    })}
+                  </span>
+                ) : null}
+                <span>
+                  {t("reader.percentOfBook", { percent: percent.format(place.fraction) })}
+                </span>
+              </>
             ) : null}
-            <span>{t("reader.percentOfBook", { percent: percent.format(place.fraction) })}</span>
-          </>
-        ) : null}
-      </footer>
-      <Toast className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4">
+          </footer>
+        </>
+      )}
+      {noteSheet}
+      <Toast
+        className={cn(
+          "pointer-events-none absolute inset-x-0 z-30 flex justify-center px-4",
+          !phone ? "bottom-20" : chromeShown ? "bottom-44" : "bottom-16",
+        )}
+      >
         {toast}
       </Toast>
-      <p id="reader-keyboard-selection" hidden>
-        {t("reader.keyboardSelection")}
-      </p>
-      <p aria-live="polite" className="sr-only">
-        {popover?.kind === "selection" && popoverFocus ? selectedText : ""}
-      </p>
-      <p role="status" className="sr-only">
-        {place ? t("reader.page", { page: place.page, pageCount: place.pageCount }) : ""}
-        {/* A changed text node makes screen readers announce the same words again. */}
-        {screens % 2 === 0 ? "" : "\u00a0"}
-      </p>
-      {searching ? (
-        <BookSearch
-          reading={reading}
-          initialQuery={searchParams.get(QUERY_PARAM) ?? ""}
-          onQueryChange={changeQuery}
-          onPick={pickResult}
-          onClose={closeSearch}
-        />
-      ) : null}
+      {phone && !place ? <PhoneLayingOut reading={reading} /> : null}
+      {offScreen}
     </div>
   );
 }
@@ -1234,6 +1526,58 @@ function TurnButton({
         <path d={direction === "previous" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} />
       </svg>
     </button>
+  );
+}
+
+/** The phone footer's Previous and Next. */
+const FOOTER_TURN =
+  "flex h-11 items-center gap-1 rounded-full text-[15px] font-semibold text-ink hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+
+/**
+ * StateBookOpening: the phone's opening state, over the whole screen while the
+ * Book's pages are laid out. Its cover tilted, the Book it is opening, where it
+ * opens, and a bar; the way back stays at the top.
+ */
+function PhoneLayingOut({ reading }: { reading: ReadingBook }) {
+  const { chapter, page } = reading.opening;
+  const { pageCount } = reading;
+  return (
+    <div className="absolute inset-0 z-30 flex flex-col bg-reader-page text-ink">
+      <div className="flex shrink-0 px-2 pt-[calc(env(safe-area-inset-top)+4px)]">
+        <Link to="/library" aria-label={t("reader.library")} className={CHROME_BUTTON}>
+          <svg
+            aria-hidden="true"
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </Link>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-9 pb-20 text-center">
+        <div aria-hidden="true" className="w-[min(150px,36vw)] -rotate-4">
+          <Cover book={reading.book} />
+        </div>
+        <h1 className="m-0 mt-10 max-w-full min-w-0 font-display text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] break-words">
+          {t("reader.openingTitle", { title: reading.book.title })}
+        </h1>
+        <p className="m-0 mt-2.5 text-base leading-[1.45] text-ink-2 tabular-nums">
+          {chapter === null
+            ? t("reader.page", { page, pageCount })
+            : t("reader.openingChapterPageOf", { chapter, page, pageCount })}
+        </p>
+        <IndeterminateBar labelledBy="laying-out" className="mt-7 w-[220px]" />
+        <p id="laying-out" className="m-0 mt-2.5 text-sm text-ink-2">
+          {t("reader.layingOut")}
+        </p>
+      </div>
+    </div>
   );
 }
 
