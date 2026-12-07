@@ -5,7 +5,7 @@ import { Link, useLocation } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
-import { AppShell, TITLE_HEADING, useDesktopLayout } from "./app-shell";
+import { AppShell, TITLE_HEADING, useDesktopLayout, type Layout } from "./app-shell";
 import { Cover } from "./cover";
 import { LeftOut, parseImportRouteState, useEpubDrop } from "./drop-zone";
 
@@ -134,15 +134,6 @@ function PhoneFooter({ toLibrary }: { toLibrary: RefObject<HTMLAnchorElement | n
   );
 }
 
-type QueueLayout = "desktop" | "phone";
-
-/**
- * Importing's row on a phone: the cover beside the Book, its status and its
- * action, one under the other.
- */
-const PHONE_ROW =
-  "grid grid-cols-[52px_minmax(0,1fr)] grid-rows-[auto_auto_1fr] items-start gap-x-3.5 gap-y-[3px]";
-
 /**
  * One row's grid: the cover slot, then the Book, its status and its action.
  * On a narrow table the status and action go under the Book, and the last of
@@ -153,6 +144,52 @@ const ROW =
 /** Under the Book on a narrow table, in its own column on a wide one. */
 const NARROW_UNDER_BOOK = "col-start-2 @min-[640px]:col-start-auto";
 
+/**
+ * How the queue looks in each layout. On a phone (Importing) every row is the
+ * narrow one: the cover beside the Book, its status and its action, one under
+ * the other, in the phone's type sizes.
+ */
+const QUEUE: Record<
+  Layout,
+  {
+    table: string;
+    headers: string;
+    row: string;
+    cover: string;
+    book: string;
+    title: string;
+    author: string;
+    underBook: string;
+    status: string;
+    remove: { className: string; label: MessageKey };
+  }
+> = {
+  desktop: {
+    table: "border-t-[3px] border-ink",
+    headers: "@max-[640px]:sr-only",
+    row: cn(ROW, "py-4"),
+    cover: "row-span-3 @min-[640px]:row-span-1",
+    book: "",
+    title: "font-display text-[19px] leading-tight font-extrabold tracking-[-0.01em]",
+    author: "text-[15px]",
+    underBook: NARROW_UNDER_BOOK,
+    status: "text-[15px]",
+    remove: { className: "h-11", label: "import.remove" },
+  },
+  phone: {
+    table: "",
+    headers: "sr-only",
+    row: "grid grid-cols-[52px_minmax(0,1fr)] grid-rows-[auto_auto_1fr] items-start gap-x-3.5 gap-y-[3px] py-3.5",
+    cover: "row-span-3",
+    book: "pt-0.5",
+    title: "text-base font-bold",
+    author: "text-sm",
+    underBook: "col-start-2",
+    status: "text-sm",
+    remove: { className: "mt-1.5 h-11", label: "import.removeFromList" },
+  },
+};
+
 /** The import queue as a table of its files; Remove keeps focus on a row's action. */
 function ImportQueue({
   imports,
@@ -162,9 +199,9 @@ function ImportQueue({
   imports: readonly QueuedImport[];
   /** Takes focus when Remove leaves no other row with an action. */
   fallbackFocus: RefObject<HTMLAnchorElement | null>;
-  layout: QueueLayout;
+  layout: Layout;
 }) {
-  const row = layout === "desktop" ? ROW : PHONE_ROW;
+  const look = QUEUE[layout];
   const { dismissImport } = useLibrary();
   const table = useRef<HTMLDivElement>(null);
 
@@ -184,15 +221,15 @@ function ImportQueue({
         ref={table}
         role="table"
         aria-label={t("import.queue")}
-        className={cn("flex flex-col", layout === "desktop" && "border-t-[3px] border-ink")}
+        className={cn("flex flex-col", look.table)}
       >
         {/* The column headers name the cells for screen readers; on a narrow table only for them. */}
         <div
           role="row"
           className={cn(
-            row,
+            look.row,
             "border-b border-line py-3 text-sm font-semibold text-ink-2",
-            layout === "desktop" ? "@max-[640px]:sr-only" : "sr-only",
+            look.headers,
           )}
         >
           <span role="columnheader" className="sr-only">
@@ -218,45 +255,28 @@ function QueueRow({
   onRemove,
 }: {
   item: QueuedImport;
-  layout: QueueLayout;
+  layout: Layout;
   onRemove: (importId: QueuedImport["id"]) => void;
 }) {
   const bookCellId = `import-${item.id}`;
-  const desktop = layout === "desktop";
-  const underBook = desktop ? NARROW_UNDER_BOOK : "col-start-2";
+  const look = QUEUE[layout];
   return (
-    <div
-      role="row"
-      className={cn(desktop ? ROW : PHONE_ROW, "border-b border-line", desktop ? "py-4" : "py-3.5")}
-    >
-      <div role="cell" className={desktop ? "row-span-3 @min-[640px]:row-span-1" : "row-span-3"}>
+    <div role="row" className={cn(look.row, "border-b border-line")}>
+      <div role="cell" className={look.cover}>
         <CoverSlot item={item} />
       </div>
-      <div
-        role="cell"
-        id={bookCellId}
-        className={cn("flex min-w-0 flex-col gap-[3px]", !desktop && "pt-0.5")}
-      >
-        <span
-          className={cn(
-            "[overflow-wrap:anywhere]",
-            desktop
-              ? "font-display text-[19px] leading-tight font-extrabold tracking-[-0.01em]"
-              : "text-base font-bold",
-          )}
-        >
+      <div role="cell" id={bookCellId} className={cn("flex min-w-0 flex-col gap-[3px]", look.book)}>
+        <span className={cn("[overflow-wrap:anywhere]", look.title)}>
           {item.status === "added" ? item.book.title : item.file}
         </span>
         {item.status === "added" && item.book.author ? (
-          <span className={cn("text-ink-2", desktop ? "text-[15px]" : "text-sm")}>
-            {item.book.author}
-          </span>
+          <span className={cn("text-ink-2", look.author)}>{item.book.author}</span>
         ) : null}
       </div>
-      <div role="cell" className={cn(underBook, "flex min-w-0 flex-col gap-1.5")}>
+      <div role="cell" className={cn(look.underBook, "flex min-w-0 flex-col gap-1.5")}>
         <QueueState item={item} layout={layout} />
       </div>
-      <div role="cell" className={underBook}>
+      <div role="cell" className={look.underBook}>
         <QueueAction item={item} layout={layout} describedBy={bookCellId} onRemove={onRemove} />
       </div>
     </div>
@@ -307,8 +327,8 @@ function CoverSlot({ item }: { item: QueuedImport }) {
   }
 }
 
-function QueueState({ item, layout }: { item: QueuedImport; layout: QueueLayout }) {
-  const statusText = cn("font-semibold", layout === "desktop" ? "text-[15px]" : "text-sm");
+function QueueState({ item, layout }: { item: QueuedImport; layout: Layout }) {
+  const statusText = cn("font-semibold", QUEUE[layout].status);
   switch (item.status) {
     case "waiting":
       return <span className={cn(statusText, "text-ink-2")}>{t("import.waiting")}</span>;
@@ -346,7 +366,7 @@ function QueueAction({
   onRemove,
 }: {
   item: QueuedImport;
-  layout: QueueLayout;
+  layout: Layout;
   /** Id of the row's Book cell, which says what the action acts on. */
   describedBy: string;
   onRemove: (importId: QueuedImport["id"]) => void;
@@ -372,10 +392,10 @@ function QueueAction({
           variant="danger"
           data-row-action={item.id}
           aria-describedby={describedBy}
-          className={cn("px-4 text-[15px]", layout === "desktop" ? "h-11" : "mt-1.5 h-11")}
+          className={cn("px-4 text-[15px]", QUEUE[layout].remove.className)}
           onClick={() => onRemove(item.id)}
         >
-          {t(layout === "desktop" ? "import.remove" : "import.removeFromList")}
+          {t(QUEUE[layout].remove.label)}
         </Button>
       );
     default: {

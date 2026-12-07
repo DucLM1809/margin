@@ -210,13 +210,18 @@ test("the library: title, summary, search, the Continue reading card, chips and 
   await expect(card.getByRole("link", { name: "Resume" })).toBeVisible();
 
   // Search under the title, the chips under the card, all in one row, then the grid.
-  const searchBox = await search(page).boundingBox();
-  const cardBox = await card.boundingBox();
-  const chipsBox = await filters(page).boundingBox();
-  const gridBox = await books(page).boundingBox();
-  expect(searchBox && cardBox && searchBox.y + searchBox.height <= cardBox.y).toBe(true);
-  expect(cardBox && chipsBox && cardBox.y + cardBox.height <= chipsBox.y).toBe(true);
-  expect(chipsBox && gridBox && chipsBox.y + chipsBox.height <= gridBox.y).toBe(true);
+  const order = [search(page), card, filters(page), books(page)];
+  const boxes = await Promise.all(order.map(async (part) => part.boundingBox()));
+  for (let index = 1; index < boxes.length; index++) {
+    const above = boxes[index - 1];
+    const below = boxes[index];
+    expect(above, `part ${index - 1} on screen`).not.toBeNull();
+    expect(below, `part ${index} on screen`).not.toBeNull();
+    expect(
+      (above?.y ?? 0) + (above?.height ?? 0),
+      `part ${index - 1} above part ${index}`,
+    ).toBeLessThanOrEqual(below?.y ?? 0);
+  }
   const chipTops = await filters(page)
     .getByRole("button")
     .evaluateAll((chips) => chips.map((chip) => chip.getBoundingClientRect().top));
@@ -264,6 +269,7 @@ test("the empty library offers Choose EPUB files under Add books", async ({ page
     "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
   );
   await expect(page).toHaveURL(/\/library$/);
+  await expectNoSeriousAxeIssues(page);
 });
 
 test("Adding books: each file's state and the summary, the way back, and Go to library at the bottom", async ({

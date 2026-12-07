@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { notesLink } from "./app-layout";
+import { chooseFilesButton, notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -135,7 +135,7 @@ test("with the pointer: highlight, write a Note, find, export, search and finish
 
   // Import the Book and open it from its detail page.
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await page.getByRole("link", { name: "Go to library" }).click();
@@ -224,7 +224,7 @@ test("keyboard only: highlight, write a Note, find, export, search and finish, o
 
   // Import the Book and open it from its detail page.
   const chooser = page.waitForEvent("filechooser");
-  await tabToAndEnter(page.getByRole("button", { name: /^Choose (EPUB )?files/ }));
+  await tabToAndEnter(chooseFilesButton(page));
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await tabToAndEnter(page.getByRole("link", { name: "Go to library" }));

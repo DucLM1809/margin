@@ -13,6 +13,7 @@ import {
   swatch,
   tap,
 } from "./highlighting";
+import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
 // Phases 1 to 3:
@@ -31,7 +32,7 @@ const footer = (page: Page) => page.getByRole("contentinfo");
 
 async function chooseFiles(page: Page, files: string[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
 }
 
@@ -235,7 +236,7 @@ async function expectPassesQualityChecks(page: Page, { keyboard = true } = {}) {
 
 for (const width of WIDTHS) {
   test.describe(`at ${width} px`, () => {
-    test.use({ viewport: { width, height: width < 768 ? 780 : 900 } });
+    test.use({ viewport: { width, height: width < DESKTOP_MIN_WIDTH ? 780 : 900 } });
     // These tests set their own widths, so they run once, not per project.
     test.beforeEach(() => {
       test.skip(test.info().project.name !== "desktop", "Covers every width itself");
@@ -321,7 +322,7 @@ for (const width of WIDTHS) {
 
     test("empty library", async ({ page }) => {
       await page.goto("/library");
-      await expect(page.getByRole("button", { name: /^Choose (EPUB )?files/ })).toBeVisible();
+      await expect(chooseFilesButton(page)).toBeVisible();
       await expectPassesQualityChecks(page);
     });
 
@@ -344,7 +345,7 @@ for (const width of WIDTHS) {
 
       const addBooks = page.getByRole("button", { name: "Add books", exact: true });
       await addBooks.click();
-      if (width < 768) {
+      if (width < DESKTOP_MIN_WIDTH) {
         // The phone artboards' Add books sheet.
         await expect(page.getByRole("dialog", { name: "Add books" })).toBeVisible();
         await expectPassesQualityChecks(page);

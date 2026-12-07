@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { lastLink, newAddress } from "./mail-sink";
+import { chooseFilesButton } from "./app-layout";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
@@ -29,7 +30,7 @@ async function signIn(page: Page, email: string) {
 async function importBook(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(NO_COVER);
   await page.getByRole("link", { name: "Go to library" }).click();
   await expect(books(page)).toHaveCount(1);

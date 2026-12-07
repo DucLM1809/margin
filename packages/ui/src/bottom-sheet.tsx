@@ -34,7 +34,6 @@ export interface BottomSheetProps {
   onClose: () => void;
   /** The dialog's id, for its opener's aria-controls. */
   id?: string;
-  className?: string;
   children: ReactNode;
 }
 
@@ -46,48 +45,45 @@ export interface BottomSheetProps {
  * Tab inside it, stops the page behind it scrolling, and on unmounting hands
  * focus back to what had it. It rises without animation under reduced motion.
  */
-export function BottomSheet({
-  title,
-  closeLabel,
-  onClose,
-  id,
-  className,
-  children,
-}: BottomSheetProps) {
+export function BottomSheet({ title, closeLabel, onClose, id, children }: BottomSheetProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ pointerId: number; startY: number; distance: number } | null>(null);
+  const requestClose = useRef(onClose);
+  useEffect(() => {
+    requestClose.current = onClose;
+  }, [onClose]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    // Escape is the dialog's cancel; the browser may also close it on its own
+    // (without a cancel it can refuse), so either way ask for the sheet to go.
+    const onCancel = (event: Event) => {
+      event.preventDefault();
+      requestClose.current();
+    };
+    const onNativeClose = () => requestClose.current();
     const opener = document.activeElement;
     const root = document.documentElement;
     const overflow = root.style.overflow;
     root.style.overflow = "hidden";
     element.showModal();
+    element.addEventListener("cancel", onCancel);
+    element.addEventListener("close", onNativeClose);
     const first = body.current?.querySelector<HTMLElement>(TABBABLE) ?? close.current;
     first?.focus();
     return () => {
+      // Closing it here, as it goes, is not the reader asking to close it.
+      element.removeEventListener("cancel", onCancel);
+      element.removeEventListener("close", onNativeClose);
       root.style.overflow = overflow;
       if (element.open) element.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
-
-  // Escape: the dialog's cancel. The browser may close it on its own, so ask either way.
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    const onCancel = (event: Event) => {
-      event.preventDefault();
-      onClose();
-    };
-    element.addEventListener("cancel", onCancel);
-    return () => element.removeEventListener("cancel", onCancel);
-  }, [onClose]);
 
   // A click on the dialog outside its box landed on the scrim (its ::backdrop).
   function onClick(event: MouseEvent<HTMLDialogElement>) {
@@ -142,10 +138,15 @@ export function BottomSheet({
     if (current?.pointerId !== event.pointerId) return;
     drag.current = null;
     dialog.current?.removeAttribute("data-dragging");
-    // Pulled far enough closes it; short of that it settles back.
+    // Pulled far enough asks to close it; short of that, or if it stays, it settles back.
     const distance = Math.max(current.distance, event.clientY - current.startY);
-    if (event.type === "pointerup" && distance >= SWIPE_CLOSE_DISTANCE) onClose();
-    else dialog.current?.style.removeProperty("translate");
+    const element = dialog.current;
+    if (event.type === "pointerup" && distance >= SWIPE_CLOSE_DISTANCE) {
+      onClose();
+      requestAnimationFrame(() => element?.style.removeProperty("translate"));
+    } else {
+      element?.style.removeProperty("translate");
+    }
   }
 
   return (
@@ -160,7 +161,6 @@ export function BottomSheet({
         "inset-x-0 top-auto bottom-0 m-0 mx-auto flex max-h-[92dvh] w-full max-w-[560px] flex-col overflow-y-auto overscroll-contain rounded-t-sheet border-0 bg-card p-0 text-ink shadow-sheet",
         "backdrop:bg-scrim motion-safe:animate-sheet-up motion-safe:backdrop:animate-scrim-in",
         "motion-safe:transition-[translate] motion-safe:duration-(--motion-sheet) data-dragging:transition-none",
-        className,
       )}
     >
       <div

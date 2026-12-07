@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { isDesktop } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 
@@ -15,7 +15,7 @@ const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 async function importBooks(page: Page, files: string[]) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
   const added = `${files.length} of ${files.length} ${files.length === 1 ? "book" : "books"} added`;
   await expect(page.getByRole("status").filter({ hasText: added })).toBeVisible({

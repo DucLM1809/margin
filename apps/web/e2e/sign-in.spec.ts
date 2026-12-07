@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { lastLink, newAddress } from "./mail-sink";
+import { chooseFilesButton } from "./app-layout";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
@@ -139,7 +140,7 @@ test("the welcome’s “I already have a library” leads to sign in", async ({
 test("Settings offers sign-in when signed out, and Sign out keeps every book", async ({ page }) => {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(NO_COVER);
   await page.getByRole("link", { name: "Go to library" }).click();
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");

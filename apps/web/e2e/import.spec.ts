@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { isDesktop } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
@@ -18,7 +18,7 @@ const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 /** Pick files through the "Choose files" button on screen. */
 async function chooseFiles(page: Page, files: string | string[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
 }
 
@@ -81,7 +81,7 @@ test("Choose files opens a picker for several .epub files", async ({ page }) => 
   await page.goto("/library");
 
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
 
   const fileChooser = await chooser;
   expect(fileChooser.isMultiple()).toBe(true);
@@ -350,9 +350,7 @@ test("Add books opens a drop panel under the header; its toggle and Escape close
 
   await expect(addBooks(page)).toHaveAttribute("aria-expanded", "true");
   await expect(dropPanel(page)).toBeVisible();
-  await expect(
-    dropPanel(page).getByRole("button", { name: /^Choose (EPUB )?files/ }),
-  ).toBeVisible();
+  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeVisible();
   // A panel in the page, not a sheet over it.
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectNoSeriousAxeIssues(page);
@@ -372,9 +370,7 @@ test("Add books opens a drop panel under the header; its toggle and Escape close
   // And from inside the panel.
   await addBooks(page).click();
   await page.keyboard.press("Tab");
-  await expect(
-    dropPanel(page).getByRole("button", { name: /^Choose (EPUB )?files/ }),
-  ).toBeFocused();
+  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dropPanel(page)).toHaveCount(0);
   await expect(addBooks(page)).toBeFocused();

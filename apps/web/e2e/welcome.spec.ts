@@ -1,7 +1,7 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { isDesktop } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectDecorativeArtwork, holdSplash } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
 
@@ -117,7 +117,7 @@ test("“Add your first book” leads to the empty library with import options",
   await expect(
     page.getByRole("heading", { name: isDesktop(page) ? "Drop .epub files here" : "Add books" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Choose (EPUB )?files/ })).toBeVisible();
+  await expect(chooseFilesButton(page)).toBeVisible();
 });
 
 test("the splash leaves when the library has loaded, not on a timer", async ({ page }) => {
@@ -161,7 +161,7 @@ test("a cold start reaches a library of 100 Books within 1.5 s", async ({
   const setup = await first.newPage();
   await setup.goto("/library");
   const chooser = setup.waitForEvent("filechooser");
-  await setup.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(setup).click();
   await (await chooser).setFiles(epubCopies(100));
   await expect(setup.getByRole("status").filter({ hasText: "100 of 100 books added" })).toBeVisible(
     { timeout: 150_000 },

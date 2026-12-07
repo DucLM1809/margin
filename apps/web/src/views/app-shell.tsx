@@ -38,6 +38,9 @@ function tabOf(pathname: string): { tab: Tab; at: "page" | "section" } | null {
   return inLibrary ? { tab: "library", at: "section" } : null;
 }
 
+/** Which artboards the window takes: desktop from DESKTOP_MIN_WIDTH, phone below. */
+export type Layout = "desktop" | "phone";
+
 /**
  * Whether the window takes the desktop artboards (from DESKTOP_MIN_WIDTH) or
  * the phone ones, kept up to date as it is resized.

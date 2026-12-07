@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
+import { chooseFilesButton } from "./app-layout";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 
@@ -85,7 +86,7 @@ test("after one online visit, the app imports and reads a Book with the network 
 
   // Import a fixture.
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(TIME_MACHINE);
   await expect(page.getByText("1 of 1 book added")).toBeVisible();
   await page.getByRole("link", { name: "Go to library" }).click();

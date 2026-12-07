@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import { chooseFilesButton } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -18,7 +19,7 @@ const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText:
 async function importAndOpen(page: Page, file: string) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(file);
   await page.getByRole("link", { name: "Go to library" }).click();
   await books(page).getByRole("listitem").first().getByRole("link").click();
@@ -314,7 +315,7 @@ test.describe("a Book that can’t be opened", () => {
 
     // Importing the file again brings the Book back.
     const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+    await chooseFilesButton(page).click();
     await (await chooser).setFiles(TIME_MACHINE);
     await page.getByRole("link", { name: "Go to library" }).click();
     await expect(books(page).getByRole("listitem")).toHaveCount(1);

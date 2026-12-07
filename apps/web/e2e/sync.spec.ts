@@ -7,6 +7,7 @@ import { distance, fromHex } from "./pixels";
 import { IPHONE_SAFARI, newDevice, signIn } from "./devices";
 import { newAddress } from "./mail-sink";
 import { choose } from "./reading-controls";
+import { chooseFilesButton } from "./app-layout";
 
 // Two Devices on one Account: two isolated browser contexts, each with its own
 // storage and refresh cookie, signed in through the mail sink.
@@ -27,7 +28,7 @@ async function footerPage(page: Page): Promise<number> {
 async function importBook(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(NUMBERED);
   await page.getByRole("link", { name: "Go to library" }).click();
   const card = page.getByRole("list", { name: "Books" }).getByRole("listitem");

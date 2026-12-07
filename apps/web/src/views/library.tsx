@@ -166,6 +166,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
           <Button
             ref={addBooksToggle}
             className={desktop ? HEADER_BUTTON : PHONE_ADD_BUTTON}
+            // On a phone the round button has only its plus sign, and opens a sheet.
             aria-label={desktop ? undefined : t("library.addBooks")}
             aria-haspopup={desktop ? undefined : "dialog"}
             aria-expanded={adding}
@@ -177,20 +178,14 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
               closeAddBooks();
             }}
           >
-            <svg
-              aria-hidden="true"
-              width={desktop ? 18 : 22}
-              height={desktop ? 18 : 22}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={desktop ? 2.4 : 2.2}
-              strokeLinecap="round"
-              className={desktop ? "text-on-ink-2" : undefined}
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            {desktop ? t("library.addBooks") : null}
+            {desktop ? (
+              <>
+                <PlusIcon size={18} strokeWidth={2.4} className="text-on-ink-2" />
+                {t("library.addBooks")}
+              </>
+            ) : (
+              <PlusIcon size={22} strokeWidth={2.2} />
+            )}
           </Button>
         }
       />
@@ -598,8 +593,6 @@ function ContinueReading({ books }: { books: Book[] }) {
 
 /** One Book in the band; `tilt` is left out past the third, which the band never holds. */
 function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefined }) {
-  const page = book.progress?.page ?? 1;
-  const chapter = book.progress?.chapter ?? null;
   const titleId = `continue-${book.id}`;
   return (
     <li className={CONTINUE_ITEM}>
@@ -624,9 +617,7 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefin
             "m-0 truncate text-[13px] leading-4 text-on-forest-2 tabular-nums",
           )}
         >
-          {chapter === null
-            ? t("library.continue.page", { page, pageCount: book.pageCount })
-            : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
+          {placeText(book)}
         </p>
         {/* Kept when it hasn't been read yet, so the item stays one height. */}
         <p
@@ -690,8 +681,6 @@ const PHONE_CONTINUE_RESUME = "mt-auto h-[46px] self-stretch";
 
 /** Main's Continue reading card: the unfinished Book opened last, where its reader left it, and Resume. */
 function ContinueCard({ book }: { book: Book }) {
-  const page = book.progress?.page ?? 1;
-  const chapter = book.progress?.chapter ?? null;
   const titleId = `continue-${book.id}`;
   return (
     <PhoneContinueShell
@@ -707,11 +696,7 @@ function ContinueCard({ book }: { book: Book }) {
       >
         {book.title}
       </p>
-      <p className={cn(PHONE_CONTINUE_LINE, "tabular-nums")}>
-        {chapter === null
-          ? t("library.continue.page", { page, pageCount: book.pageCount })
-          : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
-      </p>
+      <p className={cn(PHONE_CONTINUE_LINE, "tabular-nums")}>{placeText(book)}</p>
       {/* Kept when it hasn't been read yet, so the card stays one height. */}
       <p className={PHONE_CONTINUE_LINE}>{book.lastRead ? lastReadText(book.lastRead) : null}</p>
       <BookProgress book={book} tone="forest" className="mt-1 h-4" />
@@ -728,6 +713,15 @@ function ContinueCard({ book }: { book: Book }) {
       </Link>
     </PhoneContinueShell>
   );
+}
+
+/** Where a Book's reader left it, such as "Chapter 2, page 14 of 276". */
+function placeText(book: Book): string {
+  const page = book.progress?.page ?? 1;
+  const chapter = book.progress?.chapter ?? null;
+  return chapter === null
+    ? t("library.continue.page", { page, pageCount: book.pageCount })
+    : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount });
 }
 
 /** Which Device a Book was last read on, as the band says it. */
@@ -948,7 +942,15 @@ function PhoneEmptyLibrary() {
   );
 }
 
-function PlusIcon({ size }: { size: number }) {
+function PlusIcon({
+  size,
+  strokeWidth = 2.2,
+  className,
+}: {
+  size: number;
+  strokeWidth?: number;
+  className?: string;
+}) {
   return (
     <svg
       aria-hidden="true"
@@ -957,8 +959,9 @@ function PlusIcon({ size }: { size: number }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.2"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
+      className={className}
     >
       <path d="M12 5v14M5 12h14" />
     </svg>
@@ -981,17 +984,7 @@ function EmptyShelf() {
             key={slot}
             className="flex aspect-[2/3] items-center justify-center rounded-cover border-2 border-dashed border-orange text-orange-ink"
           >
-            <svg
-              width="30"
-              height="30"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <PlusIcon size={30} />
           </div>
         ) : (
           <div

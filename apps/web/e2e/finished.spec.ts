@@ -4,6 +4,7 @@ import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { highlight, highlightBar, NUMBERED, tap } from "./highlighting";
+import { chooseFilesButton } from "./app-layout";
 
 const NO_COVER = path.resolve(
   import.meta.dirname,
@@ -27,7 +28,7 @@ const noteField = (page: Page, passage: string) =>
 async function importBooks(page: Page, files: string[]) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Choose (EPUB )?files/ }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
   await page.getByRole("link", { name: "Go to library" }).click();
   await expect(books(page)).toHaveCount(files.length);
