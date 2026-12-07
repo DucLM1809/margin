@@ -61,8 +61,10 @@ test("the switch turns Sync off on this Device, and stays off after a reload", a
   await syncSwitch(page).click();
 
   await expect(syncSwitch(page)).not.toBeChecked();
+  // The phone project's browser introduces itself as a phone.
+  const kind = test.info().project.use.isMobile ? "phone" : "computer";
   await expect(syncSection(page).getByRole("status")).toHaveText(
-    "Your books and notes stay on this computer only.",
+    `Your books and notes stay on this ${kind} only.`,
   );
   await expect(syncSection(page).getByRole("button", { name: "Sync now" })).toHaveCount(0);
   await expect(devicesList(page)).toHaveCount(0);

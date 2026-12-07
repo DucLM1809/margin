@@ -17,4 +17,5 @@ export {
 export { Skeleton, type SkeletonProps } from "./skeleton";
 export { Stepper, type StepperProps } from "./stepper";
 export { Switch, type SwitchProps } from "./switch";
+export { TabBar, type TabBarItem, type TabBarLinkProps, type TabBarProps } from "./tab-bar";
 export { Toast, ToastDetail, type ToastProps } from "./toast";

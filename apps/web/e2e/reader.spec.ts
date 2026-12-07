@@ -1,9 +1,11 @@
-import { expect, test, type Frame, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { isWide, settled } from "./reader-layout";
 import { mainAction, readFromDetail } from "./book-detail-page";
+import { bookFrame } from "./highlighting";
+import { firstVisibleLine, lineAfterTurn, visibleLines } from "./visible-lines";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -34,63 +36,6 @@ const footer = (page: Page) => page.getByRole("contentinfo");
 const libraryLink = (page: Page) => page.getByRole("link", { name: "Library", exact: true });
 const topBar = (page: Page) => page.getByRole("banner");
 const readerArea = (page: Page) => page.getByRole("main");
-
-/** The iframe holding the Book's current section. */
-async function bookFrame(page: Page): Promise<Frame> {
-  const current = () => page.frames().findLast((frame) => frame.url().startsWith("blob:"));
-  await expect.poll(() => current() !== undefined).toBe(true);
-  const frame = current();
-  if (!frame) throw new Error("No book frame");
-  return frame;
-}
-
-/**
- * Numbers of the numbered-lines fixture's lines that are on screen, with the
- * page x of each, in reading order. Empty while a section is being swapped in.
- */
-async function visibleLines(page: Page): Promise<{ n: number; x: number }[]> {
-  try {
-    const area = await readerArea(page).boundingBox();
-    const frame = await bookFrame(page);
-    const frameBox = await (await frame.frameElement()).boundingBox();
-    if (!area || !frameBox) return [];
-    const lines = await frame.evaluate(() =>
-      [...document.querySelectorAll("p[id^='line-']")].map((p) => {
-        const rect = p.getBoundingClientRect();
-        return { n: Number(p.id.slice("line-".length)), left: rect.left, right: rect.right };
-      }),
-    );
-    return lines
-      .map(({ n, left, right }) => ({ n, x: frameBox.x + (left + right) / 2 }))
-      .filter(({ x }) => x > area.x && x < area.x + area.width);
-  } catch {
-    // The frame was detached by a section change.
-    return [];
-  }
-}
-
-async function firstVisibleLine(page: Page): Promise<number> {
-  const seen = { line: 0 };
-  await expect
-    .poll(async () => {
-      seen.line = (await visibleLines(page))[0]?.n ?? 0;
-      return seen.line;
-    })
-    .toBeGreaterThan(0);
-  return seen.line;
-}
-
-/** Wait until the Screen's first line differs from `before`, and return it. */
-async function lineAfterTurn(page: Page, before: number): Promise<number> {
-  const seen = { line: 0 };
-  await expect
-    .poll(async () => {
-      seen.line = (await visibleLines(page))[0]?.n ?? 0;
-      return seen.line > 0 && seen.line !== before;
-    })
-    .toBe(true);
-  return seen.line;
-}
 
 /** How many columns of text are on screen: 2 for a Spread, 1 for a single Screen. */
 async function columnsOnScreen(page: Page): Promise<number> {

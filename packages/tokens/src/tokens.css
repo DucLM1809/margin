@@ -78,6 +78,9 @@
   --shape-chip: 20px;
   --shape-sheet: 28px;
 
+  /* The phone tab bar's height above the bottom safe area. */
+  --tab-bar-height: 64px;
+
   --motion-press: 140ms;
   --motion-favorite: 340ms;
   --motion-toast: 350ms;

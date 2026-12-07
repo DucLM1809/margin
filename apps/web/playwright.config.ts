@@ -24,6 +24,11 @@ export default defineConfig({
       name: "phone-width",
       use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 } },
     },
+    {
+      // The phone artboards' size (390 × 844), a phone's user agent and touch.
+      name: "phone",
+      use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } },
+    },
   ],
   webServer: [
     {

@@ -74,6 +74,7 @@ export const en = {
   "nav.library": "Library",
   "nav.notes": "Notes & highlights",
   "nav.settings": "Settings",
+  "nav.tab.notes": "Notes",
   "library.title": "Library",
   "library.empty.subtitle": "No books yet",
   "library.empty.dropTitle": "Drop .epub files here",
