@@ -30,15 +30,17 @@ model Account {
 /// A Device (CONTEXT.md) signed in to an Account. Signing out revokes it for good;
 /// signing in again registers a new one.
 model Device {
-  id         String    @id @default(uuid()) @db.Uuid
-  accountId  String    @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
+  accountId    String    @db.Uuid
   /// As the Device introduced itself, such as "Chrome on Mac".
-  name       String
+  name         String
   /// phone, tablet or computer (DeviceKind in @margin/core/api).
-  kind       String
-  createdAt  DateTime
-  lastSeenAt DateTime
-  revokedAt  DateTime?
+  kind         String
+  createdAt    DateTime
+  lastSeenAt   DateTime
+  /// When it last pushed or pulled, to within half a minute; null before it has.
+  lastSyncedAt DateTime?
+  revokedAt    DateTime?
 
   account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]

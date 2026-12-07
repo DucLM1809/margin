@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ACCOUNT_PATH,
   AUTH_PATHS,
   DeviceId,
   EmailAddress,
@@ -11,7 +12,15 @@ import type { Library } from "./library";
 import type { MarginDatabase, WriteQueue } from "./storage";
 
 /** Whether this Device is signed in to an Account, and as which address. */
-export type AccountState = { status: "signed-out" } | { status: "signed-in"; email: Email };
+export type AccountState =
+  /** Never signed in, or signed out here. */
+  | { status: "signed-out" }
+  /**
+   * Signed out from another Device (or its session ended there), learned on
+   * a request to the API since the library opened. Everything here stays.
+   */
+  | { status: "signed-out-elsewhere" }
+  | { status: "signed-in"; email: Email };
 
 /** How asking for a sign-in link went. */
 export type SignInLinkOutcome =
@@ -29,6 +38,17 @@ export type SignInOutcome =
   /** The link expired, was used already, or was never sent. */
   | { status: "link-not-valid" }
   /** The API couldn't be reached, or failed. */
+  | { status: "failed" };
+
+/** How deleting the Account went. */
+export type DeleteAccountOutcome =
+  /** Erased on the server, every Device signed out; everything on this Device stays. */
+  | { status: "deleted" }
+  /** This Device isn't signed in, or its session had ended: nothing was deleted from here. */
+  | { status: "signed-out" }
+  /** The API couldn't be reached; nothing was deleted, and this Device stays signed in. */
+  | { status: "offline" }
+  /** The API failed; nothing was deleted, and this Device stays signed in. */
   | { status: "failed" };
 
 /** What this Device keeps about its Account: settings key "account". */
@@ -53,6 +73,7 @@ export type Account = Pick<
   | "completeSignIn"
   | "checkAccount"
   | "signOut"
+  | "deleteAccount"
 >;
 
 /** What answered a request made for the signed-in Device. */
@@ -66,7 +87,7 @@ export type AuthorizedResponse =
 
 /** A request to the API, below its base path. */
 export type ApiRequest =
-  { method: "GET"; path: string } | { method: "POST"; path: string; body: unknown };
+  { method: "GET" | "DELETE"; path: string } | { method: "POST"; path: string; body: unknown };
 
 /** The session of the signed-in Device, for the Library's own requests to the API (Sync). */
 export interface ApiSession {
@@ -135,16 +156,20 @@ export async function openAccount({
     return parsed.success ? parsed.data : null;
   }
 
-  async function forget(): Promise<void> {
+  /** Forget the session: signed out here, or (the API says) elsewhere. */
+  async function forget(where: "here" | "elsewhere"): Promise<void> {
     epoch++;
     session = null;
     deviceId = null;
     await write(() => db.settings.delete("account"));
-    if (state.status !== "signed-out") setState({ status: "signed-out" });
+    if (where === "here" && state.status !== "signed-out") setState({ status: "signed-out" });
+    if (where === "elsewhere" && state.status === "signed-in") {
+      setState({ status: "signed-out-elsewhere" });
+    }
   }
 
   async function refresh(): Promise<AccountState> {
-    if (state.status === "signed-out") return state;
+    if (state.status !== "signed-in") return state;
     const started = epoch;
     const response = await inTurn(async () => {
       // Another tab may have refreshed while this one waited its turn; the
@@ -154,7 +179,7 @@ export async function openAccount({
     });
     if (started !== epoch || response === null) return state;
     if (response.status === 401) {
-      await forget();
+      await forget("elsewhere");
       return state;
     }
     const refreshed = response.ok ? await sessionIn(response) : null;
@@ -163,7 +188,7 @@ export async function openAccount({
   }
 
   function checkAccount(): Promise<AccountState> {
-    if (state.status === "signed-out") return Promise.resolve(state);
+    if (state.status !== "signed-in") return Promise.resolve(state);
     checking ??= refresh().finally(() => {
       checking = null;
     });
@@ -182,13 +207,13 @@ export async function openAccount({
     try {
       return await fetch(`${apiBase}${request.path}`, {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-        ...(request.method === "GET"
-          ? { method: "GET", headers: { authorization } }
-          : {
+        ...(request.method === "POST"
+          ? {
               method: "POST",
               headers: { authorization, "content-type": "application/json" },
               body: JSON.stringify(request.body),
-            }),
+            }
+          : { method: request.method, headers: { authorization } }),
       });
     } catch {
       return null;
@@ -202,7 +227,7 @@ export async function openAccount({
       // A second try, with a refreshed session, when the API refuses the token.
       for (let attempt = 1; ; attempt++) {
         if (!session || session.expiresAt - Date.now() <= REFRESH_MARGIN) await checkAccount();
-        if (state.status === "signed-out") return { status: "signed-out" };
+        if (state.status !== "signed-in") return { status: "signed-out" };
         const current = session;
         if (!current) return { status: "unreachable" };
         const response = await send({ request, accessToken: current.accessToken });
@@ -268,7 +293,17 @@ export async function openAccount({
     async signOut() {
       // Signed out here whether or not the API hears of it.
       await post({ path: AUTH_PATHS.logout });
-      await forget();
+      await forget("here");
+    },
+
+    async deleteAccount() {
+      if (state.status !== "signed-in") return { status: "signed-out" };
+      const answer = await apiSession.request({ method: "DELETE", path: ACCOUNT_PATH });
+      if (answer.status !== "answered") return unanswered(answer);
+      if (!answer.response.ok) return { status: "failed" };
+      // The API has signed out every Device, this one with them.
+      await forget("here");
+      return { status: "deleted" };
     },
   };
   return { account, session: apiSession };
@@ -279,4 +314,20 @@ async function inTurn<T>(task: () => Promise<T>): Promise<T> {
   // Without Web Locks (older browsers), tabs refresh as they please.
   if (typeof navigator.locks === "undefined") return task();
   return navigator.locks.request(REFRESH_LOCK, task);
+}
+
+/** How a request the API didn't answer ends. */
+export function unanswered(
+  answer: Exclude<AuthorizedResponse, { status: "answered" }>,
+): { status: "signed-out" } | { status: "offline" } {
+  switch (answer.status) {
+    case "signed-out":
+      return { status: "signed-out" };
+    case "unreachable":
+      return { status: "offline" };
+    default: {
+      const _exhaustive: never = answer;
+      return _exhaustive;
+    }
+  }
 }

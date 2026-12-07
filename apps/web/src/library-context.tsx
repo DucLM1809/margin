@@ -7,6 +7,7 @@ import {
   type Library,
   type QueuedImport,
   type ReadingSettings,
+  type SyncStatus,
 } from "@margin/core";
 import {
   createContext,
@@ -81,6 +82,8 @@ export interface LibraryState {
   markWelcomed: () => void;
   /** Whether this Device is signed in to an Account, kept up to date. */
   account: AccountState;
+  /** What Sync is doing on this Device, kept up to date. */
+  syncStatus: SyncStatus;
 }
 
 async function readShelf(library: Library): Promise<Shelf> {
@@ -287,6 +290,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [openedLibrary]);
 
   const account = useAccount(openedLibrary);
+  const syncStatus = useSyncStatus(openedLibrary);
 
   const shelfLoad = useMemo((): ShelfLoad => {
     switch (shelf.status) {
@@ -324,6 +328,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             changeReadingSettings,
             markWelcomed,
             account,
+            syncStatus,
           },
         };
       default: {
@@ -343,6 +348,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     changeReadingSettings,
     markWelcomed,
     account,
+    syncStatus,
   ]);
 
   if (!load) return <Splash />;
@@ -358,6 +364,17 @@ function useAccount(library: Library | undefined): AccountState {
     [library],
   );
   return useSyncExternalStore(subscribe, () => library?.account() ?? SIGNED_OUT);
+}
+
+const SYNC_SIGNED_OUT: SyncStatus = { kind: "signed-out" };
+
+/** The open library's Sync status, kept up to date; signed out until it opens. */
+function useSyncStatus(library: Library | undefined): SyncStatus {
+  const subscribe = useCallback(
+    (onChange: () => void) => library?.onSyncStatusChange(onChange) ?? (() => {}),
+    [library],
+  );
+  return useSyncExternalStore(subscribe, () => library?.syncStatus() ?? SYNC_SIGNED_OUT);
 }
 
 /** Whether the library opened or failed to; for views that show the failure. */

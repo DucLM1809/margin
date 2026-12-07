@@ -82,7 +82,7 @@ describe("the Account", () => {
     expect(await reopened.checkAccount()).toEqual({ status: "signed-in", email });
   });
 
-  it("is signed out on reopening once this Device's session has ended", async () => {
+  it("is signed out elsewhere on reopening once this Device's session has ended", async () => {
     const name = `test-${crypto.randomUUID()}`;
     const first = await freshLibrary(name);
     await signIn(first);
@@ -92,8 +92,8 @@ describe("the Account", () => {
 
     const reopened = await freshLibrary(name);
 
-    expect(await reopened.checkAccount()).toEqual({ status: "signed-out" });
-    expect(reopened.account()).toEqual({ status: "signed-out" });
+    expect(await reopened.checkAccount()).toEqual({ status: "signed-out-elsewhere" });
+    expect(reopened.account()).toEqual({ status: "signed-out-elsewhere" });
   });
 
   it("is signed out by Sign out, which keeps every Book, Highlight, Note and Bookmark", async () => {

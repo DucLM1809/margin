@@ -7,7 +7,7 @@ import {
   EmailAddress,
   type SessionResponse,
 } from "@margin/core/api";
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { HttpStatus, Inject, Injectable, Logger } from "@nestjs/common";
 import { AccountId } from "../account-id";
 import type { Clock } from "../clock";
 import { Database } from "../database";
@@ -15,6 +15,7 @@ import type { Env } from "../env";
 import type { Mailer } from "../mail";
 import type { Prisma } from "../generated/prisma/client";
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from "./access-token";
+import { refused } from "../http";
 import { revokeDevice } from "../sync/change-log";
 import { REFRESH_TOKEN_LIFETIME } from "./refresh-cookie";
 import { hashOf, ipKeyOf, newSecret } from "./secrets";
@@ -219,6 +220,22 @@ export class AuthService {
   }
 
   /**
+   * Erase an Account: every row it has in every table (they go with the
+   * Account), and the sign-in links sent to its address. Its Devices go too,
+   * so every one of their tokens is refused from now on. The address can sign
+   * in again, to a new, empty Account.
+   */
+  async deleteAccount(accountId: AccountId): Promise<void> {
+    await this.database.forSignIn().$transaction(async (db) => {
+      const account = await db.account.findUnique({ where: { id: accountId } });
+      if (!account) return;
+      await db.account.delete({ where: { id: accountId } });
+      await db.magicLink.deleteMany({ where: { email: account.email } });
+    });
+    this.logger.log({ message: "Account deleted", accountId });
+  }
+
+  /**
    * The Account and Device an `Authorization: Bearer` header's access token
    * speaks for, or null when there is none, it isn't valid (or has expired),
    * or its Device has been signed out.
@@ -236,6 +253,16 @@ export class AuthService {
       .forAccount({ accountId: claims.accountId, tombstones: "hidden" })
       .device.findFirst({ where: { id: claims.deviceId, revokedAt: null }, select: { id: true } });
     return device ? claims : null;
+  }
+
+  /**
+   * Who a request's `Authorization` header speaks for (see `authorize`), or
+   * a 401 that tells the Device to refresh, and sign in again if that fails.
+   */
+  async signedIn(header: string | undefined): Promise<AccessClaims> {
+    const claims = await this.authorize(header);
+    if (!claims) throw refused({ error: "unauthorized", status: HttpStatus.UNAUTHORIZED });
+    return claims;
   }
 
   private async session({

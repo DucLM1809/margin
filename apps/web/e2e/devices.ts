@@ -1,0 +1,43 @@
+import { expect, type Browser, type Page } from "@playwright/test";
+import { lastLink } from "./mail-sink";
+
+// Devices on one Account: each a browser context of its own, with its own
+// storage and refresh cookie, signed in through the mail sink.
+
+/** How Safari on an iPhone introduces itself. */
+export const IPHONE_SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+/**
+ * A new Device: a browser context of its own, at a desktop width unless
+ * given another. One given a user agent introduces itself by it, as another
+ * kind of Device.
+ */
+export async function newDevice({
+  browser,
+  baseURL,
+  userAgent,
+  viewport = { width: 1280, height: 800 },
+}: {
+  browser: Browser;
+  baseURL: string;
+  userAgent?: string;
+  viewport?: { width: number; height: number };
+}) {
+  const context = await browser.newContext({
+    baseURL,
+    viewport,
+    ...(userAgent ? { userAgent } : {}),
+  });
+  return context.newPage();
+}
+
+/** Sign a Device in as `email` through the emailed link. */
+export async function signIn(page: Page, email: string) {
+  await page.goto("/sign-in");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("button", { name: "Send link" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeVisible();
+  await page.goto(await lastLink(page, email));
+  await expect(page).toHaveURL("/library");
+}

@@ -28,8 +28,9 @@ export class Database implements OnModuleDestroy {
 
   /**
    * The unscoped client, for sign-in only: it finds the Account from an
-   * address or a token, before there is an Account to scope to. Everything
-   * else goes through `forAccount`.
+   * address or a token, before there is an Account to scope to; and for
+   * deleting an Account, which isn't a row an Account owns. Everything else
+   * goes through `forAccount`.
    */
   forSignIn(): PrismaClient {
     return this.#client;

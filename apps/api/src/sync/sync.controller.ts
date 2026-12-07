@@ -6,7 +6,6 @@ import {
   type PushResponse,
 } from "@margin/core/api";
 import { Controller, Get, HttpCode, HttpStatus, Inject, Post, Req } from "@nestjs/common";
-import type { AccessClaims } from "../auth/access-token";
 import { AuthService } from "../auth/auth.service";
 import { parseInput, refused } from "../http";
 import { SyncService } from "./sync.service";
@@ -31,7 +30,7 @@ export class SyncController {
   @Post()
   @HttpCode(HttpStatus.OK)
   async push(@Req() request: SyncRequest): Promise<PushResponse> {
-    const claims = await this.signedIn(request);
+    const claims = await this.auth.signedIn(request.headers.authorization);
     const body = parseInput({ schema: PushRequest, input: request.body });
     const outcome = await this.sync.push({ claims, request: body });
     if (outcome.status === "conflict") {
@@ -43,15 +42,8 @@ export class SyncController {
   /** `GET /sync?since=`: the Account's changes after the cursor, a page at a time. */
   @Get()
   async pull(@Req() request: SyncRequest): Promise<PullResponse> {
-    const claims = await this.signedIn(request);
+    const claims = await this.auth.signedIn(request.headers.authorization);
     const query = parseInput({ schema: PullQuery, input: request.query });
     return this.sync.pull({ claims, query });
-  }
-
-  /** Who the request's access token speaks for, or a 401. */
-  private async signedIn(request: SyncRequest): Promise<AccessClaims> {
-    const claims = await this.auth.authorize(request.headers.authorization);
-    if (!claims) throw refused({ error: "unauthorized", status: HttpStatus.UNAUTHORIZED });
-    return claims;
   }
 }

@@ -1,7 +1,10 @@
 import { Module, type DynamicModule } from "@nestjs/common";
+import { AccountController } from "./auth/account.controller";
 import { AuthController } from "./auth/auth.controller";
 import { AUTH_CONTEXT, AuthService, type AuthContext } from "./auth/auth.service";
 import { Database } from "./database";
+import { DevicesController } from "./devices/devices.controller";
+import { DevicesService } from "./devices/devices.service";
 import { HealthController } from "./health.controller";
 import { SyncController } from "./sync/sync.controller";
 import { SyncService } from "./sync/sync.service";
@@ -18,12 +21,19 @@ export class AppModule {
     return {
       module: AppModule,
       imports: modules,
-      controllers: [HealthController, AuthController, SyncController],
+      controllers: [
+        HealthController,
+        AuthController,
+        AccountController,
+        SyncController,
+        DevicesController,
+      ],
       providers: [
         { provide: Database, useFactory: () => new Database(context.env) },
         { provide: AUTH_CONTEXT, useValue: context },
         AuthService,
         SyncService,
+        DevicesService,
       ],
     };
   }

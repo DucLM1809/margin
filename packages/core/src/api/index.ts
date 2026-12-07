@@ -6,6 +6,7 @@ export const API_BASE_PATH = "/api/v1";
 
 export {
   ACCESS_TOKEN_LIFETIME,
+  ACCOUNT_PATH,
   API_ERRORS,
   ApiError,
   AUTH_PATHS,
@@ -22,6 +23,7 @@ export {
   SIGN_IN_LINK_TOKEN,
   VerifyRequest,
 } from "./auth";
+export { AccountDevice, DeviceParams, DEVICES_PATH, DevicesResponse } from "./devices";
 export { HealthResponse } from "./health";
 export {
   BOOK_TEXT_LIMIT,

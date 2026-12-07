@@ -1,11 +1,13 @@
 import {
   openAccount,
   type AccountState,
+  type DeleteAccountOutcome,
   type SignInLinkOutcome,
   type SignInOutcome,
 } from "./account";
+import { accountDevices, type DeviceSignOutOutcome, type DevicesOutcome } from "./account-devices";
 import { API_BASE_PATH } from "./api";
-import type { EmailAddress } from "./api/auth";
+import type { DeviceId, EmailAddress } from "./api/auth";
 import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
 import { generatedCover, type Book, type BookStatus, type Chapter, type LastRead } from "./book";
@@ -45,7 +47,7 @@ import {
   SHARED_READING_SETTINGS,
   type ReadingSettings,
 } from "./settings";
-import { startSync, type SyncedChange, type SyncOutcome } from "./sync";
+import { startSync, type SyncedChange, type SyncOutcome, type SyncStatus } from "./sync";
 import {
   bookFileKey,
   coverFileKey,
@@ -247,6 +249,25 @@ export interface Library {
    * and Reading position stays on the Device.
    */
   signOut(): Promise<void>;
+  /**
+   * The Account's signed-in Devices, as the API knows them: each named as it
+   * introduced itself ("Chrome on Mac"), with its kind and when it last
+   * synced; this one first and marked, then the one that synced last.
+   */
+  devices(): Promise<DevicesOutcome>;
+  /**
+   * Sign another of the Account's Devices out. It learns on its next
+   * request to the API, and keeps everything on it.
+   */
+  signOutDevice(deviceId: DeviceId): Promise<DeviceSignOutOutcome>;
+  /**
+   * Delete the Account: the server's copy of its Books, Reading positions,
+   * Highlights, Notes and Bookmarks is erased and every Device is signed out,
+   * this one at once and the others on their next request to the API. Every
+   * record stays on each Device; signing in again with the address starts a
+   * new, empty Account, into which each Device's library merges.
+   */
+  deleteAccount(): Promise<DeleteAccountOutcome>;
   /** A Book's cover image, or null when it has a Generated cover or is removed. */
   cover(bookId: string): Promise<Blob | null>;
   /**
@@ -261,9 +282,22 @@ export interface Library {
    * Account's other Devices, after any run already under way. Sync also runs
    * on its own while signed in: when something here changes, every 5 seconds
    * while the tab is visible, and when the window regains focus or the
-   * network returns.
+   * network returns; never while the Sync switch is off.
    */
   syncNow(): Promise<SyncOutcome>;
+  /** What Sync is doing on this Device now. */
+  syncStatus(): SyncStatus;
+  /**
+   * Call `listener` with the Sync status now and whenever it changes, until
+   * the returned function is called.
+   */
+  onSyncStatusChange(listener: (status: SyncStatus) => void): () => void;
+  /**
+   * Turn Sync on or off on this Device; it stays so when the library is
+   * reopened. Off, nothing is sent or received, and changes made here keep
+   * being recorded; turned on, Sync catches up at once.
+   */
+  setSyncSwitch(on: boolean): Promise<void>;
   /**
    * Call `listener` whenever Sync changes something here: a Book from another
    * Device, a Book taking the id the Account knows it by, a Reading position
@@ -311,7 +345,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   });
   // Renew the session in the background: the library works without it.
   void account.checkAccount().catch(() => {});
-  const sync = startSync({
+  const sync = await startSync({
     db,
     name,
     session,
@@ -651,6 +685,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
 
   return {
     ...account,
+    ...accountDevices(session),
     async books() {
       return inAddedOrder(await listBooks());
     },
@@ -1031,6 +1066,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     syncNow: () => sync.syncNow(),
     onSyncedChanges: (listener) => sync.onSyncedChanges(listener),
+    syncStatus: () => sync.syncStatus(),
+    onSyncStatusChange: (listener) => sync.onSyncStatusChange(listener),
+    setSyncSwitch: (on) => sync.setSyncSwitch(on),
     close() {
       sync.stop();
       db.close();

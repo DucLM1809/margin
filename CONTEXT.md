@@ -91,12 +91,12 @@ _Avoid_: Backup, download
 ## Sync
 
 **Account**:
-The user's identity for Sync, signed in with a link sent to their email; Margin works fully without one.
+The user's identity for Sync, signed in with a link sent to their email; Margin works fully without one. Deleting it erases Margin's copy of everything that syncs and signs out every Device, each keeping its own records; the address can then sign in to a new, empty Account.
 _Avoid_: Profile, login (as a noun)
 
 **Device**:
-One phone, tablet or computer running Margin (each browser on it is a Device of its own); once signed in to the Account, it takes part in Sync. Signing out takes it off the Account; signing in again joins it as a new Device.
+One phone, tablet or computer running Margin (each browser on it is a Device of its own); once signed in to the Account, it takes part in Sync. Signing out takes it off the Account; signing in again joins it as a new Device. Another Device can sign it out too: it learns on its next request to the API, and keeps everything on it.
 
 **Sync**:
-Moving Book metadata, Reading positions, Bookmarks, Highlights, Collections and settings between the user's Devices; the EPUB file itself never leaves the Device.
+Moving Book metadata, Reading positions, Bookmarks, Highlights, Collections and settings between the user's Devices; the EPUB file itself never leaves the Device. The "Keep devices in step" switch pauses it on one Device: changes made there wait, and go once it is on again.
 _Avoid_: Backup, cloud library

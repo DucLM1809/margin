@@ -27,6 +27,13 @@ export const AUTH_PATHS = {
 } as const;
 
 /**
+ * `DELETE /account`: erase the Account of the access token's Device, every
+ * record of it on the server, and sign out every one of its Devices (204).
+ * Its address can sign in again, to a new, empty Account.
+ */
+export const ACCOUNT_PATH = "/account";
+
+/**
  * Where a sign-in link opens the web app. The token travels in the fragment,
  * which browsers never send to a server or in a Referer.
  */
@@ -99,6 +106,8 @@ export const API_ERRORS = [
   "unauthorized",
   /** A Reading position pushed for a Book the Account doesn't know, or an id already used by another Book. */
   "conflict",
+  /** No such Device signed in on the Account. */
+  "not-found",
 ] as const;
 export const ApiError = z.object({ error: z.enum(API_ERRORS) });
 export type ApiError = z.infer<typeof ApiError>;

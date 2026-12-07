@@ -12,6 +12,8 @@ export interface TestDevice {
   goOffline(): Promise<void>;
   /** Requests reach the API again, and the window hears that the network is back. */
   goOnline(): Promise<void>;
+  /** Requests reach an API that fails them all (503), until `goOnline`. */
+  breakApi(): Promise<void>;
 }
 
 /**
@@ -24,7 +26,7 @@ export async function freshDevice(): Promise<TestDevice> {
   const name = `test-${id}`;
   const apiBase = `/devices/${id}/api/v1`;
   const library = await freshLibrary(name, { apiBase });
-  const setNetwork = async (state: "online" | "offline") => {
+  const setNetwork = async (state: "online" | "offline" | "failing") => {
     const response = await fetch(`/__test/devices/${id}/network/${state}`, { method: "POST" });
     if (!response.ok) throw new Error(`Couldn't take ${id} ${state}`);
   };
@@ -33,6 +35,7 @@ export async function freshDevice(): Promise<TestDevice> {
     name,
     apiBase,
     goOffline: () => setNetwork("offline"),
+    breakApi: () => setNetwork("failing"),
     async goOnline() {
       await setNetwork("online");
       window.dispatchEvent(new Event("online"));
