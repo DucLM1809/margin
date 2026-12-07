@@ -7,6 +7,11 @@ import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
 import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
+import {
+  parseDeviceReadingSettings,
+  parseReadingSettings,
+  unchangedSharedSettings,
+} from "./settings";
 
 export interface BookRecord extends Omit<Book, "progress" | "lastRead"> {
   /** Media type of the cover image in the file store, when the Book has one. */
@@ -129,8 +134,16 @@ export type HighlightRecord = Highlight &
 
 /** A setting stored by key. */
 export type SettingRecord =
-  /** The Reading settings; the value is parsed on the way out, as an older version may have saved it. */
+  /**
+   * The Reading settings that belong to this Device (text size, line spacing
+   * and margins); parsed on the way out, as an older version may have saved them.
+   */
   | { key: "reading"; value: unknown }
+  /**
+   * The Reading settings shared across the Account's Devices (theme, typeface
+   * and page-turn style), each with the change it holds; parsed on the way out.
+   */
+  | { key: "sharedReading"; value: unknown }
   /** Present once the welcome has been shown on this Device. */
   | { key: "welcomed"; value: true }
   /** The Account this Device is signed in to, and its Device id; parsed on the way out. */
@@ -292,6 +305,21 @@ export function openDatabase(name: string): MarginDatabase {
           if (isObject(book) && !("onOtherDevices" in book)) book.onOtherDevices = false;
         }),
     );
+  // Reading settings split: theme, typeface and page-turn style sync, kept
+  // apart with the change each holds (none yet: changed on no Device, so the
+  // Account's win and nothing waits to sync); the rest stay this Device's.
+  db.version(12)
+    .stores({})
+    .upgrade(async (tx) => {
+      const settings = tx.table<SettingRecord, string>("settings");
+      const stored = await settings.get("reading");
+      if (!stored) return;
+      const all = parseReadingSettings(stored.value);
+      await settings.bulkPut([
+        { key: "reading", value: parseDeviceReadingSettings(all) },
+        { key: "sharedReading", value: unchangedSharedSettings(all) },
+      ]);
+    });
   return db;
 }
 

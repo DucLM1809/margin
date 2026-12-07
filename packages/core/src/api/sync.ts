@@ -4,8 +4,9 @@ import { DeviceId, DeviceKind } from "./auth";
 // Sync (#85): a Device pushes what changed on it and pulls what changed on the
 // Account's other Devices. A pull answers with each changed record as the
 // server now keeps it. Books' identity, Favorite and Book status, Reading
-// positions, Highlights with their Notes, Bookmarks, and which Devices hold
-// each Book's file sync so far; the other records arrive with later slices.
+// positions, Highlights with their Notes, Bookmarks, which Devices hold each
+// Book's file, and the shared Reading settings sync so far; the other records
+// arrive with later slices.
 
 /** Where a Device pushes its changes (POST) and pulls the Account's (GET), below the API's base path. */
 export const SYNC_PATH = "/sync";
@@ -229,11 +230,58 @@ export type SyncedBookmark = PushedBookmark;
 export const PushedBookOnDevice = z.object({ bookId: z.uuid(), held: z.boolean() });
 export type PushedBookOnDevice = z.infer<typeof PushedBookOnDevice>;
 
+/** Reader themes: Day, Paper and Night. */
+export const READER_THEMES = ["day", "paper", "night"] as const;
+
+/** Reading faces: Literata, Source Serif, Atkinson Hyperlegible. */
+export const TYPEFACES = ["literata", "source-serif", "atkinson"] as const;
+
+/**
+ * How a Page turn looks, as it syncs: the reader's engine (@margin/epub) owns
+ * the styles, which the API doesn't load; a Library test checks the two agree.
+ */
+export const SYNCED_PAGE_TURN_STYLES = ["fade", "none"] as const;
+
+/**
+ * The shared Reading settings, each with its value as a Device changed it:
+ * theme, typeface and page-turn style are one set across an Account's
+ * Devices, newest change winning setting by setting (see CONTEXT.md). Text
+ * size, line spacing and margins belong to each Device and never sync.
+ */
+const SHARED_SETTING_SCHEMAS = [
+  z.object({ setting: z.literal("theme"), value: z.enum(READER_THEMES) }),
+  z.object({ setting: z.literal("typeface"), value: z.enum(TYPEFACES) }),
+  z.object({ setting: z.literal("pageTurn"), value: z.enum(SYNCED_PAGE_TURN_STYLES) }),
+] as const;
+
+/** A change a Device made to one shared Reading setting, with when it was made. The pushing Device made it. */
+export const PushedReadingSetting = z.discriminatedUnion("setting", [
+  SHARED_SETTING_SCHEMAS[0].extend({ updatedAt: Time }),
+  SHARED_SETTING_SCHEMAS[1].extend({ updatedAt: Time }),
+  SHARED_SETTING_SCHEMAS[2].extend({ updatedAt: Time }),
+]);
+export type PushedReadingSetting = z.infer<typeof PushedReadingSetting>;
+
+/** A shared Reading setting's name. */
+export type SharedReadingSetting = PushedReadingSetting["setting"];
+
+/**
+ * A shared Reading setting as the server keeps it for an Account: the newest
+ * change any Device made to it. One no Device has changed isn't kept.
+ */
+export const SyncedReadingSetting = z.discriminatedUnion("setting", [
+  SHARED_SETTING_SCHEMAS[0].extend(ChangeStamp.shape),
+  SHARED_SETTING_SCHEMAS[1].extend(ChangeStamp.shape),
+  SHARED_SETTING_SCHEMAS[2].extend(ChangeStamp.shape),
+]);
+export type SyncedReadingSetting = z.infer<typeof SyncedReadingSetting>;
+
 /**
  * `POST /sync`: the changes a Device made, applied in one transaction: all of
  * them or none. Books, Reading positions, Highlights and Bookmarks travel
  * whole, Books' Favorites and statuses and Highlights' colours and Notes a
- * field at a time, and whether the Device holds each Book's file. A Book
+ * field at a time, whether the Device holds each Book's file, and its
+ * changes to the shared Reading settings, a setting at a time. A Book
  * change's, Reading position's, Highlight's, Bookmark's or Book on Device's
  * Book must be in the push or already known to the Account, and a Highlight
  * change's Highlight likewise.
@@ -247,6 +295,7 @@ export const PushRequest = z.object({
   highlightChanges: z.array(PushedHighlightChange).max(PUSH_LIMIT).default([]),
   bookmarks: z.array(PushedBookmark).max(PUSH_LIMIT).default([]),
   booksOnDevice: z.array(PushedBookOnDevice).max(PUSH_LIMIT).default([]),
+  readingSettings: z.array(PushedReadingSetting).max(PUSH_LIMIT).default([]),
 });
 export type PushRequest = z.infer<typeof PushRequest>;
 
@@ -258,8 +307,8 @@ export type BookIdChange = z.infer<typeof BookIdChange>;
  * What a push did besides storing the records: the Account's cursor after
  * it, the Books the server keeps under another id (the Device rewrites them),
  * and the records it kept instead of the changes pushed: Books, Reading
- * positions and Highlights holding newer ones, and Highlights and Bookmarks
- * deleted on another Device.
+ * positions, Highlights and shared Reading settings holding newer ones, and
+ * Highlights and Bookmarks deleted on another Device.
  */
 export const PushResponse = z.object({
   cursor: SyncCursor,
@@ -268,6 +317,7 @@ export const PushResponse = z.object({
   readingPositions: z.array(SyncedReadingPosition),
   highlights: z.array(SyncedHighlight),
   bookmarks: z.array(SyncedBookmark),
+  readingSettings: z.array(SyncedReadingSetting),
 });
 export type PushResponse = z.infer<typeof PushResponse>;
 
@@ -287,6 +337,7 @@ export const PullResponse = z.object({
   readingPositions: z.array(SyncedReadingPosition),
   highlights: z.array(SyncedHighlight),
   bookmarks: z.array(SyncedBookmark),
+  readingSettings: z.array(SyncedReadingSetting),
   cursor: SyncCursor,
   more: z.boolean(),
 });
@@ -294,7 +345,7 @@ export type PullResponse = z.infer<typeof PullResponse>;
 
 /**
  * Whether one change wins over another to the same thing (a Reading
- * position, or one field of a Book or Highlight): the newer, or, made in the same
+ * position, one field of a Book or Highlight, or a shared Reading setting): the newer, or, made in the same
  * millisecond, the one from the larger Device id, so every Device and the
  * server settle a tie the same way.
  */

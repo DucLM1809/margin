@@ -14,12 +14,14 @@ import {
   type PushedHighlight,
   type PushedHighlightChange,
   type PushedReadingPosition,
+  type PushedReadingSetting,
   type PushRequest,
   type SyncedBook,
   type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
+  type SyncedReadingSetting,
 } from "@margin/core/api";
 import { describe, expect, it } from "vitest";
 import { startTestApi, type TestApi } from "./support/api";
@@ -293,6 +295,19 @@ function bookmark(bookId: string): SyncedBookmark {
   };
 }
 
+/** A change a Device made to its theme, at TIME unless given another time. */
+function theme(
+  value: Extract<PushedReadingSetting, { setting: "theme" }>["value"],
+  updatedAt = TIME,
+): PushedReadingSetting {
+  return { setting: "theme", value, updatedAt };
+}
+
+/** A shared Reading setting as a pull answers with it, changed on `on`. */
+function syncedSetting(pushedSetting: PushedReadingSetting, on: Device): SyncedReadingSetting {
+  return { ...pushedSetting, deviceId: deviceIdOf(on) };
+}
+
 async function errorOf(response: Response) {
   return ApiError.parse(await response.json()).error;
 }
@@ -393,6 +408,7 @@ describe("POST /sync and GET /sync", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
       cursor,
       more: false,
     });
@@ -428,6 +444,7 @@ describe("Accounts", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
       cursor: 0,
       more: false,
     });
@@ -487,6 +504,7 @@ describe("a push", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
       cursor: 0,
       more: false,
     });
@@ -608,6 +626,7 @@ describe("a Reading position", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
     });
   });
 });
@@ -769,6 +788,7 @@ describe("a Book's Favorite and Book status", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
     });
   });
 
@@ -1051,5 +1071,107 @@ describe("a Book on a Device", () => {
     await post({ api, path: "/auth/logout", body: {}, headers: { cookie: laptop.cookie } });
 
     expect((await pulled(phone, { since: cursor })).books).toEqual([synced(shared, laptop)]);
+  });
+});
+
+describe("a shared Reading setting", () => {
+  it("pushed by one Device is pulled by the other", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const typeface: PushedReadingSetting = {
+      setting: "typeface",
+      value: "source-serif",
+      updatedAt: TIME,
+    };
+    const pageTurn: PushedReadingSetting = { setting: "pageTurn", value: "none", updatedAt: TIME };
+
+    await pushed(laptop, { readingSettings: [theme("night"), typeface, pageTurn] });
+
+    expect((await pulled(phone)).readingSettings).toEqual(
+      expect.arrayContaining([
+        syncedSetting(theme("night"), laptop),
+        syncedSetting(typeface, laptop),
+        syncedSetting(pageTurn, laptop),
+      ]),
+    );
+  });
+
+  it("keeps each Device's change to a different setting, whatever order they are pushed in", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const typeface: PushedReadingSetting = {
+      setting: "typeface",
+      value: "atkinson",
+      updatedAt: TIME + 2 * MINUTE,
+    };
+
+    await pushed(phone, { readingSettings: [typeface] });
+    await pushed(laptop, { readingSettings: [theme("day", TIME + MINUTE)] });
+
+    const { readingSettings } = await pulled(phone);
+    expect(readingSettings).toHaveLength(2);
+    expect(readingSettings).toEqual(
+      expect.arrayContaining([
+        syncedSetting(typeface, phone),
+        syncedSetting(theme("day", TIME + MINUTE), laptop),
+      ]),
+    );
+  });
+
+  it("keeps the newest change, answering an older push with the setting as kept", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+
+    await pushed(phone, { readingSettings: [theme("night", TIME + 2 * MINUTE)] });
+    const response = await pushed(laptop, { readingSettings: [theme("day", TIME + MINUTE)] });
+
+    const kept = syncedSetting(theme("night", TIME + 2 * MINUTE), phone);
+    expect(response.readingSettings).toEqual([kept]);
+    expect((await pulled(laptop)).readingSettings).toEqual([kept]);
+  });
+
+  it("changed in the same millisecond on two Devices goes to the larger Device id", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+
+    await pushed(laptop, { readingSettings: [theme("day")] });
+    await pushed(phone, { readingSettings: [theme("night")] });
+
+    const [winner, value] = laptop.deviceId > phone.deviceId ? [laptop, "day"] : [phone, "night"];
+    expect((await pulled(laptop)).readingSettings).toEqual([
+      { setting: "theme", value, updatedAt: TIME, deviceId: deviceIdOf(winner) },
+    ]);
+  });
+
+  it("isn't logged again when the same change is pushed again", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const first = await pushed(laptop, { readingSettings: [theme("night")] });
+
+    const again = await pushed(laptop, { readingSettings: [theme("night")] });
+
+    expect(again.cursor).toBe(first.cursor);
+    expect(again.readingSettings).toEqual([]);
+  });
+
+  it("is refused with a value Margin doesn't offer", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+
+    const response = await push(laptop, {
+      readingSettings: [{ setting: "theme", value: "sepia", updatedAt: TIME }],
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("belongs to its Account alone", async () => {
+    const api = await startTestApi();
+    const [laptop] = await twoDevices(api);
+    const stranger = await signIn(api);
+
+    await pushed(laptop, { readingSettings: [theme("night")] });
+
+    expect((await pulled(stranger)).readingSettings).toEqual([]);
   });
 });

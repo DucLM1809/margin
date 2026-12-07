@@ -1,15 +1,16 @@
 import { PAGE_TURN_STYLES, type PageTurnStyle } from "@margin/epub";
+import { z } from "zod";
+import { DeviceId } from "./api/auth";
+import { READER_THEMES, TYPEFACES, type SharedReadingSetting } from "./api/sync";
+import type { FieldChange } from "./storage";
 
 /** Text sizes the reader offers, in CSS px. */
 export const TEXT_SIZES = [15, 16, 17, 18, 20, 22, 24] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
 
-/** Reading faces: Literata, Source Serif, Atkinson Hyperlegible. */
-export const TYPEFACES = ["literata", "source-serif", "atkinson"] as const;
+// Reading faces and reader themes: the shared settings' choices travel in Sync.
+export { READER_THEMES, TYPEFACES } from "./api/sync";
 export type Typeface = (typeof TYPEFACES)[number];
-
-/** Reader themes: Day, Paper and Night. */
-export const READER_THEMES = ["day", "paper", "night"] as const;
 export type ReaderTheme = (typeof READER_THEMES)[number];
 
 export const LINE_SPACINGS = ["compact", "normal", "airy"] as const;
@@ -21,7 +22,11 @@ export type Margins = (typeof MARGINS)[number];
 // How a Page turn looks: the reader's engine owns the styles it can show.
 export { PAGE_TURN_STYLES, type PageTurnStyle } from "@margin/epub";
 
-/** The user's one set of Reading settings, applied to every Book (see CONTEXT.md). */
+/**
+ * The user's Reading settings, applied to every Book (see CONTEXT.md): theme,
+ * typeface and page-turn style are one set across Devices; text size, line
+ * spacing and margins belong to this Device.
+ */
 export interface ReadingSettings {
   textSize: TextSize;
   typeface: Typeface;
@@ -102,5 +107,129 @@ export function parseReadingSettings(stored: unknown): ReadingSettings {
     }),
     margins: pick({ choices: MARGINS, key: "margins", fallback: defaults.margins }),
     pageTurn: pick({ choices: PAGE_TURN_STYLES, key: "pageTurn", fallback: defaults.pageTurn }),
+  };
+}
+
+/** The Reading settings that are one set across the Account's Devices, and sync. */
+export const SHARED_READING_SETTINGS = [
+  "theme",
+  "typeface",
+  "pageTurn",
+] as const satisfies readonly SharedReadingSetting[];
+
+/** The Reading settings that belong to this Device and never sync. */
+export type DeviceReadingSettings = Omit<ReadingSettings, SharedReadingSetting>;
+
+/** This Device's own Reading settings from stored data, any value Margin doesn't offer at its default. */
+export function parseDeviceReadingSettings(stored: unknown): DeviceReadingSettings {
+  const { textSize, lineSpacing, margins } = parseReadingSettings(stored);
+  return { textSize, lineSpacing, margins };
+}
+
+/** A change made on no Device: any change made on one wins over it. */
+const UNCHANGED: FieldChange = { at: 0, madeOn: { kind: "this-device" } };
+
+const StoredChange = z.object({
+  at: z.number().int().nonnegative(),
+  madeOn: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("this-device") }),
+    z.object({ kind: z.literal("other-device"), deviceId: DeviceId }),
+  ]),
+}) satisfies z.ZodType<FieldChange>;
+
+/** One shared setting as stored: its value and the change it holds; at its default, unchanged, when damaged. */
+function storedSetting<Choices extends readonly [string, ...string[]]>({
+  choices,
+  fallback,
+}: {
+  choices: Choices;
+  fallback: Choices[number];
+}) {
+  return z
+    .object({ value: z.enum(choices), change: StoredChange })
+    .catch({ value: fallback, change: UNCHANGED });
+}
+
+/**
+ * The shared Reading settings as stored (settings key "sharedReading"), each
+ * with the change it holds, so Sync keeps the newest change to each.
+ */
+const StoredSharedReadingSettings = z.object({
+  theme: storedSetting({ choices: READER_THEMES, fallback: DEFAULT_READING_SETTINGS.theme }),
+  typeface: storedSetting({ choices: TYPEFACES, fallback: DEFAULT_READING_SETTINGS.typeface }),
+  pageTurn: storedSetting({
+    choices: PAGE_TURN_STYLES,
+    fallback: DEFAULT_READING_SETTINGS.pageTurn,
+  }),
+}) satisfies z.ZodType<Record<SharedReadingSetting, unknown>>;
+export type SharedReadingSettings = z.infer<typeof StoredSharedReadingSettings>;
+
+/**
+ * The shared Reading settings from stored data: any value Margin doesn't
+ * offer, or none stored, at its default, changed on no Device.
+ */
+export function parseSharedReadingSettings(stored: unknown): SharedReadingSettings {
+  return StoredSharedReadingSettings.parse(
+    typeof stored === "object" && stored !== null ? stored : {},
+  );
+}
+
+/** Shared Reading settings with these values, each changed on no Device: as a Device kept them before they synced. */
+export function unchangedSharedSettings(
+  settings: Pick<ReadingSettings, SharedReadingSetting>,
+): SharedReadingSettings {
+  return {
+    theme: { value: settings.theme, change: UNCHANGED },
+    typeface: { value: settings.typeface, change: UNCHANGED },
+    pageTurn: { value: settings.pageTurn, change: UNCHANGED },
+  };
+}
+
+/**
+ * Shared Reading settings with each one brought from another Device taken
+ * as changed on no Device: they belong to the Account the Device was signed
+ * in to then, perhaps not the one it joins now, whose settings then win.
+ */
+export function withoutOtherDevicesChanges(shared: SharedReadingSettings): SharedReadingSettings {
+  const keep = <Setting extends { change: FieldChange }>(setting: Setting): Setting =>
+    setting.change.madeOn.kind === "this-device" ? setting : { ...setting, change: UNCHANGED };
+  return {
+    theme: keep(shared.theme),
+    typeface: keep(shared.typeface),
+    pageTurn: keep(shared.pageTurn),
+  };
+}
+
+/** The Reading settings this Device applies: its own, and the shared ones' values. */
+export function readingSettingsOf({
+  device,
+  shared,
+}: {
+  device: DeviceReadingSettings;
+  shared: SharedReadingSettings;
+}): ReadingSettings {
+  return {
+    ...device,
+    theme: shared.theme.value,
+    typeface: shared.typeface.value,
+    pageTurn: shared.pageTurn.value,
+  };
+}
+
+/** The Reading settings that differ between two sets: those `to` changes from `from`. */
+export function changedReadingSettings({
+  from,
+  to,
+}: {
+  from: ReadingSettings;
+  to: ReadingSettings;
+}): Partial<ReadingSettings> {
+  return {
+    ...(to.textSize === from.textSize ? {} : { textSize: to.textSize }),
+    ...(to.typeface === from.typeface ? {} : { typeface: to.typeface }),
+    ...(to.theme === from.theme ? {} : { theme: to.theme }),
+    ...(to.lineSpacing === from.lineSpacing ? {} : { lineSpacing: to.lineSpacing }),
+    ...(to.margins === from.margins ? {} : { margins: to.margins }),
+    ...(to.pageTurn === from.pageTurn ? {} : { pageTurn: to.pageTurn }),
   };
 }

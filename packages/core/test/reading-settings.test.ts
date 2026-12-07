@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { SYNCED_PAGE_TURN_STYLES } from "../src/api";
 import {
+  changedReadingSettings,
   DEFAULT_READING_SETTINGS,
   LINE_SPACINGS,
   MARGINS,
@@ -30,6 +32,10 @@ describe("Reading settings", () => {
     expect(LINE_SPACINGS).toEqual(["compact", "normal", "airy"]);
     expect(MARGINS).toEqual(["narrow", "normal", "wide"]);
     expect(PAGE_TURN_STYLES).toEqual(["fade", "none"]);
+  });
+
+  it("offer the page-turn styles Sync carries, and only those", () => {
+    expect(SYNCED_PAGE_TURN_STYLES).toEqual(PAGE_TURN_STYLES);
   });
 
   it("turn line spacing and margins into line heights and widths", () => {
@@ -70,6 +76,28 @@ describe("Reading settings", () => {
     expect(await again.readingSettings()).toEqual(CHANGED);
   });
 
+  it("change only the settings given, the rest staying as they were", async () => {
+    const library = await freshLibrary();
+    await library.saveReadingSettings(CHANGED);
+
+    await library.saveReadingSettings({ textSize: 16 });
+    await library.saveReadingSettings({ theme: "day" });
+
+    expect(await library.readingSettings()).toEqual({ ...CHANGED, textSize: 16, theme: "day" });
+  });
+
+  it("tell which settings one set changes from another", () => {
+    expect(
+      changedReadingSettings({
+        from: DEFAULT_READING_SETTINGS,
+        to: { ...DEFAULT_READING_SETTINGS, theme: "night", margins: "wide" },
+      }),
+    ).toEqual({ theme: "night", margins: "wide" });
+    expect(
+      changedReadingSettings({ from: DEFAULT_READING_SETTINGS, to: DEFAULT_READING_SETTINGS }),
+    ).toEqual({});
+  });
+
   it("keep the last of several quick saves", async () => {
     const library = await freshLibrary();
 
@@ -85,12 +113,19 @@ describe("Reading settings", () => {
     const library = await freshLibrary(name);
     await library.saveReadingSettings(CHANGED);
     library.close();
-    await overwriteStored(name, {
-      textSize: 19,
-      typeface: "comic-sans",
-      theme: "night",
-      lineSpacing: 2,
-      pageTurn: "curl",
+    await overwriteStored({
+      name,
+      key: "reading",
+      value: { textSize: 19, lineSpacing: 2, margins: "wide" },
+    });
+    await overwriteStored({
+      name,
+      key: "sharedReading",
+      value: {
+        theme: { value: "night", change: { at: 1, madeOn: { kind: "this-device" } } },
+        typeface: { value: "comic-sans", change: { at: 1, madeOn: { kind: "this-device" } } },
+        pageTurn: "curl",
+      },
     });
 
     const again = await freshLibrary(name);
@@ -98,12 +133,52 @@ describe("Reading settings", () => {
     expect(await again.readingSettings()).toEqual({
       ...DEFAULT_READING_SETTINGS,
       theme: "night",
+      margins: "wide",
     });
+  });
+
+  it("record a change to the theme, typeface or page-turn style as waiting to sync, one per setting", async () => {
+    const library = await freshLibrary();
+
+    await library.saveReadingSettings({ ...DEFAULT_READING_SETTINGS, theme: "night" });
+    await library.saveReadingSettings({
+      ...DEFAULT_READING_SETTINGS,
+      theme: "night",
+      typeface: "atkinson",
+      pageTurn: "none",
+    });
+
+    expect(await library.pendingChanges()).toMatchObject([
+      { entity: "readingSetting", id: "theme", kind: "put" },
+      { entity: "readingSetting", id: "typeface", kind: "put" },
+      { entity: "readingSetting", id: "pageTurn", kind: "put" },
+    ]);
+  });
+
+  it("don't wait to sync a change to text size, line spacing or margins: they belong to this Device", async () => {
+    const library = await freshLibrary();
+
+    await library.saveReadingSettings({
+      ...DEFAULT_READING_SETTINGS,
+      textSize: 24,
+      lineSpacing: "compact",
+      margins: "narrow",
+    });
+
+    expect(await library.pendingChanges()).toEqual([]);
   });
 });
 
-/** Replace the stored Reading settings with raw data, as an older or damaged copy might hold. */
-async function overwriteStored(name: string, value: unknown): Promise<void> {
+/** Replace a stored setting with raw data, as an older or damaged copy might hold. */
+async function overwriteStored({
+  name,
+  key,
+  value,
+}: {
+  name: string;
+  key: string;
+  value: unknown;
+}): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(name);
     request.onsuccess = () => resolve(request.result);
@@ -112,7 +187,7 @@ async function overwriteStored(name: string, value: unknown): Promise<void> {
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction("settings", "readwrite");
-      transaction.objectStore("settings").put({ key: "reading", value });
+      transaction.objectStore("settings").put({ key, value });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("write failed"));
     });

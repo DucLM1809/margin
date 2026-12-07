@@ -88,13 +88,14 @@ test("Delete signs out this Device and the others, each keeping its books", asyn
   await expectNoSeriousAxeIssues(page);
   await page.goto("/library");
   await expect(books(page)).toHaveCount(1);
-  // The other Device learns on its next request to the API, and says so.
-  await other.goto("/library");
+  // The other Device, open on its library, learns on its next request to the
+  // API (Sync asks every few seconds) and says so. Not reloaded first: the
+  // notice is for the page that learned it.
   await expect(
     other.getByRole("status").filter({
       hasText: "This device was signed out. Your books and notes are still here.",
     }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await expect(books(other)).toHaveCount(1);
   await other.goto("/settings");
   await expect(accountSection(other).getByRole("link", { name: "Sign in" })).toBeVisible();

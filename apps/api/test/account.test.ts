@@ -147,6 +147,7 @@ async function pushEverything(device: Device): Promise<void> {
       },
     ],
     booksOnDevice: [{ bookId, held: true }],
+    readingSettings: [{ setting: "theme", value: "night", updatedAt: TIME }],
   };
   const response = await post({ api: device.api, path: "/sync", body, headers: bearer(device) });
   expect(response.status).toBe(200);
@@ -306,6 +307,7 @@ describe("DELETE /account", () => {
       readingPositions: [],
       highlights: [],
       bookmarks: [],
+      readingSettings: [],
       cursor: 0,
       more: false,
     });

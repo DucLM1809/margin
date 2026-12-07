@@ -19,11 +19,12 @@ model Account {
   email     String   @unique
   createdAt DateTime @default(now())
 
-  devices       Device[]
-  refreshTokens RefreshToken[]
-  books         Book[]
-  changeCounter ChangeCounter?
-  changes       ChangeLog[]
+  devices         Device[]
+  refreshTokens   RefreshToken[]
+  books           Book[]
+  changeCounter   ChangeCounter?
+  changes         ChangeLog[]
+  readingSettings ReadingSetting[]
 }
 
 /// A Device (CONTEXT.md) signed in to an Account. Signing out revokes it for good;
@@ -98,6 +99,8 @@ enum ChangeEntity {
   readingPosition
   highlight
   bookmark
+  /// The Account's shared Reading settings, by the Account's id.
+  readingSettings
 }
 
 /// One change to an Account's records: which record changed, in order. A
@@ -252,4 +255,28 @@ model BookOnDevice {
 
   @@id([accountId, bookId, deviceId])
   @@index([deviceId])
+}
+
+/// The shared Reading settings (CONTEXT.md): one set across an Account's Devices.
+enum SharedReadingSetting {
+  theme
+  typeface
+  pageTurn
+}
+
+/// One of an Account's shared Reading settings: the newest change any Device
+/// made to it (ties go to the larger Device id), with when and on which Device
+/// it was made. A setting no Device has changed has no row. Text size, line
+/// spacing and margins belong to each Device and are never stored here.
+model ReadingSetting {
+  accountId String               @db.Uuid
+  setting   SharedReadingSetting
+  /// One of the setting's choices, as pushed (PushedReadingSetting in @margin/core/api).
+  value     String
+  updatedAt DateTime
+  deviceId  String               @db.Uuid
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, setting])
 }

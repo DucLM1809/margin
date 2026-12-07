@@ -1,4 +1,5 @@
 import {
+  changedReadingSettings,
   openLibrary,
   type AccountState,
   type Book,
@@ -238,16 +239,45 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [openedLibrary, refresh],
   );
 
+  // Apply the theme, typeface or page-turn style chosen on another Device as
+  // Sync brings it: every open view follows these settings.
+  useEffect(() => {
+    if (!openedLibrary) return;
+    return openedLibrary.onSyncedChanges((changes) => {
+      if (!changes.some((change) => change.kind === "reading-settings")) return;
+      void openedLibrary
+        .readingSettings()
+        .then(({ theme, typeface, pageTurn }) => {
+          // Only the shared ones: a text size changed here meanwhile stays.
+          setOpening((current) =>
+            current.status === "open"
+              ? {
+                  ...current,
+                  readingSettings: { ...current.readingSettings, theme, typeface, pageTurn },
+                }
+              : current,
+          );
+        })
+        .catch((error: unknown) => reportError(error));
+    });
+  }, [openedLibrary]);
+
+  const shownSettings = opening.status === "open" ? opening.readingSettings : undefined;
   const changeReadingSettings = useCallback(
     (readingSettings: ReadingSettings) => {
-      if (!openedLibrary) throw new Error("The library is not open yet");
+      if (!openedLibrary || !shownSettings) throw new Error("The library is not open yet");
+      // Only what the reader changed: the controls may still show a setting
+      // Sync has just replaced, which must not be saved over the newer one.
+      const change = changedReadingSettings({ from: shownSettings, to: readingSettings });
       setOpening((current) =>
-        current.status === "open" ? { ...current, readingSettings } : current,
+        current.status === "open"
+          ? { ...current, readingSettings: { ...current.readingSettings, ...change } }
+          : current,
       );
       // Not waited for: the library saves in order, so the last change wins.
-      void openedLibrary.saveReadingSettings(readingSettings).catch(() => {});
+      void openedLibrary.saveReadingSettings(change).catch(() => {});
     },
-    [openedLibrary],
+    [openedLibrary, shownSettings],
   );
 
   const markWelcomed = useCallback(() => {

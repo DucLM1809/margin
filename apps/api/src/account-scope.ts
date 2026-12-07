@@ -22,6 +22,7 @@ export const ACCOUNT_SCOPED_MODELS: Partial<Record<Prisma.ModelName, ScopedModel
   ReadingPosition: { tombstones: false },
   Highlight: { tombstones: true },
   Bookmark: { tombstones: true },
+  ReadingSetting: { tombstones: false },
 };
 
 const scopedModels = new Map<string, ScopedModel>(Object.entries(ACCOUNT_SCOPED_MODELS));
