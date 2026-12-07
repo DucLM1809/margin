@@ -33,8 +33,8 @@ export const SPREAD_MIN_WIDTH = 1024;
 
 /**
  * Window width (px) from which the web app takes the desktop artboards: the
- * sidebar beside each screen. Narrower, it takes the phone artboards (ADR-0005):
- * a tab bar under each screen. The reader below it is always a single Screen.
+ * sidebar beside each view. Narrower, it takes the phone artboards (ADR-0005):
+ * a tab bar under each view, and the reader always shows a single Screen.
  */
 export const DESKTOP_MIN_WIDTH = 768;
 

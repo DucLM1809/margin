@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DESKTOP_MIN_WIDTH, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
-import { NUMBERED } from "./highlighting";
+import { importAndOpenDetail } from "./highlighting";
 import { firstVisibleLine, lineAfterTurn, visibleLines } from "./visible-lines";
 
 // The app frame: a tab bar below 768 px (the phone artboards), the sidebar from 768 px.
@@ -21,23 +21,21 @@ async function currentTabs(page: Page) {
   );
 }
 
-/** Expect the tab bar, with `name` the current tab and no other. */
-async function expectCurrentTab(page: Page, name: (typeof TABS)[number]) {
-  await expect(tab(page, name)).toHaveAttribute("aria-current", "page");
-  expect(await currentTabs(page)).toEqual(TABS.map((t) => [t, t === name ? "page" : null]));
+/**
+ * Expect the tab bar, with `name` the current tab and no other: at its own
+ * page ("page"), or at a page within its section ("true").
+ */
+async function expectCurrentTab(
+  page: Page,
+  { name, at = "page" }: { name: (typeof TABS)[number]; at?: "page" | "true" },
+) {
+  await expect(tab(page, name)).toHaveAttribute("aria-current", at);
+  expect(await currentTabs(page)).toEqual(TABS.map((t) => [t, t === name ? at : null]));
 }
 
 /** Import the numbered-lines Book and open its detail page; returns the page's path. */
-async function importAndOpenDetail(page: Page): Promise<string> {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
-  await (await chooser).setFiles(NUMBERED);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
-  await expect(books).toHaveCount(1);
-  await books.getByRole("link").click();
-  await expect(page).toHaveURL(/\/book\/[\w-]+$/);
+async function openDetail(page: Page): Promise<string> {
+  await importAndOpenDetail(page);
   return new URL(page.url()).pathname;
 }
 
@@ -51,21 +49,21 @@ test.describe("below 768 px", () => {
   }) => {
     await page.goto("/library");
     await expect(nav(page).getByRole("link")).toHaveText(TABS);
-    await expectCurrentTab(page, "Library");
+    await expectCurrentTab(page, { name: "Library" });
     // No sidebar: its Notes link has the longer name.
     await expect(page.getByRole("link", { name: "Notes & highlights" })).toHaveCount(0);
 
     await tab(page, "Notes").click();
     await expect(page).toHaveURL("/notes");
-    await expectCurrentTab(page, "Notes");
+    await expectCurrentTab(page, { name: "Notes" });
 
     await tab(page, "Settings").click();
     await expect(page).toHaveURL("/settings");
-    await expectCurrentTab(page, "Settings");
+    await expectCurrentTab(page, { name: "Settings" });
 
     await tab(page, "Library").click();
     await expect(page).toHaveURL("/library");
-    await expectCurrentTab(page, "Library");
+    await expectCurrentTab(page, { name: "Library" });
   });
 
   test("the tab bar sits at the bottom of the window, its tabs at least 44 px", async ({
@@ -89,12 +87,12 @@ test.describe("below 768 px", () => {
   test("Book detail and Finished mark Library; the reader and Search have no tab bar", async ({
     page,
   }) => {
-    const detail = await importAndOpenDetail(page);
-    await expectCurrentTab(page, "Library");
+    const detail = await openDetail(page);
+    await expectCurrentTab(page, { name: "Library", at: "true" });
 
     await page.getByRole("button", { name: "Mark as finished" }).click();
     await expect(page).toHaveURL(`${detail}/finished`);
-    await expectCurrentTab(page, "Library");
+    await expectCurrentTab(page, { name: "Library", at: "true" });
 
     await page.goto(detail);
     await mainAction(page).click();
@@ -106,8 +104,8 @@ test.describe("below 768 px", () => {
     await expect(nav(page)).toHaveCount(0);
   });
 
-  test("the screens with the tab bar have no serious axe-core issues", async ({ page }) => {
-    await importAndOpenDetail(page);
+  test("the views with the tab bar have no serious axe-core issues", async ({ page }) => {
+    await openDetail(page);
     await expectNoSeriousAxeIssues(page);
     await page.getByRole("button", { name: "Mark as finished" }).click();
     await expect(page).toHaveURL(/\/finished$/);
@@ -142,16 +140,16 @@ test.describe("resizing across 768 px", () => {
     test.skip(test.info().project.name !== "desktop", "Sets its own window width");
   });
 
-  test("keeps the route and what the screen holds", async ({ page }) => {
+  test("keeps the route and what the view holds", async ({ page }) => {
     await page.setViewportSize({ width: DESKTOP_MIN_WIDTH, height: 900 });
     // The search field shows once the library holds a Book.
-    await importAndOpenDetail(page);
+    await openDetail(page);
     await page.goto("/library");
     const search = page.getByRole("searchbox", { name: "Search titles and authors" });
     await search.fill("fox");
 
     await page.setViewportSize({ width: DESKTOP_MIN_WIDTH - 1, height: 900 });
-    await expectCurrentTab(page, "Library");
+    await expectCurrentTab(page, { name: "Library" });
     await expect(page).toHaveURL("/library");
     await expect(search).toHaveValue("fox");
 
@@ -161,9 +159,26 @@ test.describe("resizing across 768 px", () => {
     await expect(search).toHaveValue("fox");
   });
 
+  test("keeps a confirm open on Book detail", async ({ page }) => {
+    await page.setViewportSize({ width: DESKTOP_MIN_WIDTH, height: 900 });
+    const detail = await openDetail(page);
+    await page.getByRole("button", { name: "Remove from library" }).click();
+    const confirm = page.getByRole("group", { name: /^Remove Numbered Lines/ });
+    await expect(confirm).toBeVisible();
+
+    await page.setViewportSize({ width: DESKTOP_MIN_WIDTH - 1, height: 900 });
+    await expectCurrentTab(page, { name: "Library", at: "true" });
+    await expect(page).toHaveURL(detail);
+    await expect(confirm).toBeVisible();
+
+    await page.setViewportSize({ width: DESKTOP_MIN_WIDTH, height: 900 });
+    await expect(page.getByRole("complementary")).toBeVisible();
+    await expect(confirm).toBeVisible();
+  });
+
   test("keeps the Reading position", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 900 });
-    const detail = await importAndOpenDetail(page);
+    const detail = await openDetail(page);
     await mainAction(page).click();
     await expect(footer(page)).toContainText("Page ");
     let line = await firstVisibleLine(page);

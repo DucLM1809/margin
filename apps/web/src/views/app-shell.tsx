@@ -18,6 +18,8 @@ export const TITLE_HEADING =
 
 type Tab = "library" | "notes" | "settings";
 
+const TABS = ["library", "notes", "settings"] as const satisfies readonly Tab[];
+
 const TAB_PATHS: Record<Tab, string> = {
   library: "/library",
   notes: "/notes",
@@ -25,23 +27,23 @@ const TAB_PATHS: Record<Tab, string> = {
 };
 
 /**
- * The tab a phone screen sits under: Library also covers Adding books, Book
- * detail and Finished. None for screens outside the three (the library error).
+ * The tab a path sits under: each tab's own page, and in Library's section
+ * Adding books, Book detail and Finished. None elsewhere (the start, where a
+ * library that failed to open says so).
  */
-function tabOf(pathname: string): Tab | null {
-  if (matchPath("/notes", pathname)) return "notes";
-  if (matchPath("/settings", pathname)) return "settings";
-  const underLibrary = ["/library", "/import", "/book/:id/*"].some((pattern) =>
-    matchPath(pattern, pathname),
-  );
-  return underLibrary ? "library" : null;
+function tabOf(pathname: string): { tab: Tab; at: "page" | "section" } | null {
+  const own = TABS.find((tab) => matchPath(TAB_PATHS[tab], pathname));
+  if (own) return { tab: own, at: "page" };
+  const inLibrary = ["/import", "/book/:id/*"].some((pattern) => matchPath(pattern, pathname));
+  return inLibrary ? { tab: "library", at: "section" } : null;
 }
 
 /**
  * The app frame: from DESKTOP_MIN_WIDTH the desktop artboards' left sidebar
  * beside the current view (stacking above it on a narrow desktop window);
  * narrower, the phone artboards' tab bar under it. The view keeps its place
- * in the tree either way, so crossing the threshold keeps what it holds.
+ * in the tree either way (each frame's own part leaves an empty slot when it
+ * isn't shown), so crossing the threshold keeps what the view holds.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useMediaQuery(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
@@ -112,12 +114,8 @@ function PhoneTabBar() {
       label={t("nav.main")}
       link={RouterLink}
       className="sticky bottom-0 z-10"
-      items={items.map(({ tab, label, icon }) => ({
-        href: TAB_PATHS[tab],
-        label,
-        icon,
-        current: tab === current,
-      }))}
+      items={items.map(({ tab, label, icon }) => ({ href: TAB_PATHS[tab], label, icon }))}
+      current={current ? { href: TAB_PATHS[current.tab], at: current.at } : null}
     />
   );
 }
