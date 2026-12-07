@@ -5,6 +5,7 @@ import { expectNoSeriousAxeIssues } from "./axe";
 import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 import { readFromDetail } from "./book-detail-page";
+import { chooseFilesButton } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -21,7 +22,7 @@ const THEMES = {
 async function importBook(page: Page, file: string) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(file);
   // Choosing files opens the import queue; go back once the Book is added.
   await page.getByRole("link", { name: "Go to library" }).click();

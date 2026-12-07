@@ -2,6 +2,7 @@ import { expect, test, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import { chooseFilesButton } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -11,7 +12,7 @@ const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 async function importBook(page: Page, file: string) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(file);
   // Choosing files opens the import queue; go back once the Book is added.
   await page.getByRole("link", { name: "Go to library" }).click();

@@ -1,11 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { artworkAnimation, expectDecorativeArtwork, holdSplash } from "./first-launch";
+import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 async function expectEmptyLibrary(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
   await expect(page.getByText("No books yet")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Drop .epub files here" })).toBeVisible();
+  // The desktop artboards' drop zone, or the phone's Add books (LibraryEmpty).
+  const ways = isDesktop(page) ? "Drop .epub files here" : "Add books";
+  await expect(page.getByRole("heading", { name: ways })).toBeVisible();
 }
 
 test("the library starts empty, with Library current in the navigation", async ({ page }) => {

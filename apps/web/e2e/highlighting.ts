@@ -2,6 +2,7 @@ import { expect, type Frame, type Page } from "@playwright/test";
 import path from "node:path";
 import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { readFromDetail } from "./book-detail-page";
+import { chooseFilesButton } from "./app-layout";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 /** A Book of numbered lines, "Line n. The quick brown fox jumps over the lazy dog.", each `p#line-n`. */
@@ -11,7 +12,7 @@ export const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 export async function importAndOpenDetail(page: Page) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(NUMBERED);
   await page.getByRole("link", { name: "Go to library" }).click();
   const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");

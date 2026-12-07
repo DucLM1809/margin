@@ -5,7 +5,7 @@ import { Link, useLocation } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
-import { AppShell, TITLE_HEADING } from "./app-shell";
+import { AppShell, TITLE_HEADING, useDesktopLayout, type Layout } from "./app-shell";
 import { Cover } from "./cover";
 import { LeftOut, parseImportRouteState, useEpubDrop } from "./drop-zone";
 
@@ -14,48 +14,94 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 /**
  * DesktopImporting, "Adding books": the import queue as a table, one row per
  * file, under a header with the summary and the way back to the library. The
- * whole screen takes more dropped .epub files.
+ * whole screen takes more dropped .epub files. On a phone (Importing) the
+ * header has a back link above it, Go to library stays at the bottom of the
+ * window in place of the tab bar, and the rows stack.
  */
 export function ImportView() {
+  const desktop = useDesktopLayout();
   const { imports } = useLibrary();
   const { leftOut: initialLeftOut } = parseImportRouteState(useLocation().state);
   const { dragging, leftOut, dropTarget } = useEpubDrop(initialLeftOut);
   const added = imports.filter((item) => item.status === "added").length;
   const toLibrary = useRef<HTMLAnchorElement>(null);
 
+  // Always in the page, so screen readers hear the summary change.
+  const summary = (
+    <p
+      role="status"
+      className={cn(
+        "m-0 min-h-[1.1em] font-hand leading-[1.1] text-orange-ink",
+        desktop ? "mt-2.5 text-2xl" : "mt-2 text-[22px]",
+      )}
+    >
+      {imports.length > 0
+        ? tPlural(
+            { key: "import.summary", count: imports.length },
+            { added, total: imports.length },
+          )
+        : null}
+    </p>
+  );
+
   return (
     <div {...dropTarget}>
-      <AppShell>
-        <header className="flex flex-wrap items-end gap-4">
-          <div className="mr-auto flex min-w-0 flex-col">
-            <h1 className={TITLE_HEADING}>{t("import.title")}</h1>
-            {/* Always in the page, so screen readers hear the summary change. */}
-            <p
-              role="status"
-              className="m-0 mt-2.5 min-h-[1.1em] font-hand text-2xl leading-[1.1] text-orange-ink"
+      <AppShell phoneFooter={<PhoneFooter toLibrary={toLibrary} />}>
+        {desktop ? (
+          <header className="flex flex-wrap items-end gap-4">
+            <div className="mr-auto flex min-w-0 flex-col">
+              <h1 className={TITLE_HEADING}>{t("import.title")}</h1>
+              {summary}
+            </div>
+            <Link
+              ref={toLibrary}
+              to="/library"
+              className={cn(buttonVariants({ size: "hand" }), "no-underline")}
             >
-              {imports.length > 0
-                ? tPlural(
-                    { key: "import.summary", count: imports.length },
-                    { added, total: imports.length },
-                  )
-                : null}
-            </p>
+              {t("import.toLibrary")}
+            </Link>
+          </header>
+        ) : (
+          <div className="-mt-6 flex flex-col gap-2">
+            <Link
+              to="/library"
+              aria-label={t("import.back")}
+              className="-ml-3 flex size-11 items-center justify-center rounded-full text-ink hover:bg-hover"
+            >
+              <svg
+                aria-hidden="true"
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </Link>
+            <header className="flex flex-col">
+              <h1
+                className={cn(TITLE_HEADING, "text-[42px] leading-[1.02] [overflow-wrap:anywhere]")}
+              >
+                {t("import.title")}
+              </h1>
+              {summary}
+            </header>
           </div>
-          <Link
-            ref={toLibrary}
-            to="/library"
-            className={cn(buttonVariants({ size: "hand" }), "no-underline")}
-          >
-            {t("import.toLibrary")}
-          </Link>
-        </header>
+        )}
 
         <LeftOut names={leftOut} className="max-w-none" />
 
         {imports.length > 0 ? (
           <>
-            <ImportQueue imports={imports} fallbackFocus={toLibrary} />
+            <ImportQueue
+              imports={imports}
+              fallbackFocus={toLibrary}
+              layout={desktop ? "desktop" : "phone"}
+            />
             <p className="m-0 text-base leading-normal text-ink-2">{t("import.leaveNote")}</p>
           </>
         ) : (
@@ -73,6 +119,21 @@ export function ImportView() {
   );
 }
 
+/** Importing's Go to library, kept at the bottom of the window on a phone. */
+function PhoneFooter({ toLibrary }: { toLibrary: RefObject<HTMLAnchorElement | null> }) {
+  return (
+    <div className="sticky bottom-0 z-10 border-t border-line bg-paper px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
+      <Link
+        ref={toLibrary}
+        to="/library"
+        className={cn(buttonVariants({ size: "hand" }), "w-full no-underline")}
+      >
+        {t("import.toLibrary")}
+      </Link>
+    </div>
+  );
+}
+
 /**
  * One row's grid: the cover slot, then the Book, its status and its action.
  * On a narrow table the status and action go under the Book, and the last of
@@ -83,15 +144,64 @@ const ROW =
 /** Under the Book on a narrow table, in its own column on a wide one. */
 const NARROW_UNDER_BOOK = "col-start-2 @min-[640px]:col-start-auto";
 
+/**
+ * How the queue looks in each layout. On a phone (Importing) every row is the
+ * narrow one: the cover beside the Book, its status and its action, one under
+ * the other, in the phone's type sizes.
+ */
+const QUEUE: Record<
+  Layout,
+  {
+    table: string;
+    headers: string;
+    row: string;
+    cover: string;
+    book: string;
+    title: string;
+    author: string;
+    underBook: string;
+    status: string;
+    remove: { className: string; label: MessageKey };
+  }
+> = {
+  desktop: {
+    table: "border-t-[3px] border-ink",
+    headers: "@max-[640px]:sr-only",
+    row: cn(ROW, "py-4"),
+    cover: "row-span-3 @min-[640px]:row-span-1",
+    book: "",
+    title: "font-display text-[19px] leading-tight font-extrabold tracking-[-0.01em]",
+    author: "text-[15px]",
+    underBook: NARROW_UNDER_BOOK,
+    status: "text-[15px]",
+    remove: { className: "h-11", label: "import.remove" },
+  },
+  phone: {
+    table: "",
+    headers: "sr-only",
+    row: "grid grid-cols-[52px_minmax(0,1fr)] grid-rows-[auto_auto_1fr] items-start gap-x-3.5 gap-y-[3px] py-3.5",
+    cover: "row-span-3",
+    book: "pt-0.5",
+    title: "text-base font-bold",
+    author: "text-sm",
+    underBook: "col-start-2",
+    status: "text-sm",
+    remove: { className: "mt-1.5 h-11", label: "import.removeFromList" },
+  },
+};
+
 /** The import queue as a table of its files; Remove keeps focus on a row's action. */
 function ImportQueue({
   imports,
   fallbackFocus,
+  layout,
 }: {
   imports: readonly QueuedImport[];
   /** Takes focus when Remove leaves no other row with an action. */
   fallbackFocus: RefObject<HTMLAnchorElement | null>;
+  layout: Layout;
 }) {
+  const look = QUEUE[layout];
   const { dismissImport } = useLibrary();
   const table = useRef<HTMLDivElement>(null);
 
@@ -111,14 +221,15 @@ function ImportQueue({
         ref={table}
         role="table"
         aria-label={t("import.queue")}
-        className="flex flex-col border-t-[3px] border-ink"
+        className={cn("flex flex-col", look.table)}
       >
         {/* The column headers name the cells for screen readers; on a narrow table only for them. */}
         <div
           role="row"
           className={cn(
-            ROW,
-            "border-b border-line py-3 text-sm font-semibold text-ink-2 @max-[640px]:sr-only",
+            look.row,
+            "border-b border-line py-3 text-sm font-semibold text-ink-2",
+            look.headers,
           )}
         >
           <span role="columnheader" className="sr-only">
@@ -131,7 +242,7 @@ function ImportQueue({
           <span role="columnheader">{t("import.column.action")}</span>
         </div>
         {imports.map((item) => (
-          <QueueRow key={item.id} item={item} onRemove={remove} />
+          <QueueRow key={item.id} item={item} layout={layout} onRemove={remove} />
         ))}
       </div>
     </div>
@@ -140,30 +251,33 @@ function ImportQueue({
 
 function QueueRow({
   item,
+  layout,
   onRemove,
 }: {
   item: QueuedImport;
+  layout: Layout;
   onRemove: (importId: QueuedImport["id"]) => void;
 }) {
   const bookCellId = `import-${item.id}`;
+  const look = QUEUE[layout];
   return (
-    <div role="row" className={cn(ROW, "border-b border-line py-4")}>
-      <div role="cell" className="row-span-3 @min-[640px]:row-span-1">
+    <div role="row" className={cn(look.row, "border-b border-line")}>
+      <div role="cell" className={look.cover}>
         <CoverSlot item={item} />
       </div>
-      <div role="cell" id={bookCellId} className="flex min-w-0 flex-col gap-[3px]">
-        <span className="font-display text-[19px] leading-tight font-extrabold tracking-[-0.01em] [overflow-wrap:anywhere]">
+      <div role="cell" id={bookCellId} className={cn("flex min-w-0 flex-col gap-[3px]", look.book)}>
+        <span className={cn("[overflow-wrap:anywhere]", look.title)}>
           {item.status === "added" ? item.book.title : item.file}
         </span>
         {item.status === "added" && item.book.author ? (
-          <span className="text-[15px] text-ink-2">{item.book.author}</span>
+          <span className={cn("text-ink-2", look.author)}>{item.book.author}</span>
         ) : null}
       </div>
-      <div role="cell" className={cn(NARROW_UNDER_BOOK, "flex min-w-0 flex-col gap-1.5")}>
-        <QueueState item={item} />
+      <div role="cell" className={cn(look.underBook, "flex min-w-0 flex-col gap-1.5")}>
+        <QueueState item={item} layout={layout} />
       </div>
-      <div role="cell" className={NARROW_UNDER_BOOK}>
-        <QueueAction item={item} describedBy={bookCellId} onRemove={onRemove} />
+      <div role="cell" className={look.underBook}>
+        <QueueAction item={item} layout={layout} describedBy={bookCellId} onRemove={onRemove} />
       </div>
     </div>
   );
@@ -213,8 +327,8 @@ function CoverSlot({ item }: { item: QueuedImport }) {
   }
 }
 
-function QueueState({ item }: { item: QueuedImport }) {
-  const statusText = "text-[15px] font-semibold";
+function QueueState({ item, layout }: { item: QueuedImport; layout: Layout }) {
+  const statusText = cn("font-semibold", QUEUE[layout].status);
   switch (item.status) {
     case "waiting":
       return <span className={cn(statusText, "text-ink-2")}>{t("import.waiting")}</span>;
@@ -247,10 +361,12 @@ function QueueState({ item }: { item: QueuedImport }) {
 /** Open for an added Book, Remove for a failed file; nothing while a file waits or is read. */
 function QueueAction({
   item,
+  layout,
   describedBy,
   onRemove,
 }: {
   item: QueuedImport;
+  layout: Layout;
   /** Id of the row's Book cell, which says what the action acts on. */
   describedBy: string;
   onRemove: (importId: QueuedImport["id"]) => void;
@@ -276,10 +392,10 @@ function QueueAction({
           variant="danger"
           data-row-action={item.id}
           aria-describedby={describedBy}
-          className="h-11 px-4 text-[15px]"
+          className={cn("px-4 text-[15px]", QUEUE[layout].remove.className)}
           onClick={() => onRemove(item.id)}
         >
-          {t("import.remove")}
+          {t(QUEUE[layout].remove.label)}
         </Button>
       );
     default: {

@@ -109,6 +109,7 @@
 
   --shadow-cover: var(--cover-shadow);
   --shadow-raised: var(--raised-shadow);
+  --shadow-sheet: var(--sheet-shadow);
   --shadow-reader-page: var(--reader-page-shadow);
   --shadow-reader-popover: var(--reader-popover-shadow);
 
@@ -120,6 +121,28 @@
 
   /* Artwork rising into place once as a screen opens (design canvas: Splash). */
   --animate-rise-in: rise-in var(--motion-rise) cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  /* A bottom sheet rising from the bottom edge, and the scrim fading in behind it. */
+  --animate-sheet-up: sheet-up var(--motion-sheet) cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-scrim-in: scrim-in var(--motion-sheet) ease-out;
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
 
   @keyframes rise-in {
     from {

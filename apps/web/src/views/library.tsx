@@ -28,11 +28,12 @@ import { useLibrary, type ShelfLoad } from "../library-context";
 import { signedInIn } from "../account-notice";
 import { removedTitleIn } from "../removed-book";
 import { FLOATING_TOAST, useToast } from "../use-toast";
-import { AppShell, TITLE_HEADING } from "./app-shell";
+import { AddBooksOptions, AddBooksSheet } from "./add-books";
+import { AppShell, TITLE_HEADING, useDesktopLayout } from "./app-shell";
 import { Cover } from "./cover";
 import { DropZone, useEpubDrop, useEpubPicker } from "./drop-zone";
 import { LibraryLoadError } from "./library-load-error";
-import { BookProgress, Shelf, SHELF_GRID } from "./shelf";
+import { BookProgress, PHONE_SHELF_GRID, Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
 
 /** How many recent Books the row shows. */
@@ -130,6 +131,7 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
 }
 
 function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
+  const desktop = useDesktopLayout();
   const unfinished = useMemo(() => continueReading(recent), [recent]);
   const counts = useMemo(() => shelfCounts(books), [books]);
   const [search, setSearch] = useState("");
@@ -139,6 +141,7 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
     setAdding(false);
     addBooksToggle.current?.focus();
   };
+  const [latest] = unfinished;
   return (
     <>
       <LibraryHeader
@@ -152,13 +155,20 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
             placeholder={t("library.search.placeholder")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className={cn(HEADER_SEARCH, "[&_input]:h-(--header-control)")}
+            className={
+              desktop
+                ? cn(HEADER_SEARCH, "[&_input]:h-(--header-control)")
+                : "[&_input]:h-12 [&_input]:rounded-[12px]"
+            }
           />
         }
         action={
           <Button
             ref={addBooksToggle}
-            className={HEADER_BUTTON}
+            className={desktop ? HEADER_BUTTON : PHONE_ADD_BUTTON}
+            // On a phone the round button has only its plus sign, and opens a sheet.
+            aria-label={desktop ? undefined : t("library.addBooks")}
+            aria-haspopup={desktop ? undefined : "dialog"}
             aria-expanded={adding}
             aria-controls={adding ? ADD_BOOKS_PANEL : undefined}
             onClick={() => setAdding((open) => !open)}
@@ -168,26 +178,22 @@ function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
               closeAddBooks();
             }}
           >
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              className="text-on-ink-2"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            {t("library.addBooks")}
+            {desktop ? (
+              <>
+                <PlusIcon size={18} strokeWidth={2.4} className="text-on-ink-2" />
+                {t("library.addBooks")}
+              </>
+            ) : (
+              <PlusIcon size={22} strokeWidth={2.2} />
+            )}
           </Button>
         }
       />
-      {adding ? <AddBooksPanel onClose={closeAddBooks} /> : null}
-      {unfinished.length > 0 ? <ContinueReading books={unfinished} /> : null}
-      {recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
+      {adding && desktop ? <AddBooksPanel onClose={closeAddBooks} /> : null}
+      {adding && !desktop ? <AddBooksSheet id={ADD_BOOKS_PANEL} onClose={closeAddBooks} /> : null}
+      {desktop && unfinished.length > 0 ? <ContinueReading books={unfinished} /> : null}
+      {!desktop && latest ? <ContinueCard book={latest} /> : null}
+      {desktop && recent.length > 0 ? <RecentBooks books={recent.slice(0, RECENT_LIMIT)} /> : null}
       <BrowseShelf books={books} counts={counts} search={search} />
     </>
   );
@@ -197,12 +203,15 @@ const ADD_BOOKS_PANEL = "add-books";
 /** The header's search field, full width on a phone and up to 360 px beside the title. */
 const HEADER_SEARCH = "min-w-[200px] grow basis-[360px] sm:grow-0";
 const HEADER_BUTTON = "h-(--header-control) pr-5 pl-4 text-[15px]";
+/** Main's round ink Add books button, beside the title on a phone. */
+const PHONE_ADD_BUTTON = "mt-0.5 size-[50px] shrink-0 rounded-full p-0";
 
 /**
  * DesktopStateLoading: the library's shape while its Books are read, so
  * nothing jumps when they appear. Shimmers, except under reduced motion.
  */
 function LibrarySkeleton() {
+  const desktop = useDesktopLayout();
   return (
     <>
       <p role="status" className="sr-only">
@@ -210,42 +219,20 @@ function LibrarySkeleton() {
       </p>
       <LibraryHeader
         subtitle={<Skeleton className="h-[1.1em] w-[8em]" />}
-        searchField={<Skeleton className={cn("h-(--header-control)", HEADER_SEARCH)} />}
-        action={<Skeleton className="h-(--header-control) w-[138px]" />}
+        searchField={
+          <Skeleton
+            className={desktop ? cn("h-(--header-control)", HEADER_SEARCH) : "h-12 rounded-[12px]"}
+          />
+        }
+        action={
+          <Skeleton
+            className={
+              desktop ? "h-(--header-control) w-[138px]" : "mt-0.5 size-[50px] rounded-full"
+            }
+          />
+        }
       />
-      <ContinueBand data-testid="continue-skeleton" aria-hidden="true">
-        {SKELETON_CONTINUE.map((slot) => (
-          <li
-            key={slot}
-            className={cn(
-              CONTINUE_ITEM,
-              // One row of placeholders: as many as the band's grid fits side by side.
-              slot === 1 && "hidden @min-[632px]:flex",
-              slot === 2 && "hidden @min-[964px]:flex",
-            )}
-          >
-            <Skeleton tone="forest" className={cn(CONTINUE_COVER, "rounded-cover")} />
-            <div className={CONTINUE_TEXT}>
-              <div className="flex h-[23px] items-center">
-                <Skeleton tone="forest" className="h-[18px] w-4/5" />
-              </div>
-              <div className={cn(CONTINUE_LINE.author, "flex items-center")}>
-                <Skeleton tone="forest" className="h-3 w-1/2" />
-              </div>
-              <div className={cn(CONTINUE_LINE.progress, "flex items-center")}>
-                <Skeleton tone="forest" className="h-1.5 w-full" />
-              </div>
-              <div className={cn(CONTINUE_LINE.place, "flex items-center")}>
-                <Skeleton tone="forest" className="h-3 w-3/5" />
-              </div>
-              <div className={cn(CONTINUE_LINE.lastRead, "flex items-center")}>
-                <Skeleton tone="forest" className="h-3 w-2/5" />
-              </div>
-              <Skeleton tone="forest" className={cn(CONTINUE_RESUME, "w-[110px]")} />
-            </div>
-          </li>
-        ))}
-      </ContinueBand>
+      {desktop ? <ContinueSkeleton /> : <PhoneContinueSkeleton />}
       <section aria-hidden="true" className="hidden flex-col gap-4 md:flex">
         <Skeleton className="h-7 w-[8em]" />
         <div className="grid grid-cols-6 gap-[clamp(12px,1.8vw,24px)]">
@@ -260,14 +247,17 @@ function LibrarySkeleton() {
       <AllBooks
         aria-hidden="true"
         filters={
-          <div data-testid="chips-skeleton" className="flex flex-wrap gap-2">
+          <div
+            data-testid="chips-skeleton"
+            className={cn("flex gap-2", desktop ? "flex-wrap" : "overflow-hidden")}
+          >
             {SKELETON_CHIPS.map((slot) => (
-              <Skeleton key={slot} className="h-10 w-[84px] rounded-chip" />
+              <Skeleton key={slot} className="h-10 w-[84px] shrink-0 rounded-chip" />
             ))}
           </div>
         }
       >
-        <div data-testid="grid-skeleton" className={SHELF_GRID}>
+        <div data-testid="grid-skeleton" className={desktop ? SHELF_GRID : PHONE_SHELF_GRID}>
           {SKELETON_GRID.map((slot) => (
             <div key={slot} className="flex flex-col gap-[9px]">
               <CoverSkeleton />
@@ -278,6 +268,70 @@ function LibrarySkeleton() {
         </div>
       </AllBooks>
     </>
+  );
+}
+
+/** DesktopStateLoading's forest band: as many placeholder Books as fit side by side. */
+function ContinueSkeleton() {
+  return (
+    <ContinueBand data-testid="continue-skeleton" aria-hidden="true">
+      {SKELETON_CONTINUE.map((slot) => (
+        <li
+          key={slot}
+          className={cn(
+            CONTINUE_ITEM,
+            // One row of placeholders: as many as the band's grid fits side by side.
+            slot === 1 && "hidden @min-[632px]:flex",
+            slot === 2 && "hidden @min-[964px]:flex",
+          )}
+        >
+          <Skeleton tone="forest" className={cn(CONTINUE_COVER, "rounded-cover")} />
+          <div className={CONTINUE_TEXT}>
+            <div className="flex h-[23px] items-center">
+              <Skeleton tone="forest" className="h-[18px] w-4/5" />
+            </div>
+            <div className={cn(CONTINUE_LINE.author, "flex items-center")}>
+              <Skeleton tone="forest" className="h-3 w-1/2" />
+            </div>
+            <div className={cn(CONTINUE_LINE.progress, "flex items-center")}>
+              <Skeleton tone="forest" className="h-1.5 w-full" />
+            </div>
+            <div className={cn(CONTINUE_LINE.place, "flex items-center")}>
+              <Skeleton tone="forest" className="h-3 w-3/5" />
+            </div>
+            <div className={cn(CONTINUE_LINE.lastRead, "flex items-center")}>
+              <Skeleton tone="forest" className="h-3 w-2/5" />
+            </div>
+            <Skeleton tone="forest" className={cn(CONTINUE_RESUME, "w-[110px]")} />
+          </div>
+        </li>
+      ))}
+    </ContinueBand>
+  );
+}
+
+/** Main's Continue reading card as a skeleton, in the loaded card's box. */
+function PhoneContinueSkeleton() {
+  return (
+    <PhoneContinueShell
+      data-testid="continue-skeleton"
+      aria-hidden="true"
+      cover={<Skeleton tone="forest" className="aspect-[2/3] w-full rounded-cover" />}
+    >
+      <div className="flex h-[25px] items-center">
+        <Skeleton tone="forest" className="h-5 w-4/5" />
+      </div>
+      <div className="flex h-4 items-center">
+        <Skeleton tone="forest" className="h-3 w-3/5" />
+      </div>
+      <div className="flex h-4 items-center">
+        <Skeleton tone="forest" className="h-3 w-2/5" />
+      </div>
+      <div className="mt-1 flex h-4 items-center">
+        <Skeleton tone="forest" className="h-1.5 w-full" />
+      </div>
+      <Skeleton tone="forest" className={PHONE_CONTINUE_RESUME} />
+    </PhoneContinueShell>
   );
 }
 
@@ -346,6 +400,19 @@ function AllBooks({
   children,
   ...props
 }: ComponentProps<"section"> & { filters: ReactNode }) {
+  const desktop = useDesktopLayout();
+  if (!desktop) {
+    // Main: the chips in one row that scrolls sideways, over the grid; the heading only for screen readers.
+    return (
+      <section {...props} aria-labelledby="all-books-heading" className="flex flex-col gap-[22px]">
+        <h2 id="all-books-heading" className="sr-only">
+          {t("library.allBooks")}
+        </h2>
+        {filters}
+        {children}
+      </section>
+    );
+  }
   return (
     <section {...props} aria-labelledby="all-books-heading" className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -386,6 +453,7 @@ function BrowseShelf({
   counts: ShelfCounts;
   search: string;
 }) {
+  const desktop = useDesktopLayout();
   const [filter, setFilter] = useState<ShelfFilter>("all");
   const shown = useMemo(() => browseShelf({ books, filter, search }), [books, filter, search]);
   // No favorites at all says how to add one, even mid-search.
@@ -396,9 +464,32 @@ function BrowseShelf({
   return (
     <AllBooks
       filters={
-        <div role="group" aria-label={t("library.filters")} className="flex flex-wrap gap-2">
+        <div
+          role="group"
+          aria-label={t("library.filters")}
+          className={cn(
+            "flex gap-2",
+            // On a phone one row, scrolling sideways out to the window's edges.
+            desktop
+              ? "flex-wrap"
+              : "-mx-5 -my-1 scroll-px-5 overflow-x-auto px-5 py-1 [scrollbar-width:none]",
+          )}
+        >
           {SHELF_FILTERS.map((option) => (
-            <Chip key={option} selected={option === filter} onClick={() => setFilter(option)}>
+            <Chip
+              key={option}
+              selected={option === filter}
+              onClick={() => setFilter(option)}
+              // In the phone's sideways row, a chip Tab reaches comes fully into view, its
+              // focus ring too (the row's scroll padding; focusing alone leaves it at the edge).
+              onFocus={
+                desktop
+                  ? undefined
+                  : (event) =>
+                      event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
+              }
+              className="shrink-0"
+            >
               {t(FILTER_LABELS[option])}{" "}
               <span
                 className={cn(
@@ -413,7 +504,7 @@ function BrowseShelf({
         </div>
       }
     >
-      {shown.length > 0 ? <Shelf books={shown} /> : null}
+      {shown.length > 0 ? <Shelf books={shown} layout={desktop ? "desktop" : "phone"} /> : null}
       {/* Always in the page, so screen readers hear the message when it appears. */}
       <div role="status">
         {shown.length === 0 ? (
@@ -431,6 +522,7 @@ function BrowseShelf({
  * picker; none opens a Book page, there being nothing here to read.
  */
 function OtherDevices({ books }: { books: Book[] }) {
+  const desktop = useDesktopLayout();
   const { take } = useEpubDrop();
   const { picker, choose } = useEpubPicker(take);
   return (
@@ -444,7 +536,10 @@ function OtherDevices({ books }: { books: Book[] }) {
         </p>
       </div>
       {picker}
-      <ul aria-labelledby="other-devices-heading" className={cn("m-0 list-none p-0", SHELF_GRID)}>
+      <ul
+        aria-labelledby="other-devices-heading"
+        className={cn("m-0 list-none p-0", desktop ? SHELF_GRID : PHONE_SHELF_GRID)}
+      >
         {books.map((book) => (
           <li key={book.id}>
             <OtherDeviceBook book={book} onImport={choose} />
@@ -498,8 +593,6 @@ function ContinueReading({ books }: { books: Book[] }) {
 
 /** One Book in the band; `tilt` is left out past the third, which the band never holds. */
 function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefined }) {
-  const page = book.progress?.page ?? 1;
-  const chapter = book.progress?.chapter ?? null;
   const titleId = `continue-${book.id}`;
   return (
     <li className={CONTINUE_ITEM}>
@@ -524,9 +617,7 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefin
             "m-0 truncate text-[13px] leading-4 text-on-forest-2 tabular-nums",
           )}
         >
-          {chapter === null
-            ? t("library.continue.page", { page, pageCount: book.pageCount })
-            : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount })}
+          {placeText(book)}
         </p>
         {/* Kept when it hasn't been read yet, so the item stays one height. */}
         <p
@@ -551,6 +642,86 @@ function ContinueItem({ book, tilt }: { book: Book; tilt: ContinueTilt | undefin
       </div>
     </li>
   );
+}
+
+/**
+ * Main's Continue reading card, loaded or as a skeleton: the cover beside a
+ * text column headed Continue reading. The column is as tall as its tallest
+ * content (a two-line title and the last-read line), so the card is one
+ * height whatever the Book, and its skeleton holds the same box.
+ */
+function PhoneContinueShell({
+  cover,
+  children,
+  ...props
+}: ComponentProps<"section"> & { cover: ReactNode }) {
+  return (
+    <section
+      {...props}
+      aria-labelledby="continue-heading"
+      className="on-forest flex gap-[18px] rounded-[22px] bg-forest pt-5 pr-[18px] pb-[18px] pl-5 text-on-forest"
+    >
+      <div className="mt-1 w-24 shrink-0">{cover}</div>
+      {/* Label 16, title 2 × 25, place, last read and progress 16 each, Resume 46, six 6 px gaps and 4 above progress. */}
+      <div className="flex min-h-[194px] min-w-0 flex-1 flex-col gap-1.5">
+        <h2
+          id="continue-heading"
+          className="m-0 h-4 text-[13px] leading-4 font-medium text-on-forest-2"
+        >
+          {t("library.continue")}
+        </h2>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+const PHONE_CONTINUE_LINE = "m-0 h-4 truncate text-[13px] leading-4 text-on-forest-2";
+const PHONE_CONTINUE_RESUME = "mt-auto h-[46px] self-stretch";
+
+/** Main's Continue reading card: the unfinished Book opened last, where its reader left it, and Resume. */
+function ContinueCard({ book }: { book: Book }) {
+  const titleId = `continue-${book.id}`;
+  return (
+    <PhoneContinueShell
+      cover={
+        <div className="-rotate-4">
+          <Cover book={book} />
+        </div>
+      }
+    >
+      <p
+        id={titleId}
+        className="m-0 line-clamp-2 font-display text-[23px] leading-[25px] font-extrabold tracking-[-0.01em] [overflow-wrap:anywhere]"
+      >
+        {book.title}
+      </p>
+      <p className={cn(PHONE_CONTINUE_LINE, "tabular-nums")}>{placeText(book)}</p>
+      {/* Kept when it hasn't been read yet, so the card stays one height. */}
+      <p className={PHONE_CONTINUE_LINE}>{book.lastRead ? lastReadText(book.lastRead) : null}</p>
+      <BookProgress book={book} tone="forest" className="mt-1 h-4" />
+      <Link
+        to={`/read/${book.id}`}
+        aria-describedby={titleId}
+        className={cn(
+          buttonVariants({ variant: "cream" }),
+          PHONE_CONTINUE_RESUME,
+          "font-hand text-[22px] font-normal no-underline",
+        )}
+      >
+        {t("library.continue.resume")}
+      </Link>
+    </PhoneContinueShell>
+  );
+}
+
+/** Where a Book's reader left it, such as "Chapter 2, page 14 of 276". */
+function placeText(book: Book): string {
+  const page = book.progress?.page ?? 1;
+  const chapter = book.progress?.chapter ?? null;
+  return chapter === null
+    ? t("library.continue.page", { page, pageCount: book.pageCount })
+    : t("library.continue.chapterPage", { chapter, page, pageCount: book.pageCount });
 }
 
 /** Which Device a Book was last read on, as the band says it. */
@@ -614,11 +785,37 @@ function LibraryHeader({
   subtitle,
   searchField,
   action,
+  phoneUnderline = 170,
 }: {
   subtitle?: ReactNode;
   searchField?: ReactNode;
   action?: ReactNode;
+  /** The stroke's width under the summary on a phone: shorter under "No books yet". */
+  phoneUnderline?: number;
 }) {
+  const desktop = useDesktopLayout();
+  if (!desktop) {
+    // Main and LibraryEmpty: the title with the round action beside it, search under them.
+    return (
+      <header className="flex flex-col gap-[22px]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col">
+            <h1 className={cn(TITLE_HEADING, "text-[46px] leading-none [overflow-wrap:anywhere]")}>
+              {t("library.title")}
+            </h1>
+            {subtitle ? (
+              <div className="mt-2 font-hand text-[22px] leading-[1.1] text-orange-ink">
+                {subtitle}
+              </div>
+            ) : null}
+            <Underline width={phoneUnderline} />
+          </div>
+          {action}
+        </div>
+        {searchField}
+      </header>
+    );
+  }
   return (
     // Search and the main action stand at one height, --header-control.
     <header className="flex flex-wrap items-end gap-4 [--header-control:46px]">
@@ -690,6 +887,8 @@ function AddBooksPanel({ onClose }: { onClose: () => void }) {
 
 /** DesktopLibraryEmpty: the empty shelf as a drop zone, with the import options. */
 function EmptyLibrary() {
+  const desktop = useDesktopLayout();
+  if (!desktop) return <PhoneEmptyLibrary />;
   return (
     <>
       <LibraryHeader subtitle={t("library.empty.subtitle")} />
@@ -715,6 +914,60 @@ function EmptyLibrary() {
   );
 }
 
+/** LibraryEmpty: a shelf of three empty slots over the ways to add books. */
+function PhoneEmptyLibrary() {
+  return (
+    <>
+      <LibraryHeader subtitle={t("library.empty.subtitle")} phoneUnderline={120} />
+      <div aria-hidden="true" className="grid grid-cols-3 gap-3.5 border-b-[3px] border-ink pb-3.5">
+        {[0, 1, 2].map((slot) => (
+          <div
+            key={slot}
+            className="flex aspect-[2/3] items-center justify-center rounded-sm border-2 border-dashed border-line-drop text-orange-ink"
+          >
+            {slot === 1 ? <PlusIcon size={28} /> : null}
+          </div>
+        ))}
+      </div>
+      <section aria-labelledby="add-books-heading" className="flex flex-col">
+        <h2
+          id="add-books-heading"
+          className="m-0 mb-2.5 font-display text-[26px] font-extrabold tracking-[-0.015em]"
+        >
+          {t("library.addBooks")}
+        </h2>
+        <AddBooksOptions />
+      </section>
+    </>
+  );
+}
+
+function PlusIcon({
+  size,
+  strokeWidth = 2.2,
+  className,
+}: {
+  size: number;
+  strokeWidth?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      className={className}
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
 const SHELF_SLOTS = [0, 1, 2, 3, 4];
 /** The middle slot carries the plus sign. */
 const ADD_SLOT = 2;
@@ -731,17 +984,7 @@ function EmptyShelf() {
             key={slot}
             className="flex aspect-[2/3] items-center justify-center rounded-cover border-2 border-dashed border-orange text-orange-ink"
           >
-            <svg
-              width="30"
-              height="30"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <PlusIcon size={30} />
           </div>
         ) : (
           <div

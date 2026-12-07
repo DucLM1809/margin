@@ -13,6 +13,7 @@ import {
   swatch,
   tap,
 } from "./highlighting";
+import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
 // Phases 1 to 3:
@@ -31,7 +32,7 @@ const footer = (page: Page) => page.getByRole("contentinfo");
 
 async function chooseFiles(page: Page, files: string[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
 }
 
@@ -93,12 +94,16 @@ function elementsOutsideWindow(): string[] {
     .map((element) => `${element.localName}: ${(element.textContent ?? "").trim().slice(0, 40)}`);
 }
 
-/** Mark every control a keyboard user must reach with Tab; returns how many. */
+/**
+ * Mark every control a keyboard user must reach with Tab; returns how many.
+ * While a modal dialog (a bottom sheet) is open, only its own: the page behind it is inert.
+ */
 function markTabStops(): number {
   const selector =
     "a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
   const radiosSeen = new Set<string>();
-  const stops = [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
+  const scope = document.querySelector("dialog:modal") ?? document;
+  const stops = [...scope.querySelectorAll<HTMLElement>(selector)].filter((element) => {
     if (element.tabIndex < 0 || element.closest("[inert]")) return false;
     if ("disabled" in element && element.disabled === true) return false;
     if (element instanceof HTMLInputElement && element.type === "radio") {
@@ -231,7 +236,7 @@ async function expectPassesQualityChecks(page: Page, { keyboard = true } = {}) {
 
 for (const width of WIDTHS) {
   test.describe(`at ${width} px`, () => {
-    test.use({ viewport: { width, height: width < 768 ? 780 : 900 } });
+    test.use({ viewport: { width, height: width < DESKTOP_MIN_WIDTH ? 780 : 900 } });
     // These tests set their own widths, so they run once, not per project.
     test.beforeEach(() => {
       test.skip(test.info().project.name !== "desktop", "Covers every width itself");
@@ -317,7 +322,7 @@ for (const width of WIDTHS) {
 
     test("empty library", async ({ page }) => {
       await page.goto("/library");
-      await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+      await expect(chooseFilesButton(page)).toBeVisible();
       await expectPassesQualityChecks(page);
     });
 
@@ -327,7 +332,9 @@ for (const width of WIDTHS) {
       await expectPassesQualityChecks(page);
     });
 
-    test("library with Books, its Add books panel and its empty results", async ({ page }) => {
+    test("library with Books, its Add books panel or sheet and its empty results", async ({
+      page,
+    }) => {
       await importBooks(page, [TIME_MACHINE, NO_COVER]);
       await page.getByRole("link", { name: "Go to library" }).click();
       await openBook(page, "A Book Without a Cover");
@@ -336,10 +343,18 @@ for (const width of WIDTHS) {
       await expect(page.getByRole("region", { name: "Continue reading" })).toBeVisible();
       await expectPassesQualityChecks(page);
 
-      await page.getByRole("button", { name: "Add books" }).click();
-      await expect(page.getByRole("region", { name: "Drop .epub files here" })).toBeVisible();
-      await expectPassesQualityChecks(page);
-      await page.getByRole("button", { name: "Add books" }).click();
+      const addBooks = page.getByRole("button", { name: "Add books", exact: true });
+      await addBooks.click();
+      if (width < DESKTOP_MIN_WIDTH) {
+        // The phone artboards' Add books sheet.
+        await expect(page.getByRole("dialog", { name: "Add books" })).toBeVisible();
+        await expectPassesQualityChecks(page);
+        await page.keyboard.press("Escape");
+      } else {
+        await expect(page.getByRole("region", { name: "Drop .epub files here" })).toBeVisible();
+        await expectPassesQualityChecks(page);
+        await addBooks.click();
+      }
 
       await page.getByRole("searchbox", { name: "Search titles and authors" }).fill("zzz");
       await expect(page.getByText("No books match that search.")).toBeVisible();

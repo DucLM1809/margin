@@ -4,41 +4,72 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { formatPercent, t } from "../i18n/t";
 import { useLibrary } from "../library-context";
+import type { Layout } from "./app-shell";
 import { Cover } from "./cover";
 
 /** The grid's columns and gaps, shared with its loading skeleton. */
 export const SHELF_GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(min(150px,42%),1fr))] gap-x-[clamp(16px,2.4vw,24px)] gap-y-8";
 
-/** DesktopLibrary's grid: one card per Book. */
-export function Shelf({ books }: { books: Book[] }) {
+/** Main's grid: three columns of smaller cards. */
+export const PHONE_SHELF_GRID = "grid grid-cols-3 gap-x-3.5 gap-y-6";
+
+/** Each layout's grid and card: its text sizes and the heart's dot. */
+const CARD: Record<
+  Layout,
+  { grid: string; gap: string; title: string; author: string; heart: string }
+> = {
+  desktop: {
+    grid: SHELF_GRID,
+    gap: "gap-[9px]",
+    title: "text-[15px]",
+    author: "text-sm",
+    heart: "size-[34px]",
+  },
+  phone: {
+    grid: PHONE_SHELF_GRID,
+    gap: "gap-2",
+    title: "text-[13px]",
+    author: "text-xs",
+    heart: "size-[30px]",
+  },
+};
+
+/** DesktopLibrary's grid, or Main's on a phone: one card per Book. */
+export function Shelf({ books, layout }: { books: Book[]; layout: Layout }) {
   return (
-    <ul aria-label={t("library.books")} className={cn("m-0 list-none p-0", SHELF_GRID)}>
+    <ul aria-label={t("library.books")} className={cn("m-0 list-none p-0", CARD[layout].grid)}>
       {books.map((book) => (
         <li key={book.id}>
-          <BookCard book={book} />
+          <BookCard book={book} layout={layout} />
         </li>
       ))}
     </ul>
   );
 }
 
-function BookCard({ book }: { book: Book }) {
+function BookCard({ book, layout }: { book: Book; layout: Layout }) {
   const { setFavorite } = useLibrary();
+  const card = CARD[layout];
   return (
     // The card's top is the cover's, so the heart sits on the cover's corner.
     <div className="relative min-w-0">
       <Link
         to={`/book/${book.id}`}
-        className="group flex min-w-0 flex-col gap-[9px] rounded-sm text-ink no-underline"
+        className={cn("group flex min-w-0 flex-col rounded-sm text-ink no-underline", card.gap)}
       >
         <Cover book={book} />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="m-0 truncate font-ui text-[15px] leading-[1.25] font-bold group-hover:underline">
+          <h3
+            className={cn(
+              "m-0 truncate font-ui leading-[1.25] font-bold group-hover:underline",
+              card.title,
+            )}
+          >
             {book.title}
           </h3>
           {book.author ? (
-            <p className="m-0 truncate text-sm leading-snug text-ink-2">{book.author}</p>
+            <p className={cn("m-0 truncate leading-snug text-ink-2", card.author)}>{book.author}</p>
           ) : null}
         </div>
         <BookStatusLine book={book} />
@@ -48,6 +79,7 @@ function BookCard({ book }: { book: Book }) {
         book={book}
         onToggle={(favorite) => setFavorite({ bookId: book.id, favorite })}
         className="absolute -top-2 -right-2"
+        dotClassName={card.heart}
       />
     </div>
   );
@@ -61,10 +93,13 @@ export function FavoriteButton({
   book,
   onToggle,
   className,
+  dotClassName = CARD.desktop.heart,
 }: {
   book: Book;
   onToggle: (favorite: boolean) => void;
   className: string;
+  /** The card-coloured dot's size: 34 px, or 30 px on Main's smaller cards. */
+  dotClassName?: string;
 }) {
   // Counts the hearts filled by a tap; a new count remounts the icon to play the pop again.
   const [pops, setPops] = useState(0);
@@ -85,7 +120,12 @@ export function FavoriteButton({
         className,
       )}
     >
-      <span className="flex size-[34px] items-center justify-center rounded-full bg-card shadow-cover transition-transform duration-(--motion-press) group-hover/heart:scale-[1.08] motion-reduce:transition-none motion-reduce:group-hover/heart:scale-100">
+      <span
+        className={cn(
+          "flex items-center justify-center rounded-full bg-card shadow-cover transition-transform duration-(--motion-press) group-hover/heart:scale-[1.08] motion-reduce:transition-none motion-reduce:group-hover/heart:scale-100",
+          dotClassName,
+        )}
+      >
         <svg
           key={pops}
           aria-hidden="true"

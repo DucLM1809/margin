@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 
@@ -14,7 +15,7 @@ const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 async function importBooks(page: Page, files: string[]) {
   await page.goto("/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Choose files" }).click();
+  await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
   const added = `${files.length} of ${files.length} ${files.length === 1 ? "book" : "books"} added`;
   await expect(page.getByRole("status").filter({ hasText: added })).toBeVisible({
@@ -88,7 +89,7 @@ test("the header holds the title, the summary, search and an ink Add books butto
   await expectNoSidewaysScroll(page);
 });
 
-test("the band holds the three unfinished Books opened last, and each Resume picks up where it was left", async ({
+test("the band holds the three unfinished Books opened last (one on a phone), and Resume picks up where it was left", async ({
   page,
 }) => {
   await importBooks(page, [TIME_MACHINE, AWAKENING, FRANKENSTEIN, NO_COVER]);
@@ -101,6 +102,21 @@ test("the band holds the three unfinished Books opened last, and each Resume pic
     "A Book Without a Cover",
   ]) {
     await startReading(page, title);
+  }
+
+  if (!isDesktop(page)) {
+    // On a phone (Main) one card: the unfinished Book opened last.
+    await expect(band(page)).toContainText("A Book Without a Cover");
+    await expect(band(page)).not.toContainText("Frankenstein");
+    const where =
+      (await band(page)
+        .getByText(/page \d+ of \d+/i)
+        .textContent()) ?? "";
+    const [, pageNumber, pageCount] = /page (\d+) of (\d+)/i.exec(where) ?? [];
+    await expectNoSidewaysScroll(page);
+    await band(page).getByRole("link", { name: "Resume" }).click();
+    await expect(page.getByRole("contentinfo")).toContainText(`Page ${pageNumber} of ${pageCount}`);
+    return;
   }
 
   const items = band(page).getByRole("listitem");

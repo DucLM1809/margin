@@ -19,3 +19,11 @@ export function notesLink(page: Page) {
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: isDesktop(page) ? "Notes & highlights" : "Notes", exact: true });
 }
+
+/**
+ * The empty library's file picker button: "Choose files" in the desktop drop
+ * zone, "Choose EPUB files" under the phone's Add books (LibraryEmpty).
+ */
+export function chooseFilesButton(page: Page) {
+  return page.getByRole("button", { name: /^Choose (EPUB )?files/ });
+}

@@ -28,25 +28,44 @@ const TAB_PATHS: Record<Tab, string> = {
 
 /**
  * The tab a path sits under: each tab's own page, and in Library's section
- * Adding books, Book detail and Finished. None elsewhere (the start, where a
- * library that failed to open says so).
+ * Book detail and Finished. None elsewhere (the start, where a library that
+ * failed to open says so; Adding books shows no tab bar).
  */
 function tabOf(pathname: string): { tab: Tab; at: "page" | "section" } | null {
   const own = TABS.find((tab) => matchPath(TAB_PATHS[tab], pathname));
   if (own) return { tab: own, at: "page" };
-  const inLibrary = ["/import", "/book/:id/*"].some((pattern) => matchPath(pattern, pathname));
+  const inLibrary = matchPath("/book/:id/*", pathname) !== null;
   return inLibrary ? { tab: "library", at: "section" } : null;
+}
+
+/** Which artboards the window takes: desktop from DESKTOP_MIN_WIDTH, phone below. */
+export type Layout = "desktop" | "phone";
+
+/**
+ * Whether the window takes the desktop artboards (from DESKTOP_MIN_WIDTH) or
+ * the phone ones, kept up to date as it is resized.
+ */
+export function useDesktopLayout(): boolean {
+  return useMediaQuery(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
 }
 
 /**
  * The app frame: from DESKTOP_MIN_WIDTH the desktop artboards' left sidebar
  * beside the current view (stacking above it on a narrow desktop window);
- * narrower, the phone artboards' tab bar under it. The view keeps its place
- * in the tree either way (each frame's own part leaves an empty slot when it
- * isn't shown), so crossing the threshold keeps what the view holds.
+ * narrower, the phone artboards' tab bar under it, or the view's own
+ * `phoneFooter` in its place. The view keeps its place in the tree either way
+ * (each frame's own part leaves an empty slot when it isn't shown), so
+ * crossing the threshold keeps what the view holds.
  */
-export function AppShell({ children }: { children: ReactNode }) {
-  const desktop = useMediaQuery(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
+export function AppShell({
+  phoneFooter,
+  children,
+}: {
+  /** Kept at the bottom of the window below DESKTOP_MIN_WIDTH, instead of the tab bar. */
+  phoneFooter?: ReactNode;
+  children: ReactNode;
+}) {
+  const desktop = useDesktopLayout();
   return (
     <div
       className={cn(
@@ -57,8 +76,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       {desktop ? <Sidebar /> : null}
       <main
         className={cn(
-          "min-w-0 px-[clamp(16px,3.5vw,56px)] pt-10 pb-14",
-          desktop ? "flex-[999_1_560px]" : "flex-1",
+          "min-w-0 pt-10 pb-14",
+          // The phone artboards' 20 px gutter.
+          desktop ? "flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)]" : "flex-1 px-5",
         )}
       >
         <div className="mx-auto flex max-w-[1180px] flex-col gap-8">
@@ -67,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </main>
-      {desktop ? null : <PhoneTabBar />}
+      {desktop ? null : (phoneFooter ?? <PhoneTabBar />)}
     </div>
   );
 }
