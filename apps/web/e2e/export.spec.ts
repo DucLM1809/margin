@@ -1,5 +1,6 @@
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import {
   highlight,
@@ -45,7 +46,10 @@ test("with no Highlights, Export is disabled with a hint on Notes and in Setting
 }) => {
   await page.goto("/notes");
   await expect(exportButton(page)).toBeDisabled();
-  await expect(exportButton(page)).toHaveAccessibleDescription(NOTHING);
+  // A phone's Notes header has room for a shorter hint.
+  await expect(exportButton(page)).toHaveAccessibleDescription(
+    isDesktop(page) ? NOTHING : "Export opens once you have a highlight",
+  );
 
   await page.goto("/settings");
   await expect(page.getByRole("heading", { level: 2, name: "Your notes" })).toBeVisible();

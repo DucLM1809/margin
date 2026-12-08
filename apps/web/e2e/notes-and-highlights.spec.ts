@@ -1,10 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { notesLink } from "./app-layout";
+import { isDesktop, notesHeading, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { bookFrame, highlight, highlightBar, importAndOpen, tap } from "./highlighting";
 
 const footer = (page: Page) => page.getByRole("contentinfo");
-const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Notes & highlights" });
 const filters = (page: Page) => page.getByRole("group", { name: "Filter by book" });
 const chip = (page: Page, name: string | RegExp) => filters(page).getByRole("button", { name });
 const bookSection = (page: Page, title: string) => page.getByRole("region", { name: title });
@@ -69,18 +68,24 @@ test("with no Highlights, the screen says how to make one", async ({ page }) => 
   await notesLink(page).click();
 
   await expect(page).toHaveURL(/\/notes$/);
-  await expect(heading(page)).toBeVisible();
+  await expect(notesHeading(page)).toBeVisible();
   await expect(notesLink(page)).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("No highlights yet")).toBeVisible();
   await expect(
     page.getByRole("heading", { level: 2, name: "Your marked passages collect here" }),
   ).toBeVisible();
-  // Each step after its number, which is drawn for the eye only.
-  await expect(page.getByRole("main").getByRole("listitem")).toHaveText([
-    /Open any book in your library\.$/,
-    /Select a sentence with your mouse\.$/,
-    /Pick a colour, or write a note in the margin\.$/,
-  ]);
+  if (isDesktop(page)) {
+    // Each step after its number, which is drawn for the eye only.
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveText([
+      /Open any book in your library\.$/,
+      /Select a sentence with your mouse\.$/,
+      /Pick a colour, or write a note in the margin\.$/,
+    ]);
+  } else {
+    await expect(
+      page.getByText("While reading, press and hold a sentence, then pick a colour or add a note."),
+    ).toBeVisible();
+  }
   await expect(filters(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   await expectNoSeriousAxeIssues(page);
@@ -113,7 +118,9 @@ test.describe("with Highlights", () => {
     await expect(chip(page, /^All/)).toHaveAttribute("aria-pressed", "true");
     await expect(chip(page, /^Numbered Lines/)).toHaveText("Numbered Lines 2");
     const section = bookSection(page, "Numbered Lines");
-    await expect(section.getByText("Margin Fixtures")).toBeVisible();
+    // A phone names the Book on each card instead of over them.
+    if (isDesktop(page)) await expect(section.getByText("Margin Fixtures")).toBeVisible();
+    else await expect(section.getByRole("article").first()).toContainText("Numbered Lines");
     await expect(items(page)).toHaveCount(2);
     const [first, second] = [items(page).nth(0), items(page).nth(1)];
     await expect(first).toContainText("Green · Chapter 1, page 1");

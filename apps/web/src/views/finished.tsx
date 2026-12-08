@@ -1,15 +1,17 @@
 import type { Book, FinishedBook, PlacedHighlight } from "@margin/core";
-import { cn } from "@margin/ui";
-import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { buttonVariants, cn } from "@margin/ui";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { formatNumber, t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
-import { AppShell } from "./app-shell";
+import { AppShell, useDesktopLayout } from "./app-shell";
+import { BandBackLink } from "./band-back-link";
 import { Cover } from "./cover";
 import { ExportNotesButton } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
 import { COLOUR_LOOK, notesOfBook, placeLabel } from "./notes-and-highlights";
-import { FavoriteButton } from "./shelf";
+import { FavoriteButton, FavoritePill } from "./shelf";
+import { Underline } from "./underline";
 
 /**
  * The navigation state that shows the Finished screen: only marking a Book
@@ -121,11 +123,7 @@ function FinishedOf({ bookId }: { bookId: string }) {
     case "missing":
       return <Navigate to="/library" replace />;
     case "loaded":
-      return (
-        <AppShell>
-          <FinishedPage finished={load.finished} onChange={refresh} />
-        </AppShell>
-      );
+      return <FinishedPage finished={load.finished} onChange={refresh} />;
     default: {
       const _exhaustive: never = load;
       return _exhaustive;
@@ -137,9 +135,13 @@ function FinishedOf({ bookId }: { bookId: string }) {
 const SECTION_HEADING =
   "m-0 font-display text-[clamp(24px,3vw,30px)] leading-[1.1] font-extrabold tracking-[-0.02em]";
 
-/** `onChange` reads the Finished book again after the screen changed the Book. */
+/**
+ * `onChange` reads the Finished book again after the screen changed the Book.
+ * On a phone (BookFinished) the counts and the Featured note sit in the band.
+ */
 function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange: () => void }) {
   const { library } = useLibrary();
+  const desktop = useDesktopLayout();
   const { book, highlightCount, noteCount, featuredNote, somethingNew } = finished;
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -158,9 +160,47 @@ function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange
       );
   };
 
+  if (!desktop) {
+    return (
+      <AppShell
+        band={
+          <FinishedBand
+            book={book}
+            titleRef={title}
+            onFavorite={setFavorite}
+            counts={<FinishedCounts highlightCount={highlightCount} noteCount={noteCount} />}
+            featured={featuredNote === null ? null : <Featured highlight={featuredNote} />}
+          />
+        }
+      >
+        <div className={cn("grid gap-2.5", highlightCount === 0 ? "grid-cols-1" : "grid-cols-2")}>
+          <ExportNotesButton
+            scope={{ kind: "book", bookId: book.id }}
+            label={t("finished.export")}
+            shortLabel={t("finished.export.short")}
+            exportable={highlightCount === 0 ? "none" : "some"}
+            className="items-stretch"
+            buttonClassName="h-[50px] rounded-lg"
+          />
+          {highlightCount === 0 ? null : (
+            <Link
+              to={notesOfBook(book.id)}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "h-[50px] rounded-lg no-underline",
+              )}
+            >
+              {t("finished.seeInNotes")}
+            </Link>
+          )}
+        </div>
+        {somethingNew.length === 0 ? null : <SomethingNew books={somethingNew} />}
+      </AppShell>
+    );
+  }
+
   return (
-    <>
-      <FinishedBand book={book} titleRef={title} onFavorite={setFavorite} />
+    <AppShell band={<FinishedBand book={book} titleRef={title} onFavorite={setFavorite} />}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
         <FinishedCounts highlightCount={highlightCount} noteCount={noteCount} />
         <div className="flex flex-wrap items-start gap-3">
@@ -182,20 +222,64 @@ function FinishedPage({ finished, onChange }: { finished: FinishedBook; onChange
       </div>
       {featuredNote === null ? null : <Featured highlight={featuredNote} />}
       {somethingNew.length === 0 ? null : <SomethingNew books={somethingNew} />}
-    </>
+    </AppShell>
   );
 }
 
-/** The forest band: the cover with its heart, "The end.", You finished {title}, the author. */
+/**
+ * The forest band: the cover with its heart, "The end.", You finished {title},
+ * the author. On a phone: a way back, the tilted cover beside the title, the
+ * counts and the heart, and the Featured note under them.
+ */
 function FinishedBand({
   book,
   titleRef,
   onFavorite,
+  counts = null,
+  featured = null,
 }: {
   book: Book;
   titleRef: Ref<HTMLHeadingElement>;
   onFavorite: (favorite: boolean) => void;
+  /** Shown on a phone only: the counts under the title. */
+  counts?: ReactNode;
+  /** Shown on a phone only: the Featured note at the band's foot. */
+  featured?: ReactNode;
 }) {
+  const desktop = useDesktopLayout();
+  if (!desktop) {
+    return (
+      <section
+        aria-labelledby="finished-title"
+        className="on-forest flex flex-col gap-4 rounded-b-[28px] bg-forest px-6 pt-[calc(env(safe-area-inset-top)+12px)] pb-[30px] text-on-forest"
+      >
+        <BandBackLink icon="close" />
+        <div className="flex items-start gap-[18px]">
+          <div className="w-[84px] shrink-0 rotate-[5deg]">
+            <Cover book={book} />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h1
+              ref={titleRef}
+              id="finished-title"
+              tabIndex={-1}
+              className="m-0 flex flex-col gap-1 font-display text-[30px] leading-[1.05] font-extrabold tracking-[-0.02em] [overflow-wrap:break-word] focus:outline-none"
+            >
+              <span className="font-hand text-[26px] leading-none font-normal tracking-normal text-on-ink-2">
+                {t("finished.theEnd")}
+              </span>{" "}
+              <span>{t("finished.title", { title: book.title })}</span>
+            </h1>
+            {counts}
+            <div className="mt-2 flex">
+              <FavoritePill book={book} onToggle={onFavorite} />
+            </div>
+          </div>
+        </div>
+        {featured}
+      </section>
+    );
+  }
   return (
     <section
       aria-labelledby="finished-title"
@@ -236,10 +320,27 @@ function FinishedCounts({
   highlightCount: number;
   noteCount: number;
 }) {
+  const desktop = useDesktopLayout();
   const counts = [
     { key: "finished.highlights", count: highlightCount },
     { key: "finished.notes", count: noteCount },
   ] as const;
+  if (!desktop) {
+    // One line under the title: "2 highlights, 1 note".
+    return (
+      <ul
+        aria-label={t("finished.counts")}
+        className="m-0 list-none p-0 text-sm text-on-forest-2 tabular-nums"
+      >
+        {counts.map(({ key, count }, index) => (
+          <li key={key} className="inline">
+            {formatNumber(count)} {tPlural({ key, count })}
+            {index < counts.length - 1 ? ", " : null}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul aria-label={t("finished.counts")} className="m-0 flex list-none gap-x-8 gap-y-2 p-0">
       {counts.map(({ key, count }) => (
@@ -259,7 +360,38 @@ function FinishedCounts({
  * Notes shows its most recent Highlight's passage large instead.
  */
 function Featured({ highlight }: { highlight: PlacedHighlight }) {
+  const desktop = useDesktopLayout();
   const { colour, text, note, place } = highlight;
+  if (!desktop) {
+    // On the forest band: the passage, then the Note in hand over an orange stroke.
+    return (
+      <section aria-labelledby="featured-heading" className="mt-1.5">
+        <h2 id="featured-heading" className="sr-only">
+          {t(note === null ? "finished.featuredHighlight" : "finished.featuredNote")}
+        </h2>
+        <figure className="m-0 flex flex-col gap-2">
+          <blockquote
+            className={cn(
+              "m-0 font-display whitespace-pre-line [overflow-wrap:break-word]",
+              note === null
+                ? "text-xl leading-[1.45] text-on-forest"
+                : "text-[17px] leading-normal text-on-forest-2",
+            )}
+          >
+            {text}
+          </blockquote>
+          {note === null ? null : (
+            <>
+              <p className="m-0 font-hand text-[25px] leading-[1.15] whitespace-pre-line text-on-forest [overflow-wrap:break-word]">
+                {note}
+              </p>
+              <Underline width={200} />
+            </>
+          )}
+        </figure>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="featured-heading" className="flex flex-col gap-4">
       <h2 id="featured-heading" className={SECTION_HEADING}>
@@ -298,12 +430,28 @@ function Featured({ highlight }: { highlight: PlacedHighlight }) {
 
 /** Start something new: the New Books to open next, each opening its Book detail. */
 function SomethingNew({ books }: { books: Book[] }) {
+  const desktop = useDesktopLayout();
   return (
-    <section aria-labelledby="something-new" className="flex flex-col gap-4">
-      <h2 id="something-new" className={SECTION_HEADING}>
+    <section
+      aria-labelledby="something-new"
+      className={cn("flex flex-col", desktop ? "gap-4" : "gap-3.5")}
+    >
+      <h2
+        id="something-new"
+        className={
+          desktop
+            ? SECTION_HEADING
+            : "m-0 font-display text-[26px] leading-[1.1] font-extrabold tracking-[-0.015em]"
+        }
+      >
         {t("finished.somethingNew")}
       </h2>
-      <ul className="m-0 grid max-w-[640px] list-none grid-cols-3 gap-[clamp(12px,2.4vw,28px)] p-0">
+      <ul
+        className={cn(
+          "m-0 grid max-w-[640px] list-none grid-cols-3 p-0",
+          desktop ? "gap-[clamp(12px,2.4vw,28px)]" : "gap-3.5",
+        )}
+      >
         {books.map((book) => (
           <li key={book.id} className="min-w-0">
             <Link
@@ -311,10 +459,15 @@ function SomethingNew({ books }: { books: Book[] }) {
               className="group flex min-w-0 flex-col gap-2 rounded-sm text-ink no-underline"
             >
               <Cover book={book} />
-              <span className="line-clamp-2 text-[15px] leading-[1.25] font-bold group-hover:underline">
+              <span
+                className={cn(
+                  "font-bold group-hover:underline",
+                  desktop ? "line-clamp-2 text-[15px] leading-[1.25]" : "truncate text-[13px]",
+                )}
+              >
                 {book.title}
               </span>
-              {book.author === null ? null : (
+              {book.author === null || !desktop ? null : (
                 <span className="truncate text-sm text-ink-2">{book.author}</span>
               )}
             </Link>

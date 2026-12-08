@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { notesLink } from "./app-layout";
+import { isDesktop, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { mainAction } from "./book-detail-page";
+import { favoriteToggle, mainAction } from "./book-detail-page";
 import { highlight, importAndOpen } from "./highlighting";
 
 const TITLE = "Numbered Lines";
@@ -58,15 +58,22 @@ test("a grid card opens the Book's page with its facts, counts and contents", as
   // Opened once, so its place is saved: still New until a Page turn.
   await expect(band(page)).toContainText("Chapter 1, page 1 of 24");
   await expect(band(page).getByRole("progressbar")).toBeVisible();
-  await expect(band(page).getByRole("button", { name: `Add ${TITLE} to favorites` })).toBeVisible();
+  await expect(
+    band(page).locator(favoriteToggle(page, { title: TITLE, favorite: false })),
+  ).toBeVisible();
   await expect(mainAction(page)).toHaveText("Start reading");
   await expect(counts(page)).toContainText("3 chapters");
   await expect(counts(page)).toContainText("24 pages");
   await expect(counts(page)).toContainText("0 highlights");
   await expect(yourHighlights(page)).toContainText("No highlights yet");
   await expect(yourHighlights(page).getByRole("link", { name: "All notes" })).toHaveCount(0);
-  await expect(contents(page)).toHaveCount(3);
-  await expect(contents(page).nth(1)).toContainText(/Chapter 2.*Page 8/);
+  if (isDesktop(page)) {
+    await expect(contents(page)).toHaveCount(3);
+    await expect(contents(page).nth(1)).toContainText(/Chapter 2.*Page 8/);
+  } else {
+    // A phone leaves the Contents to the reader's Contents sheet.
+    await expect(page.getByRole("region", { name: "Contents" })).toHaveCount(0);
+  }
   await expectNoSidewaysScroll(page);
   await expectNoSeriousAxeIssues(page);
 });
@@ -75,11 +82,11 @@ test("the favorite toggle marks the Book a favorite", async ({ page }) => {
   await openDetail(page);
 
   await band(page)
-    .getByRole("button", { name: `Add ${TITLE} to favorites` })
+    .locator(favoriteToggle(page, { title: TITLE, favorite: false }))
     .click();
 
   await expect(
-    band(page).getByRole("button", { name: `Remove ${TITLE} from favorites` }),
+    band(page).locator(favoriteToggle(page, { title: TITLE, favorite: true })),
   ).toBeVisible();
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Favorites 1/ })).toBeVisible();
@@ -123,6 +130,7 @@ test("the main button follows Book status, and Read again starts over until a Pa
 });
 
 test("a Contents entry opens the reader at that chapter", async ({ page }) => {
+  test.skip(!isDesktop(page), "A phone's Book detail has no Contents");
   await openDetail(page);
 
   await contents(page).nth(1).getByRole("link").click();
@@ -239,5 +247,5 @@ test("works offline", async ({ page, context }) => {
   await page.goto(bookUrl);
 
   await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
-  await expect(contents(page)).toHaveCount(3);
+  await expect(contents(page)).toHaveCount(isDesktop(page) ? 3 : 0);
 });

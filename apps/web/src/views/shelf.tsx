@@ -126,25 +126,64 @@ export function FavoriteButton({
           dotClassName,
         )}
       >
-        <svg
-          key={pops}
-          aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill={book.favorite ? "currentColor" : "none"}
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinejoin="round"
-          className={cn(
-            book.favorite &&
-              pops > 0 &&
-              "motion-safe:animate-[favorite-pop_var(--motion-favorite)_ease-out]",
-          )}
-        >
-          <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
-        </svg>
+        <Heart key={pops} filled={book.favorite} popped={pops > 0} />
       </span>
+    </button>
+  );
+}
+
+/** The heart drawn on a favorite toggle: filled for a favorite, popping when a tap fills it. */
+function Heart({
+  filled,
+  popped,
+  className,
+}: {
+  filled: boolean;
+  popped: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinejoin="round"
+      className={cn(
+        filled && popped && "motion-safe:animate-[favorite-pop_var(--motion-favorite)_ease-out]",
+        className,
+      )}
+    >
+      <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
+    </svg>
+  );
+}
+
+/** The heart on Book detail and Finished below DESKTOP_MIN_WIDTH: a pill on the forest band, saying whether the Book is a favorite. */
+export function FavoritePill({
+  book,
+  onToggle,
+}: {
+  book: Book;
+  onToggle: (favorite: boolean) => void;
+}) {
+  // Counts the hearts filled by a tap; a new count remounts the icon to play the pop again.
+  const [pops, setPops] = useState(0);
+  return (
+    // Its label says the state, so it isn't also a pressed toggle (that would announce it twice).
+    <button
+      type="button"
+      onClick={() => {
+        if (!book.favorite) setPops((count) => count + 1);
+        onToggle(!book.favorite);
+      }}
+      className="flex h-10 items-center gap-2 self-start rounded-full border-[1.5px] border-on-forest-2 pr-4 pl-3 text-sm font-semibold text-on-forest transition-[background-color,transform] duration-(--motion-press) hover:bg-hover-forest active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+    >
+      <Heart key={pops} filled={book.favorite} popped={pops > 0} className="text-on-ink-2" />
+      {t(book.favorite ? "book.favorite.pill.inFavorites" : "book.favorite.pill.add")}
     </button>
   );
 }

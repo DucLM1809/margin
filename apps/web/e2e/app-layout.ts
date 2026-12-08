@@ -20,6 +20,15 @@ export function notesLink(page: Page) {
     .getByRole("link", { name: isDesktop(page) ? "Notes & highlights" : "Notes", exact: true });
 }
 
+/** The Notes screen's title: "Notes & highlights" on a desktop window, "Notes" on a phone. */
+export function notesHeading(page: Page) {
+  return page.getByRole("heading", {
+    level: 1,
+    name: isDesktop(page) ? "Notes & highlights" : "Notes",
+    exact: true,
+  });
+}
+
 /**
  * The empty library's file picker button: "Choose files" in the desktop drop
  * zone, "Choose EPUB files" under the phone's Add books (LibraryEmpty).
