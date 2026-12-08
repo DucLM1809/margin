@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { mainAction } from "./book-detail-page";
+import { favoriteToggle, mainAction } from "./book-detail-page";
 import { highlight, highlightBar, NUMBERED, tap } from "./highlighting";
 import { chooseFilesButton } from "./app-layout";
 
@@ -102,12 +102,12 @@ test("Mark as finished on Book detail shows the counts and the Featured note wit
   await expect(latestHighlight(page)).toHaveCount(0);
   // The only Book is Finished: nothing New to suggest.
   await expect(somethingNew(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: `Add ${TITLE} to favorites` })).toBeVisible();
+  await expect(favoriteToggle(page, { title: TITLE, favorite: false })).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectNoSeriousAxeIssues(page);
 
-  await page.getByRole("button", { name: `Add ${TITLE} to favorites` }).click();
-  await expect(page.getByRole("button", { name: `Remove ${TITLE} from favorites` })).toBeVisible();
+  await favoriteToggle(page, { title: TITLE, favorite: false }).click();
+  await expect(favoriteToggle(page, { title: TITLE, favorite: true })).toBeVisible();
 
   await page.getByRole("link", { name: "See in Notes" }).click();
 

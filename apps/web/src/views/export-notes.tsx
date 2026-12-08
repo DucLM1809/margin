@@ -25,14 +25,21 @@ export function exportableIn(groups: readonly HighlightGroup[]): Exportable {
 export function ExportNotesButton({
   scope,
   label,
+  shortLabel,
   exportable,
   className,
+  buttonClassName,
+  hintClassName,
 }: {
   scope: ExportScope;
   label: string;
+  /** Shown instead of `label` (which stays the button's name, so it must start with this) on a phone, with a shorter hint. */
+  shortLabel?: string;
   /** Whether `scope` holds any Highlights. */
   exportable: Exportable;
   className?: string;
+  buttonClassName?: string;
+  hintClassName?: string;
 }) {
   const { library } = useLibrary();
   const [toast, setToast] = useToast();
@@ -59,6 +66,8 @@ export function ExportNotesButton({
     <div className={cn("flex flex-col items-start gap-1.5", className)}>
       <Button
         variant="outline"
+        className={buttonClassName}
+        aria-label={shortLabel === undefined ? undefined : label}
         disabled={exportable !== "some"}
         aria-describedby={empty ? hintId : undefined}
         onClick={() => void exportNotes()}
@@ -76,11 +85,11 @@ export function ExportNotesButton({
         >
           <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
         </svg>
-        {label}
+        {shortLabel ?? label}
       </Button>
       {empty ? (
-        <p id={hintId} className="m-0 text-sm text-ink-2">
-          {t("export.nothing")}
+        <p id={hintId} className={cn("m-0 text-sm text-ink-2", hintClassName)}>
+          {t(shortLabel === undefined ? "export.nothing" : "export.nothing.short")}
         </p>
       ) : null}
       <Toast className={FLOATING_TOAST}>{toast}</Toast>

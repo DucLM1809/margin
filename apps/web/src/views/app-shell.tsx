@@ -58,9 +58,15 @@ export function useDesktopLayout(): boolean {
  * crossing the threshold keeps what the view holds.
  */
 export function AppShell({
+  band,
   phoneFooter,
   children,
 }: {
+  /**
+   * The view's forest band: first in the view on a desktop window; below
+   * DESKTOP_MIN_WIDTH, edge to edge at the top of the window, above the notices.
+   */
+  band?: ReactNode;
   /** Kept at the bottom of the window below DESKTOP_MIN_WIDTH, instead of the tab bar. */
   phoneFooter?: ReactNode;
   children: ReactNode;
@@ -76,14 +82,17 @@ export function AppShell({
       {desktop ? <Sidebar /> : null}
       <main
         className={cn(
-          "min-w-0 pt-10 pb-14",
+          "min-w-0 pb-14",
           // The phone artboards' 20 px gutter.
-          desktop ? "flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)]" : "flex-1 px-5",
+          desktop ? "flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)] pt-10" : "flex-1 px-5",
+          !desktop && (band ? "pt-0" : "pt-10"),
         )}
       >
+        {desktop || !band ? null : <div className="-mx-5 mb-6">{band}</div>}
         <div className="mx-auto flex max-w-[1180px] flex-col gap-8">
           <OfflineBanner />
           <SignedOutNotice />
+          {desktop ? band : null}
           {children}
         </div>
       </main>
