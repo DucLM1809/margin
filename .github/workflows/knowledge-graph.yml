@@ -31,8 +31,14 @@ jobs:
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     steps:
+      # No stored credentials: graphify and its dependencies never see the
+      # write token, which only the publish step gets.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: pipx install graphifyy==0.4.23
       - run: .github/scripts/knowledge-graph.sh pull
       - run: graphify update .
       - run: .github/scripts/knowledge-graph.sh publish
+        env:
+          KNOWLEDGE_GRAPH_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git

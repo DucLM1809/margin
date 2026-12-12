@@ -8,7 +8,8 @@
 #
 # The branch is force-pushed so it never grows: a 1 MB graph per merge would
 # bloat every clone. CI publishes after each merge to main; publish by hand only
-# after re-running /graphify to refresh doc, ADR or image nodes.
+# after re-running /graphify to refresh doc, ADR or image nodes. A ruleset lets
+# only GitHub Actions and admins push the branch, because Claude reads it.
 set -euo pipefail
 
 files=(graph.json graph.html GRAPH_REPORT.md)
@@ -18,7 +19,11 @@ case $1 in
   pull)
     git fetch -q origin graphify
     mkdir -p graphify-out
-    git archive FETCH_HEAD "${files[@]}" | tar -x -C graphify-out
+    # Blob contents only: a symlink entry on the branch lands as a plain file
+    # holding its target path, never as a link (tar would follow it on write).
+    for file in "${files[@]}"; do
+      git show "FETCH_HEAD:$file" >"graphify-out/$file"
+    done
     ;;
   publish)
     git_dir=$(git rev-parse --absolute-git-dir)
@@ -28,7 +33,8 @@ case $1 in
     git -C graphify-out --git-dir="$git_dir" --work-tree=. add -f "${files[@]}"
     tree=$(git write-tree)
     commit=$(git commit-tree "$tree" -m "Knowledge graph of $(git rev-parse --short HEAD)")
-    git push -q -f origin "$commit:refs/heads/graphify"
+    # CI checks out without stored credentials and passes an authenticated URL.
+    git push -q -f "${KNOWLEDGE_GRAPH_REMOTE:-origin}" "$commit:refs/heads/graphify"
     ;;
   *)
     echo "usage: $0 pull|publish" >&2

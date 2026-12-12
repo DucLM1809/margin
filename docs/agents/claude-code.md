@@ -94,16 +94,18 @@ When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, us
 The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge graph of the repo: code, docs, ADRs and images as nodes and edges, clustered into communities.
 
 - **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets) and force-pushes `graph.json`, `graph.html` and `GRAPH_REPORT.md` to the `graphify` branch as a single commit.
-- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` copies the branch into `graphify-out/` (gitignored), replacing the local copy. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
+- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` copies the branch into `graphify-out/` (gitignored), replacing the local copy. It skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
 - **Viewing it** needs nothing installed: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
 - **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.4.23 && graphify install`.
 
-CI only re-parses code. Doc, ADR and image nodes are carried over from the last full build, so after changing those, refresh them by hand:
+CI only re-parses code. Doc, ADR and image nodes are carried over from the last full build, so after changing those, an admin refreshes them by hand:
 
 ```bash
 /graphify .                                  # in Claude Code; ~2 min, two subagents
 .github/scripts/knowledge-graph.sh publish   # the next merge then builds on it
 ```
+
+The `graphify branch: CI only` ruleset lets only GitHub Actions and admins push the branch. Claude reads what is on it, so a writable branch would let anyone with write access feed instructions to every session.
 
 Edges tagged `INFERRED` or `AMBIGUOUS` are guesses (often two functions that share a name), so check them in the code. CI's report names communities `Community N`; only a local `/graphify` run labels them.
 
