@@ -20,6 +20,6 @@ Run from the **main checkout**, on a **clean tree**. `git fetch origin` once.
 
 One row per checkout in `git worktree list` whose `.scratch/` holds a run (the main checkout's included): KEY, branch, the current step as router step 2 states it, and the PR link from its ship file. `claude agents --json` adds whether each session is still running.
 
-A merged run (its files in the main checkout's `.scratch/done/`): offer `git worktree remove <path>` and `git branch -D <branch>`, on my yes.
+A merged run whose worktree is still there (babysit's clean up was refused or never ran; its files in the main checkout's `.scratch/done/`): offer `git worktree remove <path>` and `git branch -D <branch>`, on my yes.
 
 **Done when** every checkout with a run has its row and every merged run's removal is offered.

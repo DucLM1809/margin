@@ -10,6 +10,6 @@ __screenshots__/
 .DS_Store
 .vercel/
 .env.*
-graphify-out/
+graphify-out
 .scratch/
 .claude/worktrees/

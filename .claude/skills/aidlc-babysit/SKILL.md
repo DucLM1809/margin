@@ -60,6 +60,17 @@ After a `merged` pass, print every `## Follow-ups` line, offer to file them as i
 
 ## Pace
 
-Inside babysit's `/loop`, set the next wake from the verdict: about 600s while CI or claude-review runs, about 1800s for the owner's review. `merged`: end the loop and send a `PushNotification` `#<KEY>: merged`. Waiting on me: end the loop; it's a stop. Once I answer, finish the pass and restart the loop as ship did. Typed as its own skill: print `Next: /aidlc-babysit <KEY>`.
+Inside babysit's `/loop`, set the next wake from the verdict: about 600s while CI or claude-review runs, about 1800s for the owner's review. `merged`: end the loop and send a `PushNotification` `#<KEY>: merged`. Then **clean up**. Waiting on me: end the loop; it's a stop. Once I answer, finish the pass and restart the loop as ship did. Typed as its own skill: print `Next: /aidlc-babysit <KEY>`.
 
-**Done when** the pass is recorded with its verdict, and the loop is paced or ended to match it.
+## Clean up
+
+After a `merged` pass, as the pass's last action, since it deletes this session's working directory. Only in a batch worktree (this checkout's top level is under the main checkout's `.claude/worktrees/aidlc-*`); a run started by hand keeps its checkout. Run it as one command (_pre-approved_):
+
+```sh
+m="$(git rev-parse --path-format=absolute --git-common-dir)/.."; w="$(git rev-parse --show-toplevel)"; b="$(git branch --show-current)"
+cd "$m" && git worktree remove "$w" && { [ -z "$b" ] || git branch -D "$b"; }
+```
+
+No `--force`: a worktree with uncommitted or untracked files is refused and stays for `/aidlc status`; say so with git's message.
+
+**Done when** the pass is recorded with its verdict, the loop is paced or ended to match it, and a merged batch run's worktree is removed or its refusal reported.
