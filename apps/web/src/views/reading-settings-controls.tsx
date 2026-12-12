@@ -16,17 +16,12 @@ import { readerThemeProps, typefaceToken } from "../reading-style";
 /** A Reading setting the controls can show. */
 export type SettingField = keyof ReadingSettings;
 
-/**
- * How theme and typeface are drawn: as tiles showing each choice, or, on a
- * phone's Settings, as plain Segmented controls.
- */
 export type ChoiceForm = "tiles" | "segments";
 
 /**
  * The Reading settings controls, shared by Text & theme and Settings: a
  * Stepper for text size, buttons for typeface, tiles for theme and Segmented
- * controls for the rest (theme and typeface too, in the `segments` form).
- * Each change applies at once through `onChange`.
+ * controls for the rest. Each change applies at once through `onChange`.
  * Under reduced motion the Page turn shows None and can't change.
  */
 export function ReadingSettingsControls({
@@ -286,11 +281,7 @@ export function ReadingSample({ settings }: { settings: ReadingSettings }) {
   );
 }
 
-/**
- * One line set the way these Reading settings would set a Book's, in the
- * chosen theme, typeface and size: the phone Settings' sample. Decorative, so
- * one labelled image to assistive technology.
- */
+/** Decorative, so one labelled image to assistive technology. */
 export function ReadingSampleLine({ settings }: { settings: ReadingSettings }) {
   return (
     <p

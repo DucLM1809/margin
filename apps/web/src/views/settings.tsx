@@ -20,17 +20,14 @@ import { SyncSection } from "./sync-section";
 const SECTION_HEADING =
   "m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]";
 
-/** Each Settings section's heading on a phone. */
 const PHONE_SECTION_HEADING =
   "m-0 font-display text-2xl leading-tight font-extrabold tracking-[-0.015em]";
 
-/** The section heading for the layout. */
 function useSectionHeading(): string {
   return useDesktopLayout() ? SECTION_HEADING : PHONE_SECTION_HEADING;
 }
 
-/** On a phone, a rule above the section, as the artboard separates them. */
-function Ruled({ children }: { children: ReactNode }) {
+function PhoneRule({ children }: { children: ReactNode }) {
   return useDesktopLayout() ? (
     children
   ) : (
@@ -41,8 +38,7 @@ function Ruled({ children }: { children: ReactNode }) {
 /**
  * `/settings`: the Reading settings every Book opens with, with a live sample;
  * Sync (its switch, status and the Account's Devices); the Account (sign in,
- * or the address and Sign out); and Export. On a phone, the Settings
- * artboard: a sample line over Segmented controls, and a rule between sections.
+ * or the address and Sign out); and Export.
  * The library error offers Settings, so when the library failed to open the
  * error shows here too.
  */
@@ -61,20 +57,20 @@ export function SettingsView() {
             readingSettings={load.state.readingSettings}
             changeReadingSettings={load.state.changeReadingSettings}
           />
-          <Ruled>
+          <PhoneRule>
             <SyncSection
               library={load.state.library}
               account={load.state.account}
               status={load.state.syncStatus}
               headingClassName={sectionHeading}
             />
-          </Ruled>
-          <Ruled>
+          </PhoneRule>
+          <PhoneRule>
             <AccountSection library={load.state.library} account={load.state.account} />
-          </Ruled>
-          <Ruled>
+          </PhoneRule>
+          <PhoneRule>
             <YourNotes library={load.state.library} />
-          </Ruled>
+          </PhoneRule>
         </>
       ) : (
         <LibraryLoadError failure={load.failure} level={2} openSettings={false} />
@@ -313,7 +309,7 @@ function YourNotes({ library }: { library: Library }) {
   return (
     <section aria-labelledby="your-notes" className="flex max-w-[460px] flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <h2 id="your-notes" className={desktop ? SECTION_HEADING : PHONE_SECTION_HEADING}>
+        <h2 id="your-notes" className={useSectionHeading()}>
           {t("settings.yourNotes")}
         </h2>
         {desktop ? (

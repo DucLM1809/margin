@@ -5,9 +5,6 @@ import { NUMBERED, importBooks } from "./library";
 import { newAddress } from "./mail-sink";
 import { choose, textSizeStepper } from "./reading-controls";
 
-// The phone artboard Settings, below 768 px, minus Reading stats and Focus sounds.
-
-/** Reader theme page colours, from the design tokens (design canvas). */
 const THEME_BACKGROUNDS = {
   Day: "rgb(255, 253, 248)",
   Paper: "rgb(245, 236, 218)",
@@ -46,14 +43,12 @@ test("Settings: the 46 px title, Reading defaults, Sync, Account and Your notes 
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
   await expect(page.getByRole("heading", { name: /Reading stats|Focus sounds/ })).toHaveCount(0);
 
-  // Theme and Typeface as segmented controls, the typeface short on screen, named in full.
   const typeface = page.getByRole("group", { name: "Typeface" });
   await expect(typeface.getByRole("radio", { name: "Atkinson Hyperlegible" })).toBeVisible();
   await expect(typeface.getByText("Atkinson", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: "Theme" })).not.toContainText("Aa");
   await expect(textSizeStepper(page).value).toHaveText("18 px");
 
-  // The sample line sits between the heading and the controls.
   await expect(sampleLine(page)).toHaveText("It is a truth universally acknowledged.");
   expect(await top(sampleLine(page))).toBeLessThan(
     await top(page.getByRole("group", { name: "Theme" })),
