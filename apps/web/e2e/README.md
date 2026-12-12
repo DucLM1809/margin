@@ -38,4 +38,4 @@ Use them for setup. A test whose subject is the step itself drives the UI on its
 
 ## In CI
 
-The `e2e` job runs in 4 shards with 2 workers each. More workers made the reader's performance tests (NFR-02, NFR-03) flaky; add shards instead (ADR-0009). Pull requests that touch only docs, `.claude/`, `graphify-out/` or Markdown skip e2e. A failed shard uploads `playwright-report-<shard>`.
+The `e2e` job runs in 4 shards with 2 workers each. More workers made the reader's performance tests (NFR-02, NFR-03) flaky; add shards instead (ADR-0009). Pull requests that touch only docs, `.claude/`, `.github/knowledge-graph/` or Markdown skip e2e. A failed shard uploads `playwright-report-<shard>`.

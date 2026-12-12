@@ -58,8 +58,8 @@ jobs:
       - run: pnpm test
 
   # Whether the change can affect the web app's end-to-end tests. A pull
-  # request touching only docs, agent config or the knowledge graph skips e2e;
-  # pushes to main always run it.
+  # request touching only docs, agent config or the knowledge graph seed skips
+  # e2e; pushes to main always run it.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,11 +79,21 @@ jobs:
           fi
           # A pull request checks out its merge commit; parent 1 is the base.
           files=$(git diff --name-only HEAD^1 HEAD)
-          app=$(grep -Ev '^(docs/|graphify-out/|\.claude/)|\.md$' <<<"$files" || true)
+          app=$(grep -Ev '^(docs/|\.github/knowledge-graph/|\.claude/)|\.md$' <<<"$files" || true)
           if [ -n "$app" ]; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "e2e=false" >> "$GITHUB_OUTPUT"
+          fi
+      # Doc, ADR and image nodes come only from the committed seed, which CI
+      # can't rebuild (no LLM). Warn, don't fail: a typo fix needn't reseed.
+      - name: Knowledge graph seed
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only HEAD^1 HEAD)
+          docs=$(grep -Ei '\.(md|png|jpe?g|gif|svg|webp|pdf)$' <<<"$files" | grep -Ev '(^|/)\.' || true)
+          if [ -n "$docs" ] && ! grep -qx '.github/knowledge-graph/seed.json' <<<"$files"; then
+            echo "::warning title=Knowledge graph seed::Docs or images changed but seed.json did not. Refresh it: docs/agents/claude-code.md#knowledge-graph"
           fi
 
   e2e:

@@ -119,8 +119,8 @@ When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, us
 
 The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge graph of the repo: code, docs, ADRs and images as nodes and edges, clustered into communities.
 
-- **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets, read-only token) and uploads `graph.json`, `graph.html` and `GRAPH_REPORT.md` as the `knowledge-graph` artifact, kept 90 days. Run it by hand with `gh workflow run knowledge-graph.yml`.
-- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` downloads the newest artifact into `graphify-out/` (gitignored), replacing the local copy. It needs `gh` signed in, and skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
+- **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets, read-only token), runs `knowledge-graph.sh check` (every TypeScript import between repo files has an edge, and no node id can inject markup into `graph.html`) and uploads `graph.json`, `graph.html` and `GRAPH_REPORT.md` as the `knowledge-graph` artifact, kept 90 days. Run it by hand with `gh workflow run knowledge-graph.yml`.
+- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` downloads the newest artifact into `graphify-out/` (gitignored), replacing the local copy. It needs `gh` signed in, and skips GitHub Actions, so the review workflows never read it. When the pull fails, the hook tells Claude the graph may be stale; run `.github/scripts/knowledge-graph.sh pull` to see why. `GRAPH_REPORT.md` names the commit it was built from.
 - **Viewing it** needs nothing more: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
 - **Import edges** answer "what uses X?": `imports_from` links a file to each repo file it imports (workspace packages resolve to their `src/index.ts`), `re_exports` links a barrel to each file it re-exports, and `imports` links a file to each symbol it imports.
 - **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify at the version `knowledge-graph.yml` pins: `pipx install graphifyy==<that version> && graphify install`. `scripts/setup-aidlc.sh` prints the exact command.
@@ -131,6 +131,8 @@ CI only re-parses code. Doc, ADR and image nodes need an LLM, so they come from 
 /graphify .                                # in Claude Code; ~2 min, two subagents
 .github/scripts/knowledge-graph.sh seed    # then commit seed.json
 ```
+
+CI warns on a pull request that changes Markdown or images (outside hidden folders such as `.claude/`, which graphify skips) without touching `seed.json`. It's a warning: a typo fix needn't reseed.
 
 Claude reads the graph, so nothing outside review can write it: `pull` takes only artifacts from runs whose commit is on `main`, and the seed changes only through a CODEOWNERS-gated PR. Review a seed diff like docs: its labels end up in every session.
 
