@@ -52,7 +52,10 @@ export function SegmentedControl<T extends string | number>({
                 ? "hover:bg-hover has-checked:bg-card has-checked:font-bold has-checked:shadow-raised has-checked:hover:bg-card"
                 : "font-semibold hover:bg-hover has-checked:bg-ink has-checked:text-on-ink has-checked:hover:bg-ink",
               "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
-              "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent has-disabled:has-checked:hover:bg-card",
+              "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent",
+              chosen === "raised"
+                ? "has-disabled:has-checked:hover:bg-card"
+                : "has-disabled:has-checked:hover:bg-ink",
             )}
           >
             <input
