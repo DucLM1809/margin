@@ -34,7 +34,9 @@ jobs:
       - run: mkdir -p graphify-out && cp .github/knowledge-graph/seed.json graphify-out/graph.json
       - run: graphify update .
       # 0.4.x resolved extensionless relative imports to ids no file node had,
-      # so every import edge was dropped (#133). Catch that coming back.
+      # so every import edge was dropped (#133). Catch that coming back. The old
+      # [a-z0-9_] node-id check is gone: since 0.9 graph.html escapes ids with
+      # esc() into data-nid instead of putting them raw into onclick.
       - name: Check the graph has import edges
         run: |
           node -e '
