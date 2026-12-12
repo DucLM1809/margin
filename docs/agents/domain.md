@@ -18,8 +18,8 @@ Single-context repo (most repos):
 /
 ├── CONTEXT.md
 ├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
+│   ├── 0001-epub-files-stay-on-device.md
+│   └── 0002-pages-are-fixed-character-positions.md
 └── src/
 ```
 
@@ -40,6 +40,8 @@ Multi-context repo (presence of `CONTEXT-MAP.md` at the root):
 
 ## Use the glossary's vocabulary
 
+The glossary is `CONTEXT.md`. Upstream skills may call it `GLOSSARY.md`; in this repo, read and edit `CONTEXT.md` and never create a `GLOSSARY.md`.
+
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
@@ -48,4 +50,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR-0001 (EPUB files stay on the device), but worth reopening because…_
