@@ -4,17 +4,21 @@ Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, s
 
 ## What is shared
 
-| File                                         | Purpose                                                                                                                                  |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins, registers the lint hook and pulls the [knowledge graph](#knowledge-graph) |
-| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …)                                         |
-| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                                                                   |
-| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it                                             |
-| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge                                          |
-| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                                                          |
-| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                                                               |
-| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                                                               |
-| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)                                             |
+| File                                         | Purpose                                                                                                                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins, registers the lint hook and pulls the [knowledge graph](#knowledge-graph)                            |
+| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …)                                                                    |
+| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                                                                                              |
+| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it                                                                        |
+| `.claude/hooks/aidlc-sticky.mjs`             | SessionStart/UserPromptSubmit hook: hands a sticky [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) run back after `/clear`                                           |
+| `.claude/skills/aidlc*/`                     | The [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) pipeline: `/aidlc` router, its conventions and one skill per step                                                |
+| `.claude/skills/deslop/`                     | `/deslop`: strips AI slop from the branch diff's code and comments, or (`/deslop prose <file>`) from a PR body or doc. Adapted from pstack, see its `UPSTREAM.md`   |
+| `.claude/skills/statechart/`                 | pstack's `statechart` skill, vendored (see its `UPSTREAM.md`): checks a TLA+ model and draws it as Mermaid. AIDLC's ship uses it for every PR diagram. Needs `mise` |
+| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge                                                                     |
+| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                                                                                     |
+| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                                                                                          |
+| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                                                                                          |
+| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)                                                                        |
 
 Personal overrides go in `.claude/settings.local.json`, which is not committed.
 
@@ -79,6 +83,26 @@ The repo has already been configured for these skills (the job of `/setup-matt-p
 4. **Review.** `/code-review` checks the diff against this repo's standards and against the originating issue.
 5. **Ship.** Open a PR against `main` from a feature branch. CI and a Vercel preview run on it, and the `Claude review` workflow runs `/code-review` and a diff-scoped `security-audit` in parallel. It approves and enables auto-merge only when both pass; see the header of `.github/workflows/claude-review.yml` for the exact gate. PRs touching sensitive paths still need the code owner.
 
+## AIDLC: one issue in, one merged PR out
+
+`/aidlc` runs the workflow above as one pipeline: **intake → plan → build → verify → ship → babysit**, stopping only when it needs a decision from you. Every step writes its result to `.scratch/<KEY>-<step>.md` (gitignored), so a run survives `/clear` and a new session and resumes at the first step whose file is missing. The rules every step shares live in [`.claude/skills/aidlc/conventions.md`](../../.claude/skills/aidlc/conventions.md).
+
+| Type                                      | What happens                                                                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/aidlc #97`                              | Goal **merge**: from the issue to a merged PR.                                                                                                                                          |
+| `/aidlc investigate <ask>`                | Traces today's code and answers in chat with `path:line` evidence. Writes nothing.                                                                                                      |
+| `/aidlc spec <request>`                   | Plans it; a request without an issue gets one drafted and, on your yes, created.                                                                                                        |
+| `/aidlc #94 #95` or `/aidlc #86` (a Spec) | A batch: one worktree under `.claude/worktrees/` and one background session per issue (a Spec's frontier, after you confirm), at most 3 at once. Answer each with `claude attach <id>`. |
+| `/aidlc status`                           | One row per run (KEY, branch, step, PR); offers cleanup for merged runs.                                                                                                                |
+| `/aidlc off`                              | Ends the sticky run in this checkout. Its files stay.                                                                                                                                   |
+| `/aidlc-<step> <KEY>`                     | Runs or redoes one step, then prints `Next: /aidlc <KEY>`.                                                                                                                              |
+
+The GitHub issue is the spec: its acceptance-criteria checkboxes are what every step checks against, and plan's gate rewrites them if you change them there. Build lands each AC test-first (`/tdd`, Playwright for artboard ACs) as its own commit; verify runs `/deslop`, then the checks, `/code-review` and `ponytail-review` in parallel; ship adds a `/statechart` chart when the diff changes a state machine, deslops the PR body and opens the PR with `Closes #<n>`; babysit loops over CI and review threads. The run never merges: the `Claude review` workflow approves and turns on auto-merge, which also covers the security audit.
+
+**It stops for you** at plan's gate (always), a blocked AC or wrong seam, a bug that won't reproduce, a fix failing a third time, open review items at ship, a rebase conflict the ACs don't settle, and any reply on a human's review thread. Each stop sends a push notification starting `#<KEY>:`. **Your standing yes** covers pushing and opening the PR, pushing fixes, `gh pr update-branch`, rerunning flaky CI, and answering and resolving bot threads.
+
+The hook test: `node --test .claude/hooks/aidlc-sticky.test.mjs`.
+
 ## Security audit
 
 `security-audit` is [Cloudflare's security audit skill](https://github.com/cloudflare/security-audit-skill), vendored in `.claude/skills/security-audit/` so CI and every contributor run the same pinned version. Ask Claude for a security question or focused review to use it in guidance mode; ask to "security audit this codebase" for the full six-phase audit, which writes its report outside the repo (default `~/security-audit-skill/<repo>/run-<N>`).
@@ -115,39 +139,42 @@ Type user-invoked skills as slash commands. Model-invoked skills can also be typ
 
 **User-invoked**
 
-| Skill                            | Use it to                                                                 |
-| -------------------------------- | ------------------------------------------------------------------------- |
-| `/ask-matt`                      | Ask which skill or flow fits your situation                               |
-| `/grill-with-docs`               | Get interviewed about a change while updating `CONTEXT.md` and ADRs       |
-| `/grill-me`                      | Get interviewed about any plan, code or not                               |
-| `/to-spec`                       | Turn the current conversation into a spec issue                           |
-| `/to-tickets`                    | Break a plan or spec into tracer-bullet tickets with blocking edges       |
-| `/triage`                        | Move issues through the triage labels                                     |
-| `/wayfinder`                     | Plan work too big for one session as a map of decision tickets            |
-| `/implement`                     | Build a spec or tickets with TDD, then code review                        |
-| `/implement-spec`                | Implement a whole spec on one branch with parallel subagents              |
-| `/improve-codebase-architecture` | Survey the codebase for deepening opportunities                           |
-| `/retro`                         | Suggest improvements to the agent's environment after a session           |
-| `/handoff`                       | Compact the conversation into a handoff doc for another agent             |
-| `/wait-what`                     | Have the last message re-explained with missing context                   |
-| `/teach`                         | Learn a skill or concept over several sessions                            |
-| `/to-questionnaire`              | Turn a decision you can't make alone into a questionnaire for whoever can |
+| Skill                            | Use it to                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/aidlc`                         | Take an issue or request from spec to merged PR ([AIDLC](#aidlc-one-issue-in-one-merged-pr-out)) |
+| `/ask-matt`                      | Ask which skill or flow fits your situation                                                      |
+| `/grill-with-docs`               | Get interviewed about a change while updating `CONTEXT.md` and ADRs                              |
+| `/grill-me`                      | Get interviewed about any plan, code or not                                                      |
+| `/to-spec`                       | Turn the current conversation into a spec issue                                                  |
+| `/to-tickets`                    | Break a plan or spec into tracer-bullet tickets with blocking edges                              |
+| `/triage`                        | Move issues through the triage labels                                                            |
+| `/wayfinder`                     | Plan work too big for one session as a map of decision tickets                                   |
+| `/implement`                     | Build a spec or tickets with TDD, then code review                                               |
+| `/implement-spec`                | Implement a whole spec on one branch with parallel subagents                                     |
+| `/improve-codebase-architecture` | Survey the codebase for deepening opportunities                                                  |
+| `/retro`                         | Suggest improvements to the agent's environment after a session                                  |
+| `/handoff`                       | Compact the conversation into a handoff doc for another agent                                    |
+| `/wait-what`                     | Have the last message re-explained with missing context                                          |
+| `/teach`                         | Learn a skill or concept over several sessions                                                   |
+| `/to-questionnaire`              | Turn a decision you can't make alone into a questionnaire for whoever can                        |
 
 **Model-invoked**
 
-| Skill                 | Use it to                                                                     |
-| --------------------- | ----------------------------------------------------------------------------- |
-| `/tdd`                | Build features or fix bugs test-first, one vertical slice at a time           |
-| `/diagnosing-bugs`    | Debug hard bugs and performance regressions with a gated loop                 |
-| `/code-review`        | Review a diff on two axes: repo standards and the originating spec            |
-| `/domain-modeling`    | Challenge terms against `CONTEXT.md` and record ADRs                          |
-| `/codebase-design`    | Design deep modules and place seams                                           |
-| `/prototype`          | Build a throwaway prototype to answer a design question                       |
-| `/research`           | Investigate a question against primary sources and save a cited Markdown file |
-| `/pr`                 | Shape a pull request body                                                     |
-| `/wizard`             | Generate a bash wizard for steps only a human can do (secrets, dashboards, …) |
-| `/grilling`           | The interview primitive behind the grilling skills                            |
-| `/writing-for-agents` | Write skills, `CLAUDE.md` and other docs agents read                          |
+| Skill                 | Use it to                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `/deslop`             | Strip AI slop from the diff's code and comments, or from prose (`/deslop prose <file>`)                  |
+| `/statechart`         | Check a state machine as a TLA+ model and draw it as Mermaid, with the shortest path to each broken rule |
+| `/tdd`                | Build features or fix bugs test-first, one vertical slice at a time                                      |
+| `/diagnosing-bugs`    | Debug hard bugs and performance regressions with a gated loop                                            |
+| `/code-review`        | Review a diff on two axes: repo standards and the originating spec                                       |
+| `/domain-modeling`    | Challenge terms against `CONTEXT.md` and record ADRs                                                     |
+| `/codebase-design`    | Design deep modules and place seams                                                                      |
+| `/prototype`          | Build a throwaway prototype to answer a design question                                                  |
+| `/research`           | Investigate a question against primary sources and save a cited Markdown file                            |
+| `/pr`                 | Shape a pull request body                                                                                |
+| `/wizard`             | Generate a bash wizard for steps only a human can do (secrets, dashboards, …)                            |
+| `/grilling`           | The interview primitive behind the grilling skills                                                       |
+| `/writing-for-agents` | Write skills, `CLAUDE.md` and other docs agents read                                                     |
 
 The skill list follows the upstream plugin and can change as it updates. The source of truth is the [upstream README](https://github.com/mattpocock/skills#reference).
 

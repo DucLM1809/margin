@@ -11,3 +11,5 @@ __screenshots__/
 .vercel/
 .env.*
 graphify-out/
+.scratch/
+.claude/worktrees/
