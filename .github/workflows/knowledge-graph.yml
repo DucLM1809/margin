@@ -33,16 +33,9 @@ jobs:
       - run: pipx install graphifyy==0.9.129
       - run: mkdir -p graphify-out && cp .github/knowledge-graph/seed.json graphify-out/graph.json
       - run: graphify update .
-      # 0.4.x resolved extensionless relative imports to ids no file node had,
-      # so every import edge was dropped (#133). Catch that coming back. The old
-      # [a-z0-9_] node-id check is gone: since 0.9 graph.html escapes ids with
-      # esc() into data-nid instead of putting them raw into onclick.
-      - name: Check the graph has import edges
-        run: |
-          node -e '
-            const { links } = require("./graphify-out/graph.json");
-            if (!links.some((e) => e.relation === "imports_from")) throw new Error("no imports_from edges: graphify lost TypeScript imports");
-          '
+      # Every TypeScript import has an edge (0.4.x dropped them all, #133) and
+      # no node id could break out of graph.html's markup.
+      - run: .github/scripts/knowledge-graph.sh check
       - uses: actions/upload-artifact@v4
         with:
           name: knowledge-graph

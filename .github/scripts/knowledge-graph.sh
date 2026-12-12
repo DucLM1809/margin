@@ -7,6 +7,9 @@
 #                             graphify-out/, replacing the local one (needs gh)
 #   knowledge-graph.sh seed   write the doc, ADR and image nodes of a local
 #                             /graphify build to .github/knowledge-graph/seed.json
+#   knowledge-graph.sh check  fail unless graphify-out/graph.json has an edge for
+#                             every TypeScript import between repo files, and
+#                             only ids graph.html can't be injected through
 #
 # Claude reads the graph, so nobody can write it outside review: the artifact
 # comes only from a run whose commit is on main, so from main's reviewed
@@ -58,8 +61,11 @@ case ${1:-} in
     ' "$seed"
     pnpm exec prettier --write --log-level warn "$seed"
     ;;
+  check)
+    node .github/scripts/knowledge-graph-check.mjs
+    ;;
   *)
-    echo "usage: $0 pull|seed" >&2
+    echo "usage: $0 pull|seed|check" >&2
     exit 2
     ;;
 esac
