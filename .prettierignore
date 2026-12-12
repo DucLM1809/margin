@@ -1,5 +1,7 @@
 pnpm-lock.yaml
 # Vendored upstream skill; see .claude/skills/security-audit/UPSTREAM.md
 .claude/skills/security-audit/
+# Vendored upstream skill; see .claude/skills/statechart/UPSTREAM.md
+.claude/skills/statechart/
 # Prisma's generated client (apps/api, `prisma generate`).
 apps/api/src/generated/
