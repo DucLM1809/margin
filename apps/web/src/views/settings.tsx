@@ -23,16 +23,10 @@ const SECTION_HEADING =
 const PHONE_SECTION_HEADING =
   "m-0 font-display text-2xl leading-tight font-extrabold tracking-[-0.015em]";
 
-function useSectionHeading(): string {
-  return useDesktopLayout() ? SECTION_HEADING : PHONE_SECTION_HEADING;
-}
-
 function PhoneRule({ children }: { children: ReactNode }) {
-  return useDesktopLayout() ? (
-    children
-  ) : (
-    <div className="border-t border-line pt-[22px]">{children}</div>
-  );
+  // Always the same element, so crossing the threshold keeps what the section holds.
+  const desktop = useDesktopLayout();
+  return <div className={desktop ? "contents" : "border-t border-line pt-[22px]"}>{children}</div>;
 }
 
 /**
@@ -45,7 +39,7 @@ function PhoneRule({ children }: { children: ReactNode }) {
 export function SettingsView() {
   const load = useLibraryLoad();
   const desktop = useDesktopLayout();
-  const sectionHeading = useSectionHeading();
+  const sectionHeading = desktop ? SECTION_HEADING : PHONE_SECTION_HEADING;
   return (
     <AppShell>
       <h1 className={desktop ? TITLE_HEADING : cn(TITLE_HEADING, "text-[46px] leading-none")}>
@@ -66,10 +60,14 @@ export function SettingsView() {
             />
           </PhoneRule>
           <PhoneRule>
-            <AccountSection library={load.state.library} account={load.state.account} />
+            <AccountSection
+              library={load.state.library}
+              account={load.state.account}
+              headingClassName={sectionHeading}
+            />
           </PhoneRule>
           <PhoneRule>
-            <YourNotes library={load.state.library} />
+            <YourNotes library={load.state.library} headingClassName={sectionHeading} />
           </PhoneRule>
         </>
       ) : (
@@ -131,10 +129,17 @@ function ReadingDefaults({
  * The Account section: signed out, a way to sign in; signed in, the address,
  * Sign out, which keeps everything on this Device, and Delete Account.
  */
-function AccountSection({ library, account }: { library: Library; account: AccountState }) {
+function AccountSection({
+  library,
+  account,
+  headingClassName,
+}: {
+  library: Library;
+  account: AccountState;
+  headingClassName: string;
+}) {
   const [toast, setToast] = useToast();
   const [signingOut, setSigningOut] = useState(false);
-  const heading = useSectionHeading();
 
   const signOut = () => {
     setSigningOut(true);
@@ -147,7 +152,7 @@ function AccountSection({ library, account }: { library: Library; account: Accou
 
   return (
     <section aria-labelledby="account" className="flex max-w-[460px] flex-col gap-4">
-      <h2 id="account" className={heading}>
+      <h2 id="account" className={headingClassName}>
         {t("settings.account")}
       </h2>
       {account.status === "signed-in" ? (
@@ -285,7 +290,7 @@ function DeleteAccount({ library, onDeleted }: { library: Library; onDeleted: ()
 }
 
 /** The "Your notes" section: Export every Book's Highlights and Notes. */
-function YourNotes({ library }: { library: Library }) {
+function YourNotes({ library, headingClassName }: { library: Library; headingClassName: string }) {
   const [exportable, setExportable] = useState<Exportable>("counting");
   const desktop = useDesktopLayout();
 
@@ -309,7 +314,7 @@ function YourNotes({ library }: { library: Library }) {
   return (
     <section aria-labelledby="your-notes" className="flex max-w-[460px] flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <h2 id="your-notes" className={useSectionHeading()}>
+        <h2 id="your-notes" className={headingClassName}>
           {t("settings.yourNotes")}
         </h2>
         {desktop ? (
@@ -320,7 +325,7 @@ function YourNotes({ library }: { library: Library }) {
         scope={{ kind: "all" }}
         label={t("export.allAsMarkdown")}
         exportable={exportable}
-        className={desktop ? "" : "items-stretch"}
+        className={desktop ? undefined : "items-stretch"}
       />
       {desktop ? null : (
         <p className="m-0 mt-1.5 font-hand text-[19px] leading-[1.3] text-orange-ink">
