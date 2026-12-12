@@ -94,8 +94,7 @@ export function specsFor(changed, root) {
   const hit = changed.filter((file) => file.startsWith(E2E));
   for (const { path, files } of routes(root)) {
     if (!changed.some((file) => files.has(file))) continue;
-    // shortcut: a spec that reaches the route only by clicking, with no URL in it or its page modules, is missed
-    // (gate.spec.ts opens the reader through readFromDetail); a toHaveURL in the helper would make it findable.
+    // shortcut: a spec reaching the route only by clicking (gate.spec.ts via readFromDetail) is missed; add toHaveURL to the helper.
     const pattern = routePattern(path);
     hit.push(
       ...e2eFiles(root).filter((file) => pattern.test(read(root, file).replaceAll("\\/", "/"))),
