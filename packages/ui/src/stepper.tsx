@@ -13,6 +13,8 @@ export interface StepperProps<T extends string | number> {
   /** Names of the step-down and step-up buttons ("Smaller text"). */
   smallerLabel: string;
   largerLabel: string;
+  /** The label above a bar of the buttons and value, or on one row before them (phone Settings). */
+  layout?: "stacked" | "row";
 }
 
 /**
@@ -29,6 +31,7 @@ export function Stepper<T extends string | number>({
   format,
   smallerLabel,
   largerLabel,
+  layout = "stacked",
 }: StepperProps<T>) {
   const id = useId();
   const labelId = `${id}-label`;
@@ -36,22 +39,39 @@ export function Stepper<T extends string | number>({
   const at = values.indexOf(value);
   const smaller = at > 0 ? values[at - 1] : undefined;
   const larger = at >= 0 ? values[at + 1] : undefined;
+  const row = layout === "row";
   return (
-    <div role="group" aria-labelledby={labelId} className="flex min-w-0 flex-col gap-2">
-      <span id={labelId} className="text-sm font-bold text-ink-2">
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={cn("flex min-w-0", row ? "items-center gap-2.5" : "flex-col gap-2")}
+    >
+      <span
+        id={labelId}
+        className={row ? "flex-1 text-base font-semibold text-ink" : "text-sm font-bold text-ink-2"}
+      >
         {label}
       </span>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-lg bg-paper-2 p-1">
+      <div
+        className={
+          row
+            ? "flex items-center gap-2.5"
+            : "grid grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-lg bg-paper-2 p-1"
+        }
+      >
         <StepButton
           aria-label={smallerLabel}
           aria-describedby={valueId}
           to={smaller}
           onStep={onChange}
-          className="text-[15px]"
+          className={cn("text-[15px]", row && ROW_BUTTON)}
         />
         <output
           aria-live="polite"
-          className="min-w-[72px] px-2 text-center font-ui text-[15px] font-bold text-ink tabular-nums"
+          className={cn(
+            "text-center font-ui text-[15px] text-ink tabular-nums",
+            row ? "w-[54px]" : "min-w-[72px] px-2 font-bold",
+          )}
         >
           {/* Describes the buttons: a span, since not every accessible-name engine reads an output's text. */}
           <span id={valueId}>{format(value)}</span>
@@ -61,12 +81,16 @@ export function Stepper<T extends string | number>({
           aria-describedby={valueId}
           to={larger}
           onStep={onChange}
-          className="text-[24px]"
+          className={cn(row ? "text-[22px]" : "text-[24px]", row && ROW_BUTTON)}
         />
       </div>
     </div>
   );
 }
+
+/** A row Stepper's buttons: outlined 48 x 44 tap targets on the page, as on the phone Settings artboard. */
+const ROW_BUTTON =
+  "h-11 w-12 border-[1.5px] border-line bg-transparent font-extrabold shadow-none hover:bg-hover";
 
 function StepButton<T extends string | number>({
   to,

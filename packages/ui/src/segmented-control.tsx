@@ -16,6 +16,8 @@ export interface SegmentedControlProps<T extends string | number> {
   disabled?: boolean;
   /** A note under the segments, announced with the group (why it is disabled, say). */
   description?: string | null;
+  /** How the chosen segment shows: raised on the card colour, or filled with ink (phone Settings). */
+  chosen?: "raised" | "ink";
 }
 
 /**
@@ -29,6 +31,7 @@ export function SegmentedControl<T extends string | number>({
   onChange,
   disabled = false,
   description = null,
+  chosen = "raised",
 }: SegmentedControlProps<T>) {
   const group = useId();
   const descriptionId = `${group}-description`;
@@ -44,10 +47,15 @@ export function SegmentedControl<T extends string | number>({
           <label
             key={String(option.value)}
             className={cn(
-              "relative flex min-h-10 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-center font-ui text-[15px] font-medium text-ink transition-colors duration-(--motion-press) motion-reduce:transition-none",
-              "hover:bg-hover has-checked:bg-card has-checked:font-bold has-checked:shadow-raised has-checked:hover:bg-card",
+              "relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-center font-ui text-[15px] font-medium text-ink transition-colors duration-(--motion-press) motion-reduce:transition-none",
+              chosen === "raised"
+                ? "hover:bg-hover has-checked:bg-card has-checked:font-bold has-checked:shadow-raised has-checked:hover:bg-card"
+                : "font-semibold hover:bg-hover has-checked:bg-ink has-checked:text-on-ink has-checked:hover:bg-ink",
               "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
-              "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent has-disabled:has-checked:hover:bg-card",
+              "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent",
+              chosen === "raised"
+                ? "has-disabled:has-checked:hover:bg-card"
+                : "has-disabled:has-checked:hover:bg-ink",
             )}
           >
             <input

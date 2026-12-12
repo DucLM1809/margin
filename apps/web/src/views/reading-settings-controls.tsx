@@ -17,6 +17,12 @@ import { readerThemeProps, typefaceToken } from "../reading-style";
 export type SettingField = keyof ReadingSettings;
 
 /**
+ * How theme, typeface and text size look: tiles drawn in each choice, or
+ * plain ink-filled segments and a one-row Stepper (the phone Settings).
+ */
+type ControlsLook = "tiles" | "plain";
+
+/**
  * The Reading settings controls, shared by Text & theme and Settings: a
  * Stepper for text size, buttons for typeface, tiles for theme and Segmented
  * controls for the rest. Each change applies at once through `onChange`.
@@ -27,11 +33,13 @@ export function ReadingSettingsControls({
   settings,
   onChange,
   reducedMotion,
+  look = "tiles",
 }: {
   fields: readonly SettingField[];
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  look?: ControlsLook;
 }) {
   return (
     <div data-reading-settings className="flex flex-col gap-5">
@@ -42,6 +50,7 @@ export function ReadingSettingsControls({
           settings={settings}
           onChange={onChange}
           reducedMotion={reducedMotion}
+          look={look}
         />
       ))}
     </div>
@@ -60,11 +69,13 @@ function Field({
   settings,
   onChange,
   reducedMotion,
+  look,
 }: {
   field: SettingField;
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  look: ControlsLook;
 }) {
   switch (field) {
     case "textSize":
@@ -77,9 +88,30 @@ function Field({
           format={(size) => t("settings.textSize.option", { size })}
           smallerLabel={t("settings.textSize.smaller")}
           largerLabel={t("settings.textSize.larger")}
+          layout={look === "plain" ? "row" : "stacked"}
         />
       );
     case "typeface":
+      if (look === "plain") {
+        return (
+          <SegmentedControl
+            legend={t("settings.typeface")}
+            options={TYPEFACES.map((typeface) => ({
+              value: typeface,
+              // A third of a phone fits only the short name: shown, while the full one names it.
+              label: (
+                <>
+                  <span aria-hidden="true">{t(`settings.typeface.${typeface}.short`)}</span>
+                  <span className="sr-only">{t(`settings.typeface.${typeface}`)}</span>
+                </>
+              ),
+            }))}
+            value={settings.typeface}
+            onChange={(typeface) => onChange({ ...settings, typeface })}
+            chosen="ink"
+          />
+        );
+      }
       return (
         <Tiles
           legend={t("settings.typeface")}
@@ -97,6 +129,20 @@ function Field({
         />
       );
     case "theme":
+      if (look === "plain") {
+        return (
+          <SegmentedControl
+            legend={t("settings.theme")}
+            options={READER_THEMES.map((theme) => ({
+              value: theme,
+              label: t(`settings.theme.${theme}`),
+            }))}
+            value={settings.theme}
+            onChange={(theme) => onChange({ ...settings, theme })}
+            chosen="ink"
+          />
+        );
+      }
       return (
         <Tiles
           legend={t("settings.theme")}
@@ -215,8 +261,7 @@ function Tiles<T extends string>({
  */
 export function ReadingSample({ settings }: { settings: ReadingSettings }) {
   const style: CSSProperties = {
-    fontFamily: `var(${typefaceToken(settings.typeface)})`,
-    fontSize: `${settings.textSize}px`,
+    ...typeStyleOf(settings),
     lineHeight: lineHeightOf(settings.lineSpacing),
   };
   return (
@@ -237,4 +282,27 @@ export function ReadingSample({ settings }: { settings: ReadingSettings }) {
       ))}
     </div>
   );
+}
+
+/** Decorative, so one labelled image to assistive technology. */
+export function ReadingSampleLine({ settings }: { settings: ReadingSettings }) {
+  return (
+    <p
+      role="img"
+      aria-label={t("settings.sampleLine")}
+      {...readerThemeProps(settings.theme)}
+      style={typeStyleOf(settings)}
+      className="m-0 rounded-xl border border-line bg-reader-page px-[18px] py-4 leading-[1.55] text-ink"
+    >
+      {t("settings.sampleLine.text")}
+    </p>
+  );
+}
+
+/** The chosen typeface and text size, for a sample of them. */
+function typeStyleOf(settings: ReadingSettings): CSSProperties {
+  return {
+    fontFamily: `var(${typefaceToken(settings.typeface)})`,
+    fontSize: `${settings.textSize}px`,
+  };
 }

@@ -1,20 +1,33 @@
 import type { AccountState, DeleteAccountOutcome, Library } from "@margin/core";
-import { Button, buttonVariants, Toast } from "@margin/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { Button, buttonVariants, cn, Toast } from "@margin/ui";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { FLOATING_TOAST, useToast } from "../use-toast";
 import { useLibraryLoad, type LibraryState } from "../library-context";
 import { usePrefersReducedMotion } from "../reading-style";
-import { AppShell, TITLE_HEADING } from "./app-shell";
+import { AppShell, TITLE_HEADING, useDesktopLayout } from "./app-shell";
 import { exportableIn, ExportNotesButton, type Exportable } from "./export-notes";
 import { LibraryLoadError } from "./library-load-error";
-import { ReadingSample, ReadingSettingsControls } from "./reading-settings-controls";
+import {
+  ReadingSample,
+  ReadingSampleLine,
+  ReadingSettingsControls,
+} from "./reading-settings-controls";
 import { SyncSection } from "./sync-section";
 
 /** Each Settings section's heading. */
 const SECTION_HEADING =
   "m-0 font-display text-[30px] leading-tight font-extrabold tracking-[-0.02em]";
+
+const PHONE_SECTION_HEADING =
+  "m-0 font-display text-2xl leading-tight font-extrabold tracking-[-0.015em]";
+
+function PhoneRule({ children }: { children: ReactNode }) {
+  // Always the same element, so crossing the threshold keeps what the section holds.
+  const desktop = useDesktopLayout();
+  return <div className={desktop ? "contents" : "border-t border-line pt-[22px]"}>{children}</div>;
+}
 
 /**
  * `/settings`: the Reading settings every Book opens with, with a live sample;
@@ -25,23 +38,37 @@ const SECTION_HEADING =
  */
 export function SettingsView() {
   const load = useLibraryLoad();
+  const desktop = useDesktopLayout();
+  const sectionHeading = desktop ? SECTION_HEADING : PHONE_SECTION_HEADING;
   return (
     <AppShell>
-      <h1 className={TITLE_HEADING}>{t("settings.title")}</h1>
+      <h1 className={desktop ? TITLE_HEADING : cn(TITLE_HEADING, "text-[46px] leading-none")}>
+        {t("settings.title")}
+      </h1>
       {load.status === "open" ? (
         <>
           <ReadingDefaults
             readingSettings={load.state.readingSettings}
             changeReadingSettings={load.state.changeReadingSettings}
           />
-          <SyncSection
-            library={load.state.library}
-            account={load.state.account}
-            status={load.state.syncStatus}
-            headingClassName={SECTION_HEADING}
-          />
-          <AccountSection library={load.state.library} account={load.state.account} />
-          <YourNotes library={load.state.library} />
+          <PhoneRule>
+            <SyncSection
+              library={load.state.library}
+              account={load.state.account}
+              status={load.state.syncStatus}
+              headingClassName={sectionHeading}
+            />
+          </PhoneRule>
+          <PhoneRule>
+            <AccountSection
+              library={load.state.library}
+              account={load.state.account}
+              headingClassName={sectionHeading}
+            />
+          </PhoneRule>
+          <PhoneRule>
+            <YourNotes library={load.state.library} headingClassName={sectionHeading} />
+          </PhoneRule>
         </>
       ) : (
         <LibraryLoadError failure={load.failure} level={2} openSettings={false} />
@@ -55,6 +82,23 @@ function ReadingDefaults({
   changeReadingSettings,
 }: Pick<LibraryState, "readingSettings" | "changeReadingSettings">) {
   const reducedMotion = usePrefersReducedMotion();
+  if (!useDesktopLayout()) {
+    return (
+      <section aria-labelledby="reading-defaults" className="flex flex-col gap-3.5">
+        <h2 id="reading-defaults" className={PHONE_SECTION_HEADING}>
+          {t("settings.readingDefaults")}
+        </h2>
+        <ReadingSampleLine settings={readingSettings} />
+        <ReadingSettingsControls
+          fields={["theme", "typeface", "textSize"]}
+          settings={readingSettings}
+          onChange={changeReadingSettings}
+          reducedMotion={reducedMotion}
+          look="plain"
+        />
+      </section>
+    );
+  }
   return (
     // The controls in one column, the sample beside them on a wide window (Tailwind's
     // xl, 1,280 px), below them on a narrower one.
@@ -85,7 +129,15 @@ function ReadingDefaults({
  * The Account section: signed out, a way to sign in; signed in, the address,
  * Sign out, which keeps everything on this Device, and Delete Account.
  */
-function AccountSection({ library, account }: { library: Library; account: AccountState }) {
+function AccountSection({
+  library,
+  account,
+  headingClassName,
+}: {
+  library: Library;
+  account: AccountState;
+  headingClassName: string;
+}) {
   const [toast, setToast] = useToast();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -100,7 +152,7 @@ function AccountSection({ library, account }: { library: Library; account: Accou
 
   return (
     <section aria-labelledby="account" className="flex max-w-[460px] flex-col gap-4">
-      <h2 id="account" className={SECTION_HEADING}>
+      <h2 id="account" className={headingClassName}>
         {t("settings.account")}
       </h2>
       {account.status === "signed-in" ? (
@@ -238,8 +290,9 @@ function DeleteAccount({ library, onDeleted }: { library: Library; onDeleted: ()
 }
 
 /** The "Your notes" section: Export every Book's Highlights and Notes. */
-function YourNotes({ library }: { library: Library }) {
+function YourNotes({ library, headingClassName }: { library: Library; headingClassName: string }) {
   const [exportable, setExportable] = useState<Exportable>("counting");
+  const desktop = useDesktopLayout();
 
   useEffect(() => {
     let cancelled = false;
@@ -261,16 +314,24 @@ function YourNotes({ library }: { library: Library }) {
   return (
     <section aria-labelledby="your-notes" className="flex max-w-[460px] flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <h2 id="your-notes" className={SECTION_HEADING}>
+        <h2 id="your-notes" className={headingClassName}>
           {t("settings.yourNotes")}
         </h2>
-        <p className="m-0 text-[15px] text-ink-2">{t("settings.yourNotes.body")}</p>
+        {desktop ? (
+          <p className="m-0 text-[15px] text-ink-2">{t("settings.yourNotes.body")}</p>
+        ) : null}
       </div>
       <ExportNotesButton
         scope={{ kind: "all" }}
         label={t("export.allAsMarkdown")}
         exportable={exportable}
+        className={desktop ? "" : "items-stretch"}
       />
+      {desktop ? null : (
+        <p className="m-0 mt-1.5 font-hand text-[19px] leading-[1.3] text-orange-ink">
+          {t("import.onDevice")}
+        </p>
+      )}
     </section>
   );
 }
