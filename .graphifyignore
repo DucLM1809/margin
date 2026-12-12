@@ -1,0 +1,4 @@
+# graphify's own output, and the Prisma client (generated, not committed, so
+# CI never sees it).
+graphify-out/
+apps/api/src/generated/

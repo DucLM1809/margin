@@ -14,6 +14,17 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GITHUB_ACTIONS\" ] || \"$CLAUDE_PROJECT_DIR\"/.github/scripts/knowledge-graph.sh pull >/dev/null 2>&1 || true",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {

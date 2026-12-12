@@ -1,0 +1,52 @@
+name: Knowledge graph
+
+# Rebuilds the team's graphify knowledge graph after every merge to main and
+# uploads it as the `knowledge-graph` artifact, which Claude Code sessions pull
+# at start (.github/scripts/knowledge-graph.sh; docs/agents/claude-code.md).
+#
+# `graphify update` re-parses the code only, with no LLM and no secrets. Doc,
+# ADR and image nodes come from the committed .github/knowledge-graph/seed.json.
+# The token is read-only: there is nothing to push.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Each run rebuilds from scratch, so only the newest merge matters. Per ref, so
+# a dispatch on another branch can't cancel main's run.
+concurrency:
+  group: knowledge-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pipx install graphifyy==0.4.23
+      - run: mkdir -p graphify-out && cp .github/knowledge-graph/seed.json graphify-out/graph.json
+      - run: graphify update .
+      # graph.html escapes labels but puts node ids raw into an onclick
+      # attribute, so a seed or graphify upgrade must keep ids to [a-z0-9_].
+      - name: Check node ids are safe for graph.html
+        run: |
+          node -e '
+            const { nodes } = require("./graphify-out/graph.json");
+            const bad = nodes.map((n) => n.id).filter((id) => !/^[a-z0-9_]+$/.test(id));
+            if (bad.length) throw new Error("unsafe node ids: " + bad.slice(0, 10).join(", "));
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: knowledge-graph
+          path: |
+            graphify-out/graph.json
+            graphify-out/graph.html
+            graphify-out/GRAPH_REPORT.md
+          retention-days: 90
