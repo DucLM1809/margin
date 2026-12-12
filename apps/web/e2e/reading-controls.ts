@@ -7,6 +7,13 @@ import { expect, type Locator, type Page } from "@playwright/test";
  */
 export const TEXT_SIZES = [15, 16, 17, 18, 20, 22, 24] as const;
 
+/** Reader theme page colours and text colours, from the design tokens (design canvas). */
+export const THEMES = {
+  Day: { background: "rgb(255, 253, 248)", text: "rgb(26, 23, 20)" },
+  Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
+  Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
+} as const;
+
 /** The text-size Stepper in the Text & theme sheet or on Settings. */
 export function textSizeStepper(page: Page) {
   const stepper = page.getByRole("group", { name: "Text size" });

@@ -2,29 +2,17 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
+import { TEXT_SIZES, THEMES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 import { isDesktop } from "./app-layout";
 import { FIXTURES, NUMBERED, TIME_MACHINE, importBooks, openBook } from "./library";
 
 const STYLED = path.join(FIXTURES, "synthetic/styled-text.epub");
 
-/** Reader theme page colours and text colours, from the design tokens (design canvas). */
-const THEMES = {
-  Day: { background: "rgb(255, 253, 248)", text: "rgb(26, 23, 20)" },
-  Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
-  Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
-} as const;
-
 const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Text and theme" });
 const group = (page: Page, name: string) => page.getByRole("group", { name });
-/**
- * Whether Settings sets its sample beside the controls: from Tailwind's xl
- * breakpoint, 1,280 px, as SettingsView lays it out.
- */
-const sideBySide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1280;
 /** Settings' sample: decorative, so one labelled image. */
 const samplePage = (page: Page) => page.getByRole("img", { name: "Sample page" });
 
@@ -775,7 +763,7 @@ test(
 
 // The phone Settings is phone-settings.spec.ts.
 test(
-  "Settings sets Reading defaults beside a sample page, stacked on a narrow window",
+  "Settings sets Reading defaults beside a sample page",
   { tag: "@desktop" },
   async ({ page }) => {
     await importBooks(page, NUMBERED);
@@ -783,7 +771,7 @@ test(
     const title = page.getByRole("heading", { level: 1, name: "Settings" });
     const defaults = page.getByRole("heading", { level: 2, name: "Reading defaults" });
     await expect(defaults).toHaveCSS("font-size", "30px");
-    if (sideBySide(page)) await expect(title).toHaveCSS("font-size", "60px");
+    await expect(title).toHaveCSS("font-size", "60px");
 
     // The sample page: a chapter heading and two justified paragraphs.
     const sample = samplePage(page);
@@ -795,7 +783,7 @@ test(
       await expect(paragraph).toHaveCSS("text-align", "justify");
     }
 
-    // The controls sit in one column under the heading; the sample beside them, or below.
+    // The controls sit in one column under the heading, the sample beside them.
     const box = async (locator: Locator) => {
       const rect = await locator.boundingBox();
       if (!rect) throw new Error("Not laid out");
@@ -815,12 +803,8 @@ test(
       expect(Math.abs(control.x - themeBox.x)).toBeLessThanOrEqual(1);
     }
     const controlsBottom = Math.max(themeBox.y + themeBox.height, sizeBox.y + sizeBox.height);
-    if (sideBySide(page)) {
-      expect(sampleBox.x).toBeGreaterThanOrEqual(themeBox.x + themeBox.width);
-      expect(sampleBox.y).toBeLessThan(controlsBottom);
-    } else {
-      expect(sampleBox.y).toBeGreaterThanOrEqual(controlsBottom);
-    }
+    expect(sampleBox.x).toBeGreaterThanOrEqual(themeBox.x + themeBox.width);
+    expect(sampleBox.y).toBeLessThan(controlsBottom);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(0);
