@@ -3,13 +3,7 @@ import { expectNoSeriousAxeIssues } from "./axe";
 import { signIn } from "./devices";
 import { NUMBERED, importBooks } from "./library";
 import { newAddress } from "./mail-sink";
-import { choose, textSizeStepper } from "./reading-controls";
-
-const THEME_BACKGROUNDS = {
-  Day: "rgb(255, 253, 248)",
-  Paper: "rgb(245, 236, 218)",
-  Night: "rgb(22, 38, 31)",
-} as const;
+import { THEMES, choose, textSizeStepper } from "./reading-controls";
 
 const sampleLine = (page: Page) => page.getByRole("img", { name: "Sample text" });
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -48,7 +42,31 @@ test(
     await expect(typeface.getByRole("radio", { name: "Atkinson Hyperlegible" })).toBeVisible();
     await expect(typeface.getByText("Atkinson", { exact: true })).toBeVisible();
     await expect(page.getByRole("group", { name: "Theme" })).not.toContainText("Aa");
-    await expect(textSizeStepper(page).value).toHaveText("18 px");
+    // The chosen segment is filled with ink, as on the artboard.
+    const chosenTheme = page
+      .getByRole("group", { name: "Theme" })
+      .locator("label")
+      .filter({ has: page.locator("input:checked") });
+    await expect(chosenTheme).toHaveCSS("background-color", "rgb(26, 23, 20)");
+    await expect(chosenTheme).toHaveCSS("color", "rgb(251, 247, 240)");
+
+    // Text size on one row: the label, then the two A buttons with the size between.
+    const { stepper, value, smaller, larger } = textSizeStepper(page);
+    await expect(value).toHaveText("18 px");
+    const label = await stepper.getByText("Text size", { exact: true }).boundingBox();
+    const buttons = await Promise.all([smaller.boundingBox(), larger.boundingBox()]);
+    for (const button of buttons) {
+      expect(button?.width).toBe(48);
+      expect(button?.height).toBe(44);
+      expect(
+        Math.abs(
+          (button?.y ?? 0) +
+            (button?.height ?? 0) / 2 -
+            ((label?.y ?? 0) + (label?.height ?? 0) / 2),
+        ),
+      ).toBeLessThanOrEqual(2);
+      expect(button?.x).toBeGreaterThan((label?.x ?? 0) + (label?.width ?? 0));
+    }
     for (const segment of await page
       .getByRole("group", { name: /Theme|Typeface/ })
       .locator("label")
@@ -80,9 +98,9 @@ test("the sample line follows theme, typeface and size as they change", async ({
   await expect(sample).toHaveCSS("font-size", "18px");
 
   await choose(page, { setting: "Theme", option: "Night" });
-  await expect(sample).toHaveCSS("background-color", THEME_BACKGROUNDS.Night);
+  await expect(sample).toHaveCSS("background-color", THEMES.Night.background);
   await choose(page, { setting: "Theme", option: "Day" });
-  await expect(sample).toHaveCSS("background-color", THEME_BACKGROUNDS.Day);
+  await expect(sample).toHaveCSS("background-color", THEMES.Day.background);
   await choose(page, { setting: "Typeface", option: "Atkinson Hyperlegible" });
   await expect(sample).toHaveCSS("font-family", /^"?Atkinson Hyperlegible/);
   await choose(page, { setting: "Text size", option: "22 px" });
@@ -93,7 +111,11 @@ test("0 serious axe issues in every theme, signed out and signed in", async ({ p
   await page.goto("/settings");
   for (const theme of ["Day", "Paper", "Night"] as const) {
     await choose(page, { setting: "Theme", option: theme });
-    await expect(sampleLine(page)).toHaveCSS("background-color", THEME_BACKGROUNDS[theme]);
+    await expect(sampleLine(page)).toHaveCSS("background-color", THEMES[theme].background);
+    // The chosen segment's ink fill fades in: axe checks its contrast once it has.
+    await expect(
+      page.getByRole("group", { name: "Theme" }).locator("label").filter({ hasText: theme }),
+    ).toHaveCSS("background-color", "rgb(26, 23, 20)");
     await expectNoSeriousAxeIssues(page);
   }
 

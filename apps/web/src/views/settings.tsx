@@ -94,7 +94,7 @@ function ReadingDefaults({
           settings={readingSettings}
           onChange={changeReadingSettings}
           reducedMotion={reducedMotion}
-          form="segments"
+          look="plain"
         />
       </section>
     );
