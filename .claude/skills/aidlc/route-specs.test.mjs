@@ -100,7 +100,9 @@ test("specs and page modules the diff touches are included", () => {
   );
 });
 
-test("the #94 diff picks library-states.spec.ts", () => {
+test("live repo: the #94 diff picks library-states.spec.ts", () => {
+  // Reads this checkout, not a fixture: it is AC3 of #132, and an edit to the real
+  // routes or specs can change its outcome.
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
   const diff = [
     "apps/web/src/i18n/en.ts",
@@ -138,10 +140,67 @@ import { LibraryView as Library } from './views/library';
   ]);
 });
 
-test("a route whose view can't be traced fails loudly instead of being skipped", () => {
-  const root = repo({
+test("a lazy view is traced; a local or relative-child route fails loudly", () => {
+  const lazy = repo({
     "apps/web/src/app.tsx": `const Lazy = lazy(() => import("./views/lazy"));\n<Route path="/lazy" element={<Lazy />} />\n`,
+    "apps/web/src/views/lazy.tsx": "",
+    "apps/web/e2e/lazy.spec.ts": `await page.goto("/lazy");\n`,
+  });
+  assert.deepEqual(specsFor(["apps/web/src/views/lazy.tsx"], lazy), ["apps/web/e2e/lazy.spec.ts"]);
+  const local = repo({
+    "apps/web/src/app.tsx": `<Route path="/local" element={<Local />} />\n`,
     "apps/web/e2e/x.spec.ts": "",
   });
-  assert.throws(() => specsFor([], root), /\/lazy/);
+  assert.throws(() => specsFor([], local), /\/local/);
+  const child = repo({
+    "apps/web/src/app.tsx": `import { A } from "./views/a";\n<Route path="finished" element={<A />} />\n`,
+    "apps/web/src/views/a.tsx": "",
+    "apps/web/e2e/x.spec.ts": "",
+  });
+  assert.throws(() => specsFor([], child), /relative child route finished/);
+});
+
+test("views/ files count at any depth, side-effect imports included", () => {
+  const root = fixture();
+  writeFileSync(join(root, "apps/web/src/views/controls.tsx"), `import "./deep";\n`);
+  writeFileSync(join(root, "apps/web/src/views/deep.tsx"), "");
+  assert.deepEqual(specsFor(["apps/web/src/views/deep.tsx"], root), [
+    "apps/web/e2e/clicks-to-settings.spec.ts",
+    "apps/web/e2e/via-module.spec.ts",
+  ]);
+});
+
+test("a page module counts only for the specs using a declaration that names the route", () => {
+  const root = repo({
+    "apps/web/src/app.tsx": `import { S } from "./views/s";\n<Route path="/settings" element={<S />} />\n`,
+    "apps/web/src/views/s.tsx": "",
+    "apps/web/e2e/pages.ts": [
+      `export async function openSettings(page) { await page.goto("/settings"); }`,
+      `export async function openAndSync(page) { await openSettings(page); }`,
+      `export const LIBRARY = "/library";`,
+    ].join("\n"),
+    "apps/web/e2e/direct.spec.ts": `import { openSettings } from "./pages";\nawait openSettings(page);\n`,
+    "apps/web/e2e/indirect.spec.ts": `import { openAndSync as go } from "./pages";\nawait go(page);\n`,
+    "apps/web/e2e/other.spec.ts": `import { LIBRARY } from "./pages";\nawait page.goto(LIBRARY);\n`,
+  });
+  assert.deepEqual(specsFor(["apps/web/src/views/s.tsx"], root), [
+    "apps/web/e2e/direct.spec.ts",
+    "apps/web/e2e/indirect.spec.ts",
+  ]);
+});
+
+test("a URL regex or string prefix names a parameter route with the param left out", () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, "apps/web/e2e/reader.spec.ts"),
+    "await expect(page).toHaveURL(/\\/read\\//);\n",
+  );
+  writeFileSync(join(root, "apps/web/e2e/book.spec.ts"), `await page.goto("/book/" + id);\n`);
+  assert.deepEqual(specsFor(["apps/web/src/views/reader.tsx"], root), [
+    "apps/web/e2e/reader.spec.ts",
+  ]);
+  assert.deepEqual(specsFor(["apps/web/src/views/book/index.tsx"], root), [
+    "apps/web/e2e/book-regex.spec.ts",
+    "apps/web/e2e/book.spec.ts",
+  ]);
 });

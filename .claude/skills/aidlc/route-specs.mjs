@@ -15,7 +15,12 @@ const APP = "apps/web/src/app.tsx";
 const VIEWS = "apps/web/src/views/";
 const E2E = "apps/web/e2e/";
 
-const read = (root, file) => readFileSync(join(root, file), "utf8");
+const texts = new Map();
+function read(root, file) {
+  const path = join(root, file);
+  if (!texts.has(path)) texts.set(path, readFileSync(path, "utf8"));
+  return texts.get(path);
+}
 
 function resolveImport(root, from, spec) {
   const base = posix.join(posix.dirname(from), spec);
@@ -24,105 +29,135 @@ function resolveImport(root, from, spec) {
   );
 }
 
+// Relative imports of every form: `from "./x"`, `import "./x"`, `import("./x")`.
 function relativeImports(root, file) {
-  return [...read(root, file).matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)]
+  return [...read(root, file).matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)["'](\.[^"']+)["']/g)]
     .map(([, spec]) => resolveImport(root, file, spec))
     .filter(Boolean);
 }
 
-// Every name app.tsx imports, mapped to its file, or to null when it comes
-// from a package: `import A, { B, C as D, type E } from "x"`.
+// Each local name a file imports, with the file and exported name it comes
+// from; file is null for a package. Covers `import A, { B, C as D, type E }`
+// and `const F = lazy(() => import("./f"))`.
 function importsOf(root, file) {
   const names = new Map();
-  for (const [, clause, spec] of read(root, file).matchAll(
-    /import\s+([^;]+?)\s+from\s+["']([^"']+)["']/g,
-  )) {
-    const target = spec.startsWith(".") ? resolveImport(root, file, spec) : null;
+  const from = (spec) => (spec.startsWith(".") ? resolveImport(root, file, spec) : null);
+  const text = read(root, file);
+  for (const [, clause, spec] of text.matchAll(/import\s+([^;]+?)\s+from\s+["']([^"']+)["']/g)) {
     const [defaultName, named = ""] = clause.split("{");
-    const locals = [
-      defaultName.replace(",", "").trim(),
-      ...named
-        .replace("}", "")
-        .split(",")
-        .map((name) =>
-          name
-            .replace(/^\s*type\s+/, "")
-            .split(/\s+as\s+/)
-            .pop()
-            .trim(),
-        ),
-    ];
-    for (const local of locals.filter(Boolean)) names.set(local, target);
+    const local = defaultName.replace(",", "").trim();
+    if (local) names.set(local, { file: from(spec), name: "default" });
+    for (const entry of named.replace("}", "").split(",")) {
+      const [name, alias = name] = entry
+        .replace(/^\s*type\s+/, "")
+        .split(/\s+as\s+/)
+        .map((part) => part.trim());
+      if (name) names.set(alias, { file: from(spec), name });
+    }
+  }
+  for (const [, local, spec] of text.matchAll(
+    /const\s+(\w+)\s*=\s*lazy\(\s*\(\)\s*=>\s*import\(\s*["']([^"']+)["']/g,
+  )) {
+    names.set(local, { file: from(spec), name: "default" });
   }
   return names;
 }
 
-// Each <Route> in app.tsx with a path to search for (not index, layout or
-// "*" routes), with its view file and the views/ files that view imports.
+// A view file and every views/ file it reaches through imports. Shared
+// modules outside views/ (i18n, packages) are left out: they reach every route.
+function viewFiles(root, view) {
+  const files = new Set([view]);
+  for (const file of files) {
+    for (const dep of relativeImports(root, file)) if (dep.startsWith(VIEWS)) files.add(dep);
+  }
+  return files;
+}
+
+// Each <Route> in app.tsx with a path to search for (not index, layout or "*"
+// routes) and the view files behind it. A route it can't trace throws.
 function routes(root) {
   const imports = importsOf(root, APP);
   return read(root, APP)
     .split(/(?=<Route\b)/)
-    .slice(1)
+    .filter((tag) => tag.startsWith("<Route"))
     .flatMap((tag) => {
       const path = tag.match(/\bpath="([^"]+)"/)?.[1];
       const view = tag.match(/\belement=\{\s*<(\w+)/)?.[1];
-      if (!path || path === "*" || !view || imports.get(view) === null) return [];
-      const file = imports.get(view);
+      if (!path || path === "*" || !view || imports.get(view)?.file === null) return [];
+      if (!path.startsWith("/"))
+        throw new Error(`${APP}: relative child route ${path} is not traced`);
+      const file = imports.get(view)?.file;
       if (!file) throw new Error(`${APP}: can't trace the view of route ${path} (<${view}>)`);
-      const parts = relativeImports(root, file).filter((f) => f.startsWith(VIEWS));
-      return [{ path, files: new Set([file, ...parts]) }];
+      return [{ path, files: viewFiles(root, file) }];
     });
 }
 
-// The route as it appears in a string, template literal or URL regex (read
-// with its \/ unescaped): each :param matches one segment, and the path ends
-// at the quote, ?, #, $ or \, or also at a / for a route ending in /*.
+const OPENER = "[\"'`/]"; // a quote, or a URL regex's opening slash
+// Zero or more: `/\/read\//` and `"/book/" + id` name the route with an empty param.
+const SEGMENT = "[^\"'`/?#]*";
+
 function routePattern(route) {
   const splat = route.endsWith("/*");
   const parts = route
     .replace(/\/\*$/, "")
     .split("/")
-    .map((part) =>
-      part.startsWith(":") ? "[^\"'`/?#]*" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-    );
-  // A $ ends the path only as a regex anchor, not as the start of a ${param}.
-  return new RegExp(`["'\`/]${parts.join("/")}(?:["'\`?#\\\\${splat ? "/" : ""}]|\\$(?!{))`);
+    .map((part) => (part.startsWith(":") ? SEGMENT : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  // A $ closes the path only as a regex anchor, not as the start of a ${param}.
+  const closer = `["'\`?#\\\\${splat ? "/" : ""}]|\\$(?!\\{)`;
+  return new RegExp(`${OPENER}${parts.join("/")}(?:${closer})`);
 }
 
-function e2eFiles(root) {
-  return readdirSync(join(root, E2E))
+// A page module's top-level declarations, each with its own source text.
+function declarations(text) {
+  const starts = [
+    ...text.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/gm),
+  ];
+  return starts.map((start, i) => ({
+    name: start[1],
+    text: text.slice(start.index, starts[i + 1]?.index),
+  }));
+}
+
+const mentions = (text, name) => new RegExp(`\\b${name}\\b`).test(text);
+
+export function specsFor(changed, root) {
+  const files = readdirSync(join(root, E2E))
     .filter((name) => name.endsWith(".ts"))
     .map((name) => E2E + name);
-}
+  const text = (file) => read(root, file).replaceAll("\\/", "/");
+  const patterns = routes(root)
+    .filter((route) => changed.some((file) => route.files.has(file)))
+    .map((route) => routePattern(route.path));
 
-function specsReaching(root, files) {
-  const all = e2eFiles(root);
-  const reached = new Set(files);
+  // A spec is picked when it is in the diff, names a changed route, or uses a
+  // page-module declaration that does; declarations reach one another inside a
+  // module and through imports, so this runs until nothing new is picked.
+  // shortcut: a spec reaching the route only by clicking (gate, browse, phone-reader specs via readFromDetail) is missed; add toHaveURL to the helper.
+  const picked = new Map(files.map((file) => [file, new Set()]));
+  const uses = (file, source) =>
+    patterns.some((pattern) => pattern.test(source)) ||
+    [...importsOf(root, file)].some(
+      ([local, from]) =>
+        from.file && picked.get(from.file)?.has(from.name) && mentions(source, local),
+    );
   for (let grew = true; grew;) {
     grew = false;
-    for (const file of all) {
-      if (reached.has(file)) continue;
-      if (relativeImports(root, file).some((dep) => reached.has(dep))) {
-        reached.add(file);
-        grew = true;
+    for (const file of files) {
+      const names = picked.get(file);
+      const units = file.endsWith(".spec.ts")
+        ? [{ name: "spec", text: text(file) }]
+        : declarations(text(file));
+      for (const unit of units) {
+        if (names.has(unit.name)) continue;
+        const local = [...names].some((name) => mentions(unit.text, name));
+        if (changed.includes(file) || local || uses(file, unit.text)) {
+          names.add(unit.name);
+          grew = true;
+        }
       }
     }
   }
-  return [...reached].filter((file) => file.endsWith(".spec.ts") && existsSync(join(root, file)));
-}
-
-export function specsFor(changed, root) {
-  const hit = changed.filter((file) => file.startsWith(E2E));
-  for (const { path, files } of routes(root)) {
-    if (!changed.some((file) => files.has(file))) continue;
-    // shortcut: a spec reaching the route only by clicking (gate.spec.ts via readFromDetail) is missed; add toHaveURL to the helper.
-    const pattern = routePattern(path);
-    hit.push(
-      ...e2eFiles(root).filter((file) => pattern.test(read(root, file).replaceAll("\\/", "/"))),
-    );
-  }
-  return specsReaching(root, hit).sort();
+  return files.filter((file) => file.endsWith(".spec.ts") && picked.get(file).size).sort();
 }
 
 function diff(root) {
