@@ -1,4 +1,5 @@
 import { expect, type Browser, type Page } from "@playwright/test";
+import { API_BASE_PATH, AUTH_PATHS } from "@margin/core/api";
 import { lastLink } from "./mail-sink";
 
 // Devices on one Account: each a browser context of its own, with its own
@@ -32,12 +33,15 @@ export async function newDevice({
   return context.newPage();
 }
 
-/** Sign a Device in as `email` through the emailed link. */
+/**
+ * Sign a Device in as `email` through the emailed link. The link is asked for
+ * straight from the API: sign-in.spec.ts tests the form.
+ */
 export async function signIn(page: Page, email: string) {
-  await page.goto("/sign-in");
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Send link" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeVisible();
+  const sent = await page.request.post(`${API_BASE_PATH}${AUTH_PATHS.magicLink}`, {
+    data: { email },
+  });
+  expect(sent.status()).toBe(202);
   await page.goto(await lastLink(page, email));
   await expect(page).toHaveURL("/library");
 }

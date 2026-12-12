@@ -1,14 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle, mainAction } from "./book-detail-page";
-import {
-  highlight,
-  highlightBar,
-  importAndOpen,
-  importAndOpenDetail,
-  noteField,
-  tap,
-} from "./highlighting";
+import { highlight, highlightBar, noteField, tap } from "./highlighting";
+import { importAndOpen, importAndOpenDetail } from "./library";
 
 // The phone artboards Notes, StateNotesEmpty, BookDetail and BookFinished, below 768 px.
 

@@ -1,29 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { chooseFilesButton, isDesktop } from "./app-layout";
+import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
+import { FIXTURES, TIME_MACHINE, NO_COVER, importBooks } from "./library";
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const FRANKENSTEIN = path.join(FIXTURES, "mary-shelley_frankenstein.epub");
-const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
-
-/** Import files through the picker and go back to the library once all are added. */
-async function importBooks(page: Page, files: string[]) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(files);
-  const added = `${files.length} of ${files.length} ${files.length === 1 ? "book" : "books"} added`;
-  await expect(page.getByRole("status").filter({ hasText: added })).toBeVisible({
-    timeout: 30_000,
-  });
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(books(page).getByRole("listitem")).toHaveCount(files.length);
-}
 
 /** Open a Book, turn Screens on so it becomes Reading, and come back. */
 async function startReading(page: Page, title: string) {

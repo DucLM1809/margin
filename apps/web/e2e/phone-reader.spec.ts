@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
-import { chooseFilesButton } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { choose, textSizeStepper } from "./reading-controls";
+import { TIME_MACHINE, importBooks } from "./library";
 
 // The phone artboards Reader, ReaderType, ReaderToc and StateBookOpening, below 768 px.
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 
 const THEMES = ["Day", "Paper", "Night"] as const;
 
@@ -19,15 +15,6 @@ const textAndTheme = (page: Page) => page.getByRole("dialog", { name: "Text and 
 const contents = (page: Page) => page.getByRole("dialog", { name: "Contents" });
 const slider = (page: Page) => page.getByRole("slider", { name: "Page in chapter" });
 const centre = (page: Page) => page.getByRole("button", { name: /^(Hide|Show) reader controls$/ });
-
-async function importBook(page: Page) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(TIME_MACHINE);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(1);
-}
 
 async function openBook(page: Page) {
   await page.getByRole("link", { name: /The Time Machine/ }).click();
@@ -61,7 +48,7 @@ async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
 }
 
 test("the Book takes the whole Screen under the phone top bar and footer", async ({ page }) => {
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
 
   // No tab bar in the reader.
@@ -95,7 +82,7 @@ test("the Book takes the whole Screen under the phone top bar and footer", async
 });
 
 test("the chrome lies over the page: hiding it keeps the Book where it is", async ({ page }) => {
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
   await goToChapter(page, "I");
   await expect(footer(page)).toContainText("Page 2 of 178");
@@ -121,7 +108,7 @@ test("the chrome lies over the page: hiding it keeps the Book where it is", asyn
 test("the footer's Previous and Next turn Screens, and its slider moves through the chapter", async ({
   page,
 }) => {
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
   await goToChapter(page, "I");
   await expect(footer(page)).toContainText("1 of 16 in chapter");
@@ -145,7 +132,7 @@ test("the footer's Previous and Next turn Screens, and its slider moves through 
 test("Text and theme is a bottom sheet that applies each control live and keeps the Reading position", async ({
   page,
 }) => {
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
   await goToChapter(page, "II");
   await expect(footer(page)).toContainText("Page 18 of 178");
@@ -180,7 +167,7 @@ test("Text and theme is a bottom sheet that applies each control live and keeps 
 test("Contents jumps to a chapter; Bookmarks lists them, or says there are none", async ({
   page,
 }) => {
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
 
   let sheet = await openSheet(page, "Contents");
@@ -229,7 +216,7 @@ test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
   test("sheets rise without animation and Pages turn with None", async ({ page }) => {
-    await importBook(page);
+    await importBooks(page, TIME_MACHINE);
     await openBook(page);
     await goToChapter(page, "I");
 
@@ -259,7 +246,7 @@ test("the Book opening state shows the cover, where it opens and a bar", async (
   browserName,
 }) => {
   test.skip(browserName !== "chromium", "slows the CPU through the Chrome DevTools Protocol");
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await page.getByRole("link", { name: /The Time Machine/ }).click();
   // Slow enough to see the pages being laid out.
   const cdp = await page.context().newCDPSession(page);
@@ -284,7 +271,7 @@ test("axe-core finds no serious issues on the phone reader, its sheets and state
   page,
 }) => {
   test.setTimeout(120_000);
-  await importBook(page);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page);
   await goToChapter(page, "I");
 

@@ -5,12 +5,12 @@ import {
   dragOver,
   highlight,
   highlightBar,
-  importAndOpen,
   selectionBar,
   swatch,
   tap,
   wordsBox,
 } from "./highlighting";
+import { importAndOpen } from "./library";
 import { isWide, MARGIN_NOTES_MIN_WIDTH, settled } from "./reader-layout";
 
 /** A window wide enough for margin columns beside a Spread. */

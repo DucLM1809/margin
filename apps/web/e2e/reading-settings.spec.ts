@@ -4,12 +4,9 @@ import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { TEXT_SIZES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
-import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton, isDesktop } from "./app-layout";
+import { isDesktop } from "./app-layout";
+import { FIXTURES, NUMBERED, TIME_MACHINE, importBooks, openBook } from "./library";
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
-const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 const STYLED = path.join(FIXTURES, "synthetic/styled-text.epub");
 
 /** Reader theme page colours and text colours, from the design tokens (design canvas). */
@@ -18,28 +15,6 @@ const THEMES = {
   Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
   Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
 } as const;
-
-async function importBook(page: Page, file: string) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(file);
-  // Choosing files opens the import queue; go back once the Book is added.
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(1);
-}
-
-async function openBook(page: Page, title: string) {
-  await page
-    .getByRole("list", { name: "Books" })
-    .getByRole("listitem")
-    .filter({ hasText: title })
-    .getByRole("link")
-    .click();
-  await readFromDetail(page);
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(footer(page)).toContainText("Page ");
-}
 
 const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");
@@ -181,7 +156,7 @@ async function readerBackground(page: Page): Promise<string> {
 test("every control in the Text & theme sheet applies while the sheet is open", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await openSheet(page);
 
@@ -238,7 +213,7 @@ test("every control in the Text & theme sheet applies while the sheet is open", 
 });
 
 test("the Text & theme sheet closes with Close, Escape or its toggle", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
 
@@ -265,7 +240,7 @@ test(
   "hiding the reader controls closes the Text & theme popover",
   { tag: "@desktop" },
   async ({ page }) => {
-    await importBook(page, NUMBERED);
+    await importBooks(page, NUMBERED);
     await openBook(page, "Numbered Lines");
     await openSheet(page);
 
@@ -285,7 +260,7 @@ test(
 test("Text & theme is a popover under Aa on a wide window, a bottom sheet on a narrow one", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const toggle = page.getByRole("button", { name: "Text and theme", exact: true });
   const before = await readerArea(page).boundingBox();
@@ -315,7 +290,7 @@ test("Text & theme is a popover under Aa on a wide window, a bottom sheet on a n
 test("the Screen keeps the Reading position as the text reflows, and Page labels stay", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   for (let turn = 0; turn < 3; turn++) await turnForward(page);
   const line = await firstVisibleLine(page);
@@ -361,7 +336,7 @@ for (const change of [
   test(`re-paginating the chapter after a ${change.setting} change takes at most 300 ms (NFR-04)`, async ({
     page,
   }) => {
-    await importBook(page, NUMBERED);
+    await importBooks(page, NUMBERED);
     await openBook(page, "Numbered Lines");
     await turnForward(page);
     const line = await firstVisibleLine(page);
@@ -428,7 +403,7 @@ for (const change of [
 for (const width of [900, 1700]) {
   test(`margins are exact at ${width}px wide, however long the lines get`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await importBook(page, NUMBERED);
+    await importBooks(page, NUMBERED);
     await openBook(page, "Numbered Lines");
     await openSheet(page);
 
@@ -447,7 +422,7 @@ for (const width of [900, 1700]) {
 // apart from any Book (core tests). Until a second Book can be added from a
 // non-empty shelf, this checks they survive a reload and reopening the Book.
 test("Reading settings persist across reloads and reopening", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page, "The Time Machine");
   await openSheet(page);
   await choose(page, { setting: "Text size", option: "22 px" });
@@ -473,7 +448,7 @@ test("Reading settings persist across reloads and reopening", async ({ page }) =
 test("the chosen typeface wins over a Book's own fonts, and code stays monospace", async ({
   page,
 }) => {
-  await importBook(page, STYLED);
+  await importBooks(page, STYLED);
   await openBook(page, "Styled Text");
   await openSheet(page);
   const fontOf = async (id: string) => {
@@ -503,7 +478,7 @@ test("the chosen typeface wins over a Book's own fonts, and code stays monospace
 test("/settings edits the same Reading settings as the sheet, with a live sample", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL("/settings");
   const sample = samplePage(page);
@@ -558,7 +533,7 @@ async function countPageAnimations(page: Page) {
 }
 
 test("a Fade Page turn fades, and None turns with no animation", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const animations = await countPageAnimations(page);
 
@@ -576,7 +551,7 @@ test("a Fade Page turn fades, and None turns with no animation", async ({ page }
 
 test("under reduced motion the Page turn is None and nothing animates", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const animations = await countPageAnimations(page);
 
@@ -594,7 +569,7 @@ test("under reduced motion the Page turn is None and nothing animates", async ({
 
 for (const theme of ["Day", "Paper", "Night"] as const) {
   test(`the ${theme} theme's text meets 4.5:1 contrast`, async ({ page }) => {
-    await importBook(page, TIME_MACHINE);
+    await importBooks(page, TIME_MACHINE);
     await openBook(page, "The Time Machine");
     await openSheet(page);
     await choose(page, { setting: "Theme", option: theme });
@@ -637,7 +612,7 @@ for (const theme of ["Day", "Paper", "Night"] as const) {
 test("the text-size Stepper steps through every size, live, and stops at each end", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await openSheet(page);
   const { value, smaller, larger } = textSizeStepper(page);
@@ -679,7 +654,7 @@ test("the text-size Stepper steps through every size, live, and stops at each en
 test("each Reading settings control is named, shows its chosen value and works by keyboard", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await openSheet(page);
 
@@ -716,7 +691,7 @@ test("each Reading settings control is named, shows its chosen value and works b
 });
 
 test("segments are equal, with the chosen one raised", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await openSheet(page);
   await settled(sheet(page));
@@ -742,7 +717,7 @@ test("segments are equal, with the chosen one raised", async ({ page }) => {
 test("typefaces are set in their own face, and theme tiles draw Aa in their theme", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   for (const where of ["sheet", "settings"] as const) {
     if (where === "sheet") {
       await openBook(page, "Numbered Lines");
@@ -776,7 +751,7 @@ test("typefaces are set in their own face, and theme tiles draw Aa in their them
 test("Settings uses the same controls, with 0 serious axe issues in every theme", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await page.goto("/settings");
   const { value, larger } = textSizeStepper(page);
   await expect(value).toHaveText("18 px");
@@ -793,7 +768,7 @@ test("Settings uses the same controls, with 0 serious axe issues in every theme"
 test("Settings sets Reading defaults beside a sample page, stacked on a narrow window", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await page.goto("/settings");
   const title = page.getByRole("heading", { level: 1, name: "Settings" });
   const defaults = page.getByRole("heading", { level: 2, name: "Reading defaults" });

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { bookFrame, importAndOpen, wordsBox } from "./highlighting";
+import { bookFrame, wordsBox } from "./highlighting";
+import { importAndOpen } from "./library";
 import { distance, fromHex, pixelsIn } from "./pixels";
 
 const searchButton = (page: Page) => page.getByRole("button", { name: "Search in book" });

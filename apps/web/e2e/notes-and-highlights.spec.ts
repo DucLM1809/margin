@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { isDesktop, notesHeading, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { bookFrame, highlight, highlightBar, importAndOpen, tap } from "./highlighting";
+import { bookFrame, highlight, highlightBar, tap } from "./highlighting";
+import { importAndOpen } from "./library";
 
 const footer = (page: Page) => page.getByRole("contentinfo");
 const filters = (page: Page) => page.getByRole("group", { name: "Filter by book" });

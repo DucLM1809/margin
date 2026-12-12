@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { isDesktop, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle, mainAction } from "./book-detail-page";
-import { highlight, importAndOpen } from "./highlighting";
+import { highlight } from "./highlighting";
+import { importAndOpen } from "./library";
 
 const TITLE = "Numbered Lines";
 

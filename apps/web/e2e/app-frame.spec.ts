@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DESKTOP_MIN_WIDTH } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
-import { importAndOpenDetail } from "./highlighting";
+import { importAndOpenDetail } from "./library";
 import { firstVisibleLine, lineAfterTurn, visibleLines } from "./visible-lines";
 
 // The app frame: a tab bar below 768 px (the phone artboards), the sidebar from 768 px.

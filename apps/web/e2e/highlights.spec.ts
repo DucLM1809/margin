@@ -6,13 +6,13 @@ import {
   fillOver,
   highlight,
   highlightBar,
-  importAndOpen,
   selectionBar,
   swatch,
   tap,
   token,
   wordsBox,
 } from "./highlighting";
+import { importAndOpen } from "./library";
 import { contrast, distance, fromHex, pixelsIn } from "./pixels";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
