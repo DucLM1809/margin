@@ -17,9 +17,16 @@ import { readerThemeProps, typefaceToken } from "../reading-style";
 export type SettingField = keyof ReadingSettings;
 
 /**
+ * How theme and typeface are drawn: as tiles showing each choice, or, on a
+ * phone's Settings, as plain Segmented controls.
+ */
+export type ChoiceForm = "tiles" | "segments";
+
+/**
  * The Reading settings controls, shared by Text & theme and Settings: a
  * Stepper for text size, buttons for typeface, tiles for theme and Segmented
- * controls for the rest. Each change applies at once through `onChange`.
+ * controls for the rest (theme and typeface too, in the `segments` form).
+ * Each change applies at once through `onChange`.
  * Under reduced motion the Page turn shows None and can't change.
  */
 export function ReadingSettingsControls({
@@ -27,11 +34,13 @@ export function ReadingSettingsControls({
   settings,
   onChange,
   reducedMotion,
+  form = "tiles",
 }: {
   fields: readonly SettingField[];
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  form?: ChoiceForm;
 }) {
   return (
     <div data-reading-settings className="flex flex-col gap-5">
@@ -42,6 +51,7 @@ export function ReadingSettingsControls({
           settings={settings}
           onChange={onChange}
           reducedMotion={reducedMotion}
+          form={form}
         />
       ))}
     </div>
@@ -60,11 +70,13 @@ function Field({
   settings,
   onChange,
   reducedMotion,
+  form,
 }: {
   field: SettingField;
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  form: ChoiceForm;
 }) {
   switch (field) {
     case "textSize":
@@ -80,6 +92,28 @@ function Field({
         />
       );
     case "typeface":
+      if (form === "segments") {
+        return (
+          <SegmentedControl
+            legend={t("settings.typeface")}
+            options={TYPEFACES.map((typeface) => ({
+              value: typeface,
+              label:
+                typeface === "atkinson" ? (
+                  // Too long for a third of a phone: short on screen, named in full.
+                  <>
+                    <span aria-hidden="true">{t("settings.typeface.atkinson.short")}</span>
+                    <span className="sr-only">{t("settings.typeface.atkinson")}</span>
+                  </>
+                ) : (
+                  t(`settings.typeface.${typeface}`)
+                ),
+            }))}
+            value={settings.typeface}
+            onChange={(typeface) => onChange({ ...settings, typeface })}
+          />
+        );
+      }
       return (
         <Tiles
           legend={t("settings.typeface")}
@@ -97,6 +131,19 @@ function Field({
         />
       );
     case "theme":
+      if (form === "segments") {
+        return (
+          <SegmentedControl
+            legend={t("settings.theme")}
+            options={READER_THEMES.map((theme) => ({
+              value: theme,
+              label: t(`settings.theme.${theme}`),
+            }))}
+            value={settings.theme}
+            onChange={(theme) => onChange({ ...settings, theme })}
+          />
+        );
+      }
       return (
         <Tiles
           legend={t("settings.theme")}
@@ -236,5 +283,27 @@ export function ReadingSample({ settings }: { settings: ReadingSettings }) {
         </p>
       ))}
     </div>
+  );
+}
+
+/**
+ * One line set the way these Reading settings would set a Book's, in the
+ * chosen theme, typeface and size: the phone Settings' sample. Decorative, so
+ * one labelled image to assistive technology.
+ */
+export function ReadingSampleLine({ settings }: { settings: ReadingSettings }) {
+  return (
+    <p
+      role="img"
+      aria-label={t("settings.sampleLine")}
+      {...readerThemeProps(settings.theme)}
+      style={{
+        fontFamily: `var(${typefaceToken(settings.typeface)})`,
+        fontSize: `${settings.textSize}px`,
+      }}
+      className="m-0 rounded-xl border border-line bg-reader-page px-[18px] py-4 leading-[1.55] text-ink"
+    >
+      {t("settings.sampleLine.text")}
+    </p>
   );
 }
