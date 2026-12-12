@@ -93,19 +93,19 @@ When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, us
 
 The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge graph of the repo: code, docs, ADRs and images as nodes and edges, clustered into communities.
 
-- **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets) and force-pushes `graph.json`, `graph.html` and `GRAPH_REPORT.md` to the `graphify` branch as a single commit.
-- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` copies the branch into `graphify-out/` (gitignored), replacing the local copy. It skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
-- **Viewing it** needs nothing installed: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
+- **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets, read-only token) and uploads `graph.json`, `graph.html` and `GRAPH_REPORT.md` as the `knowledge-graph` artifact, kept 90 days. Run it by hand with `gh workflow run knowledge-graph.yml`.
+- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` downloads the newest artifact into `graphify-out/` (gitignored), replacing the local copy. It needs `gh` signed in, and skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
+- **Viewing it** needs nothing more: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
 - **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.4.23 && graphify install`.
 
-CI only re-parses code. Doc, ADR and image nodes are carried over from the last full build, so after changing those, an admin refreshes them by hand:
+CI only re-parses code. Doc, ADR and image nodes need an LLM, so they come from the committed `.github/knowledge-graph/seed.json`. After changing docs, ADRs or images, refresh it in a PR:
 
 ```bash
-/graphify .                                  # in Claude Code; ~2 min, two subagents
-.github/scripts/knowledge-graph.sh publish   # the next merge then builds on it
+/graphify .                                # in Claude Code; ~2 min, two subagents
+.github/scripts/knowledge-graph.sh seed    # then commit seed.json
 ```
 
-The `graphify branch: CI only` ruleset lets only GitHub Actions and admins push the branch. Claude reads what is on it, so a writable branch would let anyone with write access feed instructions to every session.
+Claude reads the graph, so nothing outside review can write it: `pull` takes only artifacts from runs whose commit is on `main`, and the seed changes only through a CODEOWNERS-gated PR. Review a seed diff like docs: its labels end up in every session.
 
 Edges tagged `INFERRED` or `AMBIGUOUS` are guesses (often two functions that share a name), so check them in the code. CI's report names communities `Community N`; only a local `/graphify` run labels them.
 

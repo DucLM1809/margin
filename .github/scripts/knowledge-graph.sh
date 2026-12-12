@@ -1,43 +1,59 @@
 #!/usr/bin/env bash
-# The team's shared graphify knowledge graph, kept on the `graphify` branch as
-# a single commit holding graph.json, graph.html and GRAPH_REPORT.md.
+# The team's shared graphify knowledge graph. CI builds it after each merge to
+# main and uploads graph.json, graph.html and GRAPH_REPORT.md as the
+# `knowledge-graph` artifact of .github/workflows/knowledge-graph.yml.
 #
-#   knowledge-graph.sh pull      copy the shared graph into graphify-out/,
-#                                replacing the local one
-#   knowledge-graph.sh publish   force-push graphify-out/ to the branch
+#   knowledge-graph.sh pull   copy the newest graph built from main into
+#                             graphify-out/, replacing the local one (needs gh)
+#   knowledge-graph.sh seed   write the doc, ADR and image nodes of a local
+#                             /graphify build to .github/knowledge-graph/seed.json
 #
-# The branch is force-pushed so it never grows: a 1 MB graph per merge would
-# bloat every clone. CI publishes after each merge to main; publish by hand only
-# after re-running /graphify to refresh doc, ADR or image nodes. A ruleset lets
-# only GitHub Actions and admins push the branch, because Claude reads it.
+# Claude reads the graph, so nobody can write it outside review: the artifact
+# comes only from a run whose commit is on main, so from main's reviewed
+# workflow, and the LLM-extracted nodes CI can't rebuild live in the committed,
+# CODEOWNERS-gated seed.
 set -euo pipefail
 
 files=(graph.json graph.html GRAPH_REPORT.md)
+seed=.github/knowledge-graph/seed.json
 cd "$(git rev-parse --show-toplevel)"
 
 case $1 in
   pull)
-    git fetch -q origin graphify
+    git fetch -q origin main
+    read -r run sha < <(gh run list --workflow knowledge-graph.yml --branch main \
+      --status success --limit 1 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+    # A run on a branch or tag named main would pass the filter above; its
+    # commit would not be on main.
+    if ! git merge-base --is-ancestor "$sha" origin/main; then
+      echo "run $run built $sha, which is not on main" >&2
+      exit 1
+    fi
+    download=$(mktemp -d)
+    gh run download "$run" --name knowledge-graph --dir "$download"
     mkdir -p graphify-out
-    # Blob contents only: a symlink entry on the branch lands as a plain file
-    # holding its target path, never as a link (tar would follow it on write).
     for file in "${files[@]}"; do
-      git show "FETCH_HEAD:$file" >"graphify-out/$file"
+      cp "$download/$file" "graphify-out/$file"
     done
+    rm -rf "$download"
     ;;
-  publish)
-    git_dir=$(git rev-parse --absolute-git-dir)
-    # A throwaway index, so the branch's tree holds only the graph files.
-    index=$(mktemp -d)/index
-    export GIT_INDEX_FILE=$index
-    git -C graphify-out --git-dir="$git_dir" --work-tree=. add -f "${files[@]}"
-    tree=$(git write-tree)
-    commit=$(git commit-tree "$tree" -m "Knowledge graph of $(git rev-parse --short HEAD)")
-    # CI checks out without stored credentials and passes an authenticated URL.
-    git push -q -f "${KNOWLEDGE_GRAPH_REMOTE:-origin}" "$commit:refs/heads/graphify"
+  seed)
+    # Code nodes, and edges between two of them, are rebuilt from source by
+    # `graphify update`; everything else came from an LLM and is kept.
+    node -e '
+      const fs = require("fs");
+      const graph = JSON.parse(fs.readFileSync("graphify-out/graph.json", "utf8"));
+      const code = new Set(graph.nodes.filter((n) => n.file_type === "code").map((n) => n.id));
+      const nodes = graph.nodes.filter((n) => !code.has(n.id)).map(({ community, ...n }) => n);
+      const links = graph.links.filter((l) => !(code.has(l.source) && code.has(l.target)));
+      const out = { nodes, links, hyperedges: graph.hyperedges ?? [] };
+      fs.mkdirSync(require("path").dirname(process.argv[1]), { recursive: true });
+      fs.writeFileSync(process.argv[1], JSON.stringify(out, null, 2) + "\n");
+    ' "$seed"
+    pnpm exec prettier --write --log-level warn "$seed"
     ;;
   *)
-    echo "usage: $0 pull|publish" >&2
+    echo "usage: $0 pull|seed" >&2
     exit 2
     ;;
 esac
