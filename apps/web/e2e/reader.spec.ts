@@ -6,32 +6,12 @@ import { isWide, settled } from "./reader-layout";
 import { mainAction, readFromDetail } from "./book-detail-page";
 import { bookFrame } from "./highlighting";
 import { firstVisibleLine, lineAfterTurn, visibleLines } from "./visible-lines";
-import { chooseFilesButton } from "./app-layout";
+import { FIXTURES, NUMBERED, TIME_MACHINE, importBooks, openBook } from "./library";
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
-const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
 const HOSTILE = path.join(FIXTURES, "synthetic/hostile.epub");
 
 /** Reader width at which a Spread replaces a single Screen. */
 const SPREAD_MIN_WIDTH = 1024;
-
-async function importBook(page: Page, file: string) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(file);
-  // Choosing files opens the import queue; go back once the Book is added.
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(1);
-}
-
-async function openBook(page: Page, title: string) {
-  await page.getByRole("link", { name: new RegExp(title) }).click();
-  await readFromDetail(page);
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(footer(page)).toContainText("Page ");
-}
 
 const footer = (page: Page) => page.getByRole("contentinfo");
 const libraryLink = (page: Page) => page.getByRole("link", { name: "Library", exact: true });
@@ -49,7 +29,7 @@ function isSpread(page: Page): boolean {
 }
 
 test("clicking a Book opens it at its first Screen with the reader chrome", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
 
   await openBook(page, "The Time Machine");
 
@@ -67,7 +47,7 @@ test("clicking a Book opens it at its first Screen with the reader chrome", asyn
 });
 
 test("the Library link returns to the shelf", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page, "The Time Machine");
 
   await libraryLink(page).click();
@@ -77,7 +57,7 @@ test("the Library link returns to the shelf", async ({ page }) => {
 });
 
 test("arrow keys turn to the next and previous Screen", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const first = await firstVisibleLine(page);
   expect(first).toBe(1);
@@ -91,7 +71,7 @@ test("arrow keys turn to the next and previous Screen", async ({ page }) => {
 });
 
 test("the Previous screen and Next screen buttons turn Screens", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const nextButton = page.getByRole("button", { name: "Next screen" });
   const previousButton = page.getByRole("button", { name: "Previous screen" });
@@ -116,7 +96,7 @@ test("the Previous screen and Next screen buttons turn Screens", async ({ page }
 });
 
 test("the right third turns forward, the left third back", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const area = await readerArea(page).boundingBox();
   if (!area) throw new Error("No reader area");
@@ -132,7 +112,7 @@ test("the right third turns forward, the left third back", async ({ page }) => {
 });
 
 test("swiping with a touch turns Screens", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const area = await readerArea(page).boundingBox();
   if (!area) throw new Error("No reader area");
@@ -159,7 +139,7 @@ test("swiping with a touch turns Screens", async ({ page }) => {
 });
 
 test("tapping the centre hides and shows the top bar and footer", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const first = await firstVisibleLine(page);
   const tapCentre = async () => {
@@ -180,7 +160,7 @@ test("tapping the centre hides and shows the top bar and footer", async ({ page 
 });
 
 test("shows a Spread at 1,024 px and wider, a single Screen below", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
 
   await expect.poll(() => columnsOnScreen(page)).toBe(isSpread(page) ? 2 : 1);
@@ -188,7 +168,7 @@ test("shows a Spread at 1,024 px and wider, a single Screen below", async ({ pag
 
 test("resizing across the Spread threshold keeps the same text in view", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   let line = await firstVisibleLine(page);
   for (let turn = 0; turn < 3; turn++) {
@@ -207,7 +187,7 @@ test("resizing across the Spread threshold keeps the same text in view", async (
 });
 
 test("the footer counts Pages from the Book's positions", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   // 24,219 counted characters (ADR-0002), so 24 Pages; chapter 2's heading is
   // character 8,002, on Page 8, so chapter 1 runs over Pages 1–7.
@@ -229,7 +209,7 @@ test("the footer counts Pages from the Book's positions", async ({ page }) => {
 });
 
 test("Page turns are announced to screen readers", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const announcer = page.getByRole("status").filter({ hasText: /Page \d+ of 24/ });
   await expect(announcer).toHaveText(/Page 1 of 24/);
@@ -244,7 +224,7 @@ test("Page turns are announced to screen readers", async ({ page }) => {
 });
 
 test("the reader has no serious accessibility issues in any theme", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
 
   for (const theme of ["Day", "Paper", "Night"]) {
@@ -284,7 +264,7 @@ test("book content runs no script and makes no network request", async ({ page }
     reachedNetwork.push(route.request().url());
     await route.abort();
   });
-  await importBook(page, HOSTILE);
+  await importBooks(page, HOSTILE);
 
   await openBook(page, "A Hostile Book");
   const frame = await bookFrame(page);
@@ -300,7 +280,7 @@ test("book content runs no script and makes no network request", async ({ page }
 });
 
 test("a Book whose file is gone shows why and offers Back to library", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   // The browser cleared the Book's file from this Device's storage.
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -320,7 +300,7 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
 });
 
 test("a Book whose file won't render shows it is damaged", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   // The Book's stored file was corrupted on this Device.
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -357,7 +337,7 @@ test("an unknown Book shows the book-error state", async ({ page }) => {
 // NFR-02 over the whole real fixture set, the 1 MB Conrad included.
 for (const fixture of readdirSync(FIXTURES).filter((name) => name.endsWith(".epub"))) {
   test(`${fixture} opens to its first Screen within a second (NFR-02)`, async ({ page }) => {
-    await importBook(page, path.join(FIXTURES, fixture));
+    await importBooks(page, path.join(FIXTURES, fixture));
 
     await page.getByRole("list", { name: "Books" }).getByRole("link").first().click();
     await expect(mainAction(page)).toBeVisible();
@@ -372,7 +352,7 @@ for (const fixture of readdirSync(FIXTURES).filter((name) => name.endsWith(".epu
 }
 
 test("Page turns inside a chapter keep to 60 fps (NFR-03)", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
 
   // Record every frame's length while turning back and forth inside chapter 1.

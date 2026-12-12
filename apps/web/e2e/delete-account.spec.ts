@@ -1,13 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { lastLink, newAddress } from "./mail-sink";
-import { chooseFilesButton } from "./app-layout";
-
-const NO_COVER = path.resolve(
-  import.meta.dirname,
-  "../../../fixtures/epub/synthetic/no-cover.epub",
-);
+import { signIn } from "./devices";
+import { newAddress } from "./mail-sink";
+import { NO_COVER, importBooks } from "./library";
 
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 const accountSection = (page: Page) => page.getByRole("region", { name: "Account" });
@@ -15,26 +10,6 @@ const deleteButton = (page: Page) =>
   accountSection(page).getByRole("button", { name: "Delete Account" });
 const confirm = (page: Page) => page.getByRole("group", { name: /^Delete your Account\?/ });
 const books = (page: Page) => page.getByRole("list", { name: "Books" }).getByRole("listitem");
-
-/** Sign in through the emailed link, as a reader does. */
-async function signIn(page: Page, email: string) {
-  await page.goto("/sign-in");
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Send link" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Check your inbox" })).toBeVisible();
-  await page.goto(await lastLink(page, email));
-  await expect(page).toHaveURL("/library");
-}
-
-/** Import one Book on this Device. */
-async function importBook(page: Page) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(NO_COVER);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(books(page)).toHaveCount(1);
-}
 
 test("Delete Account asks first, and Keep it keeps the Account", async ({ page }) => {
   const email = newAddress();
@@ -67,11 +42,11 @@ test("Delete signs out this Device and the others, each keeping its books", asyn
   browser,
 }) => {
   const email = newAddress();
-  await importBook(page);
+  await importBooks(page, NO_COVER);
   await signIn(page, email);
   // Another Device on the Account: a browser of its own.
   const other = await (await browser.newContext()).newPage();
-  await importBook(other);
+  await importBooks(other, NO_COVER);
   await signIn(other, email);
   await page.goto("/settings");
 

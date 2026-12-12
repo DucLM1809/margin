@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { fillOver, highlight, token } from "./highlighting";
@@ -7,41 +6,16 @@ import { distance, fromHex } from "./pixels";
 import { IPHONE_SAFARI, newDevice, signIn } from "./devices";
 import { newAddress } from "./mail-sink";
 import { choose } from "./reading-controls";
-import { chooseFilesButton } from "./app-layout";
+import { bookCards, importAndOpen, importBooks, NUMBERED } from "./library";
 
 // Two Devices on one Account: two isolated browser contexts, each with its own
 // storage and refresh cookie, signed in through the mail sink.
-
-const NUMBERED = path.resolve(
-  import.meta.dirname,
-  "../../../fixtures/epub/synthetic/numbered-lines.epub",
-);
 
 const footer = (page: Page) => page.getByRole("contentinfo");
 
 /** The Page number the reader's footer shows. */
 async function footerPage(page: Page): Promise<number> {
   return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
-}
-
-/** Import the numbered-lines fixture, ending in the library with its card. */
-async function importBook(page: Page) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(NUMBERED);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  const card = page.getByRole("list", { name: "Books" }).getByRole("listitem");
-  await expect(card).toHaveCount(1);
-  return card;
-}
-
-/** Import the numbered-lines fixture and open it in the reader. */
-async function importAndOpen(page: Page) {
-  const card = await importBook(page);
-  await card.getByRole("link").click();
-  await readFromDetail(page);
-  await expect(footer(page)).toContainText("Page 1 of 24");
 }
 
 /** Turn one Page forward in the reader, waiting for the next Screen. */
@@ -68,7 +42,7 @@ test(
     await signIn(phone, email);
     await signIn(desktop, email);
     // On the desktop the Book is imported, never opened.
-    await importBook(desktop);
+    await importBooks(desktop, NUMBERED);
     await expect(continueReading(desktop)).toHaveCount(0);
 
     await importAndOpen(phone);
@@ -121,7 +95,8 @@ test(
     const desktop = await newDevice({ browser, baseURL });
     await signIn(laptop, email);
     await signIn(desktop, email);
-    const card = await importBook(desktop);
+    await importBooks(desktop, NUMBERED);
+    const card = bookCards(desktop);
     await importAndOpen(laptop);
     await desktop.goto("/notes");
     const quoted = desktop.getByRole("blockquote").filter({ hasText: "quick brown" });

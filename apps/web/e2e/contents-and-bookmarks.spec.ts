@@ -1,27 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import path from "node:path";
 import { isWide, settled } from "./reader-layout";
-import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton, isDesktop } from "./app-layout";
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
-
-async function importAndOpen(page: Page) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(NUMBERED);
-  // Choosing files opens the import queue; go back once the Book is added.
-  await page.getByRole("link", { name: "Go to library" }).click();
-  const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
-  await expect(books).toHaveCount(1);
-  await books.getByRole("link").click();
-  await readFromDetail(page);
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(footer(page)).toContainText("Page ");
-}
+import { isDesktop } from "./app-layout";
+import { importAndOpen } from "./library";
 
 const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");

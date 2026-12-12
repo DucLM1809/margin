@@ -1,30 +1,6 @@
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
-const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
-const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
-
-async function importBook(page: Page, file: string) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(file);
-  // Choosing files opens the import queue; go back once the Book is added.
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(1);
-}
-
-async function openBook(page: Page, title: string) {
-  await bookCard(page, title).getByRole("link").click();
-  await readFromDetail(page);
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(footer(page)).toContainText("Page ");
-}
+import { NUMBERED, TIME_MACHINE, NO_COVER, importBooks, openBook } from "./library";
 
 async function backToLibrary(page: Page) {
   await page.getByRole("link", { name: "Library", exact: true }).click();
@@ -126,7 +102,7 @@ async function openingStateTexts(page: Page, open: () => Promise<void>): Promise
 }
 
 test("reopening a Book lands on the Screen it was left at", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const line = await turnPastPage(page, 2);
   const pageNumber = await footerPage(page);
@@ -139,7 +115,7 @@ test("reopening a Book lands on the Screen it was left at", async ({ page }) => 
 });
 
 test("hiding and showing the top bar and footer keeps the Reading position", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const line = await turnPastPage(page, 2);
   const pageNumber = await footerPage(page);
@@ -158,7 +134,7 @@ test("hiding and showing the top bar and footer keeps the Reading position", asy
 });
 
 test("the Next screen button moves the Reading position", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   let before = 0;
   await expect.poll(async () => (before = await firstLineOnScreen(page))).toBeGreaterThan(0);
@@ -178,7 +154,7 @@ test("the Next screen button moves the Reading position", async ({ page }) => {
 });
 
 test("reopening after a reload lands on the same Screen", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const line = await turnPastPage(page, 1);
   const pageNumber = await footerPage(page);
@@ -190,7 +166,7 @@ test("reopening after a reload lands on the same Screen", async ({ page }) => {
 });
 
 test("opening and closing a New Book without turning a Page leaves it New", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page, "The Time Machine");
 
   await backToLibrary(page);
@@ -199,7 +175,7 @@ test("opening and closing a New Book without turning a Page leaves it New", asyn
 });
 
 test("a Page turn makes the Book Reading, shown with its share read", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await turnPastPage(page, 2);
   const read = Math.round((((await footerPage(page)) - 1) / 23) * 100);
@@ -215,7 +191,7 @@ test("a Page turn makes the Book Reading, shown with its share read", async ({ p
 test("the last Screen offers Mark as finished, which files the Book as Finished", async ({
   page,
 }) => {
-  await importBook(page, NO_COVER);
+  await importBooks(page, NO_COVER);
   await openBook(page, "A Book Without a Cover");
   await expect(page.getByRole("button", { name: "Mark as finished" })).toBeHidden();
   await turnToLastScreen(page);
@@ -233,7 +209,7 @@ test("the last Screen offers Mark as finished, which files the Book as Finished"
 });
 
 test("reading a Finished Book again sets it back to Reading", async ({ page }) => {
-  await importBook(page, NO_COVER);
+  await importBooks(page, NO_COVER);
   await openBook(page, "A Book Without a Cover");
   await turnToLastScreen(page);
   await page.getByRole("button", { name: "Mark as finished" }).click();
@@ -266,7 +242,7 @@ test("reading a Finished Book again sets it back to Reading", async ({ page }) =
 test("the opening state shows the cover, chapter and Page while pages are laid out", async ({
   page,
 }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
 
   const first = await openingStateTexts(page, () => openBook(page, "Numbered Lines"));
   expect(first.join("|")).toContain("Numbered Lines");
@@ -281,7 +257,7 @@ test("the opening state shows the cover, chapter and Page while pages are laid o
 });
 
 test("the continue-reading card shows the last-opened Book and resumes it", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await expect(continueCard(page)).toHaveCount(0);
   await openBook(page, "Numbered Lines");
   await turnPastPage(page, 1);
@@ -304,7 +280,7 @@ test("the continue-reading card shows the last-opened Book and resumes it", asyn
 });
 
 test("wide screens show a row of recent Books; phones leave it out", async ({ page }) => {
-  await importBook(page, TIME_MACHINE);
+  await importBooks(page, TIME_MACHINE);
   await openBook(page, "The Time Machine");
   await backToLibrary(page);
 
@@ -319,7 +295,7 @@ test("wide screens show a row of recent Books; phones leave it out", async ({ pa
 });
 
 test("the library with reading progress has no serious accessibility issues", async ({ page }) => {
-  await importBook(page, NUMBERED);
+  await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   await turnPastPage(page, 1);
   await backToLibrary(page);

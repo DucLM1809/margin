@@ -1,13 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { FIXTURES, TIME_MACHINE, NO_COVER, importBooks } from "./library";
 
 // The phone artboards Main, LibraryEmpty and Importing, and the Add books sheet, below 768 px.
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
-const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 
@@ -41,20 +39,6 @@ async function chooseFiles(page: Page, files: string | string[]) {
   const chooser = page.waitForEvent("filechooser");
   await chooseEpubFiles(page).click();
   await (await chooser).setFiles(files);
-}
-
-/** From the empty library, import files and come back once all are added. */
-async function importBooks(page: Page, files: string[]) {
-  await page.goto("/library");
-  await chooseFiles(page, files);
-  const added = `${files.length} of ${files.length} ${files.length === 1 ? "book" : "books"} added`;
-  await expect(page.getByRole("status").filter({ hasText: added })).toBeVisible({
-    timeout: 30_000,
-  });
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(page.getByRole("list", { name: "Books" }).getByRole("listitem")).toHaveCount(
-    files.length,
-  );
 }
 
 test.describe("the Add books sheet", () => {

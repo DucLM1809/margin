@@ -1,20 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle, mainAction } from "./book-detail-page";
-import { highlight, highlightBar, NUMBERED, tap } from "./highlighting";
-import { chooseFilesButton } from "./app-layout";
+import { highlight, highlightBar, tap } from "./highlighting";
+import { NUMBERED, NO_COVER, importBooks, openBook, openDetail } from "./library";
 
-const NO_COVER = path.resolve(
-  import.meta.dirname,
-  "../../../fixtures/epub/synthetic/no-cover.epub",
-);
 const TITLE = "Numbered Lines";
 
-const books = (page: Page) => page.getByRole("list", { name: "Books" }).getByRole("listitem");
-const bookCard = (page: Page, title: string) => books(page).filter({ hasText: title });
-const footer = (page: Page) => page.getByRole("contentinfo");
 const counts = (page: Page) => page.getByRole("list", { name: "What you kept" });
 const featuredNote = (page: Page) => page.getByRole("region", { name: "Your featured note" });
 const latestHighlight = (page: Page) => page.getByRole("region", { name: "Your latest highlight" });
@@ -23,30 +15,6 @@ const exportButton = (page: Page) => page.getByRole("button", { name: "Export no
 const markFinished = (page: Page) => page.getByRole("button", { name: "Mark as finished" });
 const noteField = (page: Page, passage: string) =>
   page.getByRole("textbox", { name: `Note on “${passage}”` });
-
-/** Import EPUB files into an empty library and go back to it. */
-async function importBooks(page: Page, files: string[]) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(files);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await expect(books(page)).toHaveCount(files.length);
-}
-
-/** From the library, a Book's detail page, through its grid card. */
-async function openDetail(page: Page, title: string) {
-  await bookCard(page, title).getByRole("link").click();
-  await expect(page).toHaveURL(/\/book\/[\w-]+$/);
-}
-
-/** From the library, the reader on a Book. */
-async function openBook(page: Page, title: string) {
-  await openDetail(page, title);
-  await mainAction(page).click();
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(footer(page)).toContainText("Page ");
-}
 
 async function toLibrary(page: Page) {
   await page.getByRole("link", { name: "Library", exact: true }).click();

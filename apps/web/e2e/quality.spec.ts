@@ -8,11 +8,11 @@ import {
   highlight,
   highlightBar,
   noteField,
-  NUMBERED,
   selectionBar,
   swatch,
   tap,
 } from "./highlighting";
+import { NUMBERED } from "./library";
 import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
 
 // The cross-cutting quality checks over every screen, sheet and popover in

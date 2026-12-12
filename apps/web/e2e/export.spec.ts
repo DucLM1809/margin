@@ -2,15 +2,8 @@ import { expect, test, type Download, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
-import {
-  highlight,
-  highlightBar,
-  importAndOpen,
-  selectionBar,
-  swatch,
-  tap,
-  wordsBox,
-} from "./highlighting";
+import { highlight, highlightBar, selectionBar, swatch, tap, wordsBox } from "./highlighting";
+import { importAndOpen } from "./library";
 
 const exportButton = (page: Page) => page.getByRole("button", { name: "Export as Markdown" });
 const exportAllButton = (page: Page) =>

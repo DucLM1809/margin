@@ -1,33 +1,5 @@
 import { expect, type Frame, type Page } from "@playwright/test";
-import path from "node:path";
 import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
-import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-/** A Book of numbered lines, "Line n. The quick brown fox jumps over the lazy dog.", each `p#line-n`. */
-export const NUMBERED = path.join(FIXTURES, "synthetic/numbered-lines.epub");
-
-/** Import the numbered-lines Book into an empty library and open its detail page. */
-export async function importAndOpenDetail(page: Page) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(NUMBERED);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
-  await expect(books).toHaveCount(1);
-  await books.getByRole("link").click();
-  await expect(page).toHaveURL(/\/book\/[\w-]+$/);
-}
-
-/** Import the numbered-lines Book and open it in the reader. */
-export async function importAndOpen(page: Page) {
-  await importAndOpenDetail(page);
-  await readFromDetail(page);
-  await expect(page).toHaveURL(/\/read\/[\w-]+$/);
-  await expect(page.getByRole("contentinfo")).toContainText("Page ");
-}
 
 /** The field to write a Note on a passage in. */
 export const noteField = (page: Page, passage: string) =>

@@ -1,11 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton } from "./app-layout";
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
+import { importAndOpen, TIME_MACHINE } from "./library";
 
 const libraryHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Library" });
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
@@ -15,16 +12,9 @@ const loading = (page: Page) =>
 const loadError = (page: Page) => page.getByRole("heading", { name: "Your library didn’t load" });
 const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText: "offline" });
 
-/** Import a Book through the picker, open it, and come back, so it shows as Continue reading. */
-async function importAndOpen(page: Page, file: string) {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(file);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  await books(page).getByRole("listitem").first().getByRole("link").click();
-  await readFromDetail(page);
-  await expect(page.getByRole("contentinfo")).toContainText("Page ");
+/** Import a Book, open it, and come back, so it shows as Continue reading. */
+async function startReading(page: Page) {
+  await importAndOpen(page, TIME_MACHINE);
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(continueCard(page)).toBeVisible();
 }
@@ -104,7 +94,7 @@ test.describe("loading", () => {
   test("skeletons in the library’s shape hold the layout until the Books appear", async ({
     page,
   }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     const loaded = {
       headingTop: (await libraryHeading(page).boundingBox())?.y,
       band: await continueCard(page).boundingBox(),
@@ -132,7 +122,7 @@ test.describe("loading", () => {
   });
 
   test("the skeleton shimmers every 1.5 s, and is still under reduced motion", async ({ page }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     await holdBookReads(page);
     await page.reload();
     const block = page.getByTestId("continue-skeleton").locator("[data-skeleton]").first();
@@ -154,7 +144,7 @@ test.describe("errors", () => {
   test("a failed read of the Books says the library didn’t load, and Try again recovers", async ({
     page,
   }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     await breakBookReads(page);
 
     await page.reload();
@@ -175,7 +165,7 @@ test.describe("errors", () => {
   });
 
   test("Try again shows its progress while it runs", async ({ page }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     await breakBookReads(page);
     await page.reload();
     await expect(loadError(page)).toBeVisible();
@@ -193,7 +183,7 @@ test.describe("errors", () => {
   });
 
   test("Open Settings goes to Settings", async ({ page }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     await breakBookReads(page);
     await page.reload();
     await expect(loadError(page)).toBeVisible();
@@ -280,7 +270,7 @@ test.describe("a Book that can’t be opened", () => {
   test("a Book whose file is missing is named, and Remove takes it off until it is imported again", async ({
     page,
   }) => {
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
     await deleteBookFiles(page);
 
     await books(page).getByRole("listitem").first().getByRole("link").click();
@@ -377,7 +367,7 @@ test.describe("offline", () => {
     await page.reload();
     await expect(offlineBanner(page)).toBeVisible();
 
-    await importAndOpen(page, TIME_MACHINE);
+    await startReading(page);
 
     await expect(offlineBanner(page)).toBeVisible();
   });

@@ -1,13 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { lastLink, newAddress } from "./mail-sink";
-import { chooseFilesButton } from "./app-layout";
-
-const NO_COVER = path.resolve(
-  import.meta.dirname,
-  "../../../fixtures/epub/synthetic/no-cover.epub",
-);
+import { bookCards, importBooks, NO_COVER } from "./library";
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const emailField = (page: Page) => page.getByRole("textbox", { name: "Email" });
@@ -138,12 +132,8 @@ test("the welcome’s “I already have a library” leads to sign in", async ({
 });
 
 test("Settings offers sign-in when signed out, and Sign out keeps every book", async ({ page }) => {
-  await page.goto("/library");
-  const chooser = page.waitForEvent("filechooser");
-  await chooseFilesButton(page).click();
-  await (await chooser).setFiles(NO_COVER);
-  await page.getByRole("link", { name: "Go to library" }).click();
-  const books = page.getByRole("list", { name: "Books" }).getByRole("listitem");
+  await importBooks(page, NO_COVER);
+  const books = bookCards(page);
   await expect(books).toHaveCount(1);
   await page.goto("/settings");
   await expect(accountSection(page)).toContainText("Margin works fully without an account.");
