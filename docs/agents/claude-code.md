@@ -132,7 +132,7 @@ CI only re-parses code. Doc, ADR and image nodes need an LLM, so they come from 
 .github/scripts/knowledge-graph.sh seed    # then commit seed.json
 ```
 
-CI warns on a pull request that changes Markdown or images (outside hidden folders such as `.claude/`, which graphify skips) without touching `seed.json`. It's a warning: a typo fix needn't reseed.
+CI warns on a pull request that changes Markdown or images (`.claude/` included: graphify reads it) without touching `seed.json`. It's a warning: a typo fix needn't reseed.
 
 Claude reads the graph, so nothing outside review can write it: `pull` takes only artifacts from runs whose commit is on `main`, and the seed changes only through a CODEOWNERS-gated PR. Review a seed diff like docs: its labels end up in every session.
 
