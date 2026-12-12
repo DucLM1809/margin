@@ -4,17 +4,17 @@ Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, s
 
 ## What is shared
 
-| File                                         | Purpose                                                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins and registers the lint hook        |
-| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …) |
-| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                           |
-| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it     |
-| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge  |
-| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                  |
-| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                       |
-| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                       |
-| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)     |
+| File                                         | Purpose                                                                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins, registers the lint hook and pulls the [knowledge graph](#knowledge-graph) |
+| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …)                                         |
+| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                                                                   |
+| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it                                             |
+| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge                                          |
+| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                                                          |
+| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                                                               |
+| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                                                               |
+| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)                                             |
 
 Personal overrides go in `.claude/settings.local.json`, which is not committed.
 
@@ -88,6 +88,24 @@ On every PR, CI runs it as a `quick`, diff-scoped full audit with no code execut
 To update the skill, follow `.claude/skills/security-audit/UPSTREAM.md`.
 
 When something breaks, reach for `/diagnosing-bugs`. To ask which skill fits, use `/ask-matt`.
+
+## Knowledge graph
+
+The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge graph of the repo: code, docs, ADRs and images as nodes and edges, clustered into communities.
+
+- **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets) and force-pushes `graph.json`, `graph.html` and `GRAPH_REPORT.md` to the `graphify` branch as a single commit.
+- **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` copies the branch into `graphify-out/` (gitignored), replacing the local copy. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
+- **Viewing it** needs nothing installed: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
+- **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.4.23 && graphify install`.
+
+CI only re-parses code. Doc, ADR and image nodes are carried over from the last full build, so after changing those, refresh them by hand:
+
+```bash
+/graphify .                                  # in Claude Code; ~2 min, two subagents
+.github/scripts/knowledge-graph.sh publish   # the next merge then builds on it
+```
+
+Edges tagged `INFERRED` or `AMBIGUOUS` are guesses (often two functions that share a name), so check them in the code. CI's report names communities `Community N`; only a local `/graphify` run labels them.
 
 ## Skill cheat sheet
 

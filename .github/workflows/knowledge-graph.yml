@@ -1,0 +1,38 @@
+name: Knowledge graph
+
+# Rebuilds the team's graphify knowledge graph after every merge to main and
+# publishes it to the `graphify` branch (.github/scripts/knowledge-graph.sh).
+# Claude Code sessions pull it at start; see docs/agents/claude-code.md.
+#
+# `graphify update` re-parses the code only, with no LLM and no secrets. Doc,
+# ADR and image nodes are carried over from the previous graph, so they change
+# only when someone re-runs /graphify locally and publishes.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Each run rebuilds from scratch, so only the newest merge matters.
+concurrency:
+  group: knowledge-graph
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install graphifyy==0.4.23
+      - run: .github/scripts/knowledge-graph.sh pull
+      - run: graphify update .
+      - run: .github/scripts/knowledge-graph.sh publish
