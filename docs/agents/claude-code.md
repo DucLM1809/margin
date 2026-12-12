@@ -122,7 +122,8 @@ The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge g
 - **Built in CI.** After every merge to `main`, `.github/workflows/knowledge-graph.yml` re-parses the code (no LLM, no secrets, read-only token) and uploads `graph.json`, `graph.html` and `GRAPH_REPORT.md` as the `knowledge-graph` artifact, kept 90 days. Run it by hand with `gh workflow run knowledge-graph.yml`.
 - **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` downloads the newest artifact into `graphify-out/` (gitignored), replacing the local copy. It needs `gh` signed in, and skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
 - **Viewing it** needs nothing more: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
-- **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.4.23 && graphify install`.
+- **What uses X?** `imports_from` edges link a file to each repo file it imports (workspace packages resolve to their `src/index.ts`); `imports` edges link it to each imported symbol.
+- **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.9.129 && graphify install`.
 
 CI only re-parses code. Doc, ADR and image nodes need an LLM, so they come from the committed `.github/knowledge-graph/seed.json`. After changing docs, ADRs or images, refresh it in a PR:
 

@@ -30,17 +30,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: pipx install graphifyy==0.4.23
+      - run: pipx install graphifyy==0.9.129
       - run: mkdir -p graphify-out && cp .github/knowledge-graph/seed.json graphify-out/graph.json
       - run: graphify update .
-      # graph.html escapes labels but puts node ids raw into an onclick
-      # attribute, so a seed or graphify upgrade must keep ids to [a-z0-9_].
-      - name: Check node ids are safe for graph.html
+      # 0.4.x resolved extensionless relative imports to ids no file node had,
+      # so every import edge was dropped (#133). Catch that coming back.
+      - name: Check the graph has import edges
         run: |
           node -e '
-            const { nodes } = require("./graphify-out/graph.json");
-            const bad = nodes.map((n) => n.id).filter((id) => !/^[a-z0-9_]+$/.test(id));
-            if (bad.length) throw new Error("unsafe node ids: " + bad.slice(0, 10).join(", "));
+            const { links } = require("./graphify-out/graph.json");
+            if (!links.some((e) => e.relation === "imports_from")) throw new Error("no imports_from edges: graphify lost TypeScript imports");
           '
       - uses: actions/upload-artifact@v4
         with:

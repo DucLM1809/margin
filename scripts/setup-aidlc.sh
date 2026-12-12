@@ -85,7 +85,7 @@ fi
 
 step "Optional tools"
 have graphify && echo "ok: graphify" \
-  || echo "missing: graphify (/graphify queries): pipx install graphifyy==0.4.23 && graphify install"
+  || echo "missing: graphify (/graphify queries): pipx install graphifyy==0.9.129 && graphify install"
 
 cat <<'EOF'
 
