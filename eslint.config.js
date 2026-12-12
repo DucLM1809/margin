@@ -25,6 +25,8 @@ export default tseslint.config(
       "**/src/generated/**",
       // Vendored upstream skill; see .claude/skills/security-audit/UPSTREAM.md
       ".claude/skills/security-audit/**",
+      // AIDLC batch runs: each worktree lints itself (.claude/skills/aidlc/batch.md).
+      ".claude/worktrees/**",
     ],
   },
   {
