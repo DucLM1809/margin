@@ -1,6 +1,6 @@
 ---
 name: aidlc-verify
-description: AIDLC verify: the full checks and both reviews in one parallel batch; fix must-fix findings, dispute wrong ones, leave judgement calls for me.
+description: AIDLC verify: deslop, then the full checks and both reviews in one parallel batch; fix must-fix findings, dispute wrong ones, leave judgement calls for me.
 argument-hint: <#issue>
 disable-model-invocation: true
 ---
@@ -8,6 +8,10 @@ disable-model-invocation: true
 # AIDLC · Verify
 
 Read `.claude/skills/aidlc/conventions.md`. Needs build done (its resume marker) and a **clean tree** (build committed everything).
+
+## Deslop
+
+Run `/deslop` (code mode) on **the diff**, then commit its edits as one `refactor: deslop` commit. A resumed verify whose last commit is already that one skips this.
 
 ## Batch
 
@@ -30,6 +34,7 @@ Fix every check failure this diff caused. Then run the full checks once more.
 
 Write `.scratch/<KEY>-verify.md`:
 
+- deslop's summary: slop edits, comments deleted, `MUST KILL` and `HOLD` items left open;
 - checks result per workspace, with output for any pre-existing failure;
 - fixed findings, one line each with its commit;
 - disputed findings, each with why;
