@@ -129,8 +129,8 @@ test("the main button follows Book status, and Read again starts over until a Pa
   await expect(mainAction(page)).toHaveText("Continue reading");
 });
 
-test("a Contents entry opens the reader at that chapter", async ({ page }) => {
-  test.skip(!isDesktop(page), "A phone's Book detail has no Contents");
+// A phone's Book detail has no Contents.
+test("a Contents entry opens the reader at that chapter", { tag: "@desktop" }, async ({ page }) => {
   await openDetail(page);
 
   await contents(page).nth(1).getByRole("link").click();

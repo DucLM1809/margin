@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle, mainAction } from "./book-detail-page";
 import {
@@ -51,10 +50,6 @@ async function markTwoPassages(page: Page) {
   await expect(noteField(page, "quick brown")).toBeHidden();
   await highlight(page, { line: 4, words: "lazy dog", colour: "Pink" });
 }
-
-test.beforeEach(({ page }) => {
-  test.skip(isDesktop(page), "The phone artboards");
-});
 
 test("Notes: the short title and Export, chips in one row, each card naming its Book", async ({
   page,

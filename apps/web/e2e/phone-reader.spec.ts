@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { chooseFilesButton, isDesktop } from "./app-layout";
+import { chooseFilesButton } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { choose, textSizeStepper } from "./reading-controls";
@@ -59,10 +59,6 @@ async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
   await sheet.getByRole("button", { name: "Close text and theme" }).click();
   await expect(sheet).toBeHidden();
 }
-
-test.beforeEach(({ page }) => {
-  test.skip(isDesktop(page), "The phone artboards");
-});
 
 test("the Book takes the whole Screen under the phone top bar and footer", async ({ page }) => {
   await importBook(page);

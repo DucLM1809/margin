@@ -260,24 +260,27 @@ test("the Text & theme sheet closes with Close, Escape or its toggle", async ({ 
   await expect(toggle).toBeFocused();
 });
 
-test("hiding the reader controls closes the Text & theme popover", async ({ page }) => {
-  // Below the wide layout the bottom sheet covers the centre of the page.
-  test.skip(!isWide(page), "a popover only on wide windows");
-  await importBook(page, NUMBERED);
-  await openBook(page, "Numbered Lines");
-  await openSheet(page);
+// A popover only on wide windows: below them the bottom sheet covers the centre of the page.
+test(
+  "hiding the reader controls closes the Text & theme popover",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await importBook(page, NUMBERED);
+    await openBook(page, "Numbered Lines");
+    await openSheet(page);
 
-  await page.getByRole("button", { name: "Hide reader controls" }).click();
-  await expect(sheet(page)).toBeHidden();
-  await page.getByRole("button", { name: "Show reader controls" }).click();
+    await page.getByRole("button", { name: "Hide reader controls" }).click();
+    await expect(sheet(page)).toBeHidden();
+    await page.getByRole("button", { name: "Show reader controls" }).click();
 
-  await expect(page.getByRole("banner")).toBeVisible();
-  await expect(sheet(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Text and theme", exact: true })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-});
+    await expect(page.getByRole("banner")).toBeVisible();
+    await expect(sheet(page)).toBeHidden();
+    await expect(page.getByRole("button", { name: "Text and theme", exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  },
+);
 
 test("Text & theme is a popover under Aa on a wide window, a bottom sheet on a narrow one", async ({
   page,

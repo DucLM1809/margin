@@ -15,18 +15,27 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: { baseURL: APP_URL, trace: "retain-on-failure" },
+  // Which artboards a test runs on is decided here, not in test bodies. A test
+  // runs on desktop and phone unless tagged: @desktop runs on desktop only,
+  // @phone on phone only (as does every phone-*.spec.ts), and @narrow also on
+  // phone-width.
   projects: [
     {
       name: "desktop",
+      testIgnore: /phone-[\w-]+\.spec\.ts$/,
+      grepInvert: /@phone\b/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     {
+      // The narrowest window, with a mouse.
       name: "phone-width",
+      grep: /@narrow\b/,
       use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 } },
     },
     {
       // The phone artboards' size (390 × 844), a phone's user agent and touch.
       name: "phone",
+      grepInvert: /@desktop\b/,
       use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } },
     },
   ],

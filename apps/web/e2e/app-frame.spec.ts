@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DESKTOP_MIN_WIDTH, isDesktop } from "./app-layout";
+import { DESKTOP_MIN_WIDTH } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { importAndOpenDetail } from "./highlighting";
@@ -39,11 +39,7 @@ async function openDetail(page: Page): Promise<string> {
   return new URL(page.url()).pathname;
 }
 
-test.describe("below 768 px", () => {
-  test.beforeEach(({ page }) => {
-    test.skip(isDesktop(page), "The phone artboards");
-  });
-
+test.describe("below 768 px", { tag: ["@phone", "@narrow"] }, () => {
   test("the tab bar goes between Library, Notes and Settings, the current one marked", async ({
     page,
   }) => {
@@ -118,11 +114,7 @@ test.describe("below 768 px", () => {
   });
 });
 
-test.describe("from 768 px", () => {
-  test.beforeEach(({ page }) => {
-    test.skip(!isDesktop(page), "The desktop artboards");
-  });
-
+test.describe("from 768 px", { tag: "@desktop" }, () => {
   test("the sidebar navigates as before, with no tab bar", async ({ page }) => {
     await page.goto("/library");
     await expect(nav(page).getByRole("link")).toHaveText([
@@ -134,12 +126,8 @@ test.describe("from 768 px", () => {
   });
 });
 
-test.describe("resizing across 768 px", () => {
+test.describe("resizing across 768 px", { tag: "@desktop" }, () => {
   // Sets its own window widths.
-  test.beforeEach(() => {
-    test.skip(test.info().project.name !== "desktop", "Sets its own window width");
-  });
-
   test("keeps the route and what the view holds", async ({ page }) => {
     await page.setViewportSize({ width: DESKTOP_MIN_WIDTH, height: 900 });
     // The search field shows once the library holds a Book.

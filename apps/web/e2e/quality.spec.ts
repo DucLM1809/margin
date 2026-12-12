@@ -235,12 +235,9 @@ async function expectPassesQualityChecks(page: Page, { keyboard = true } = {}) {
 }
 
 for (const width of WIDTHS) {
-  test.describe(`at ${width} px`, () => {
+  // These tests set their own widths, so they run once, not per project.
+  test.describe(`at ${width} px`, { tag: "@desktop" }, () => {
     test.use({ viewport: { width, height: width < DESKTOP_MIN_WIDTH ? 780 : 900 } });
-    // These tests set their own widths, so they run once, not per project.
-    test.beforeEach(() => {
-      test.skip(test.info().project.name !== "desktop", "Covers every width itself");
-    });
 
     test("welcome", async ({ page }) => {
       await page.goto("/");
