@@ -13,9 +13,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Each run rebuilds from scratch, so only the newest merge matters.
+# Each run rebuilds from scratch, so only the newest merge matters. Per ref, so
+# a dispatch on another branch can't cancel main's run.
 concurrency:
-  group: knowledge-graph
+  group: knowledge-graph-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

@@ -21,21 +21,27 @@ cd "$(git rev-parse --show-toplevel)"
 case $1 in
   pull)
     git fetch -q origin main
-    read -r run sha < <(gh run list --workflow knowledge-graph.yml --branch main \
-      --status success --limit 1 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
-    # A run on a branch or tag named main would pass the filter above; its
-    # commit would not be on main.
-    if ! git merge-base --is-ancestor "$sha" origin/main; then
-      echo "run $run built $sha, which is not on main" >&2
+    # The newest run whose commit is on main. A run dispatched on a tag named
+    # main passes the --branch filter, but its commit is not on main.
+    run=
+    while read -r id sha; do
+      if git merge-base --is-ancestor "$sha" origin/main 2>/dev/null; then
+        run=$id
+        break
+      fi
+    done < <(gh run list --workflow knowledge-graph.yml --branch main --status success \
+      --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+    if [ -z "$run" ]; then
+      echo "no successful knowledge-graph run on main" >&2
       exit 1
     fi
     download=$(mktemp -d)
+    trap 'rm -rf "$download"' EXIT
     gh run download "$run" --name knowledge-graph --dir "$download"
     mkdir -p graphify-out
     for file in "${files[@]}"; do
       cp "$download/$file" "graphify-out/$file"
     done
-    rm -rf "$download"
     ;;
   seed)
     # Code nodes, and edges between two of them, are rebuilt from source by
