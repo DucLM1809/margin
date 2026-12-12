@@ -16,7 +16,7 @@ import { readerThemeProps, typefaceToken } from "../reading-style";
 /** A Reading setting the controls can show. */
 export type SettingField = keyof ReadingSettings;
 
-export type ChoiceForm = "tiles" | "segments";
+type ChoiceForm = "tiles" | "segments";
 
 /**
  * The Reading settings controls, shared by Text & theme and Settings: a

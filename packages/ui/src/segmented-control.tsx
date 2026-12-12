@@ -44,7 +44,7 @@ export function SegmentedControl<T extends string | number>({
           <label
             key={String(option.value)}
             className={cn(
-              "relative flex min-h-10 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-center font-ui text-[15px] font-medium text-ink transition-colors duration-(--motion-press) motion-reduce:transition-none",
+              "relative flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-md px-2 text-center font-ui text-[15px] font-medium text-ink transition-colors duration-(--motion-press) motion-reduce:transition-none",
               "hover:bg-hover has-checked:bg-card has-checked:font-bold has-checked:shadow-raised has-checked:hover:bg-card",
               "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
               "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent has-disabled:has-checked:hover:bg-card",
