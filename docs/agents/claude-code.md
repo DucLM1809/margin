@@ -2,6 +2,8 @@
 
 Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, so every contributor gets the same setup.
 
+**New here?** Run `scripts/setup-aidlc.sh` once. It installs the dependencies, Playwright's Chromium, the plugins below and `/statechart`'s Java and TLC (through `mise`), checks `gh` is signed in, pulls the knowledge graph and names any optional tool you're missing. Rerunning it is safe.
+
 ## What is shared
 
 | File                                         | Purpose                                                                                                                                                             |
