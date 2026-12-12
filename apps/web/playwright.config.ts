@@ -13,6 +13,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // A CI runner has 4 CPUs; Playwright's default there is half of them.
+  workers: process.env.CI ? 4 : undefined,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: { baseURL: APP_URL, trace: "retain-on-failure" },
   // Which artboards a test runs on is decided here, not in test bodies. A test
