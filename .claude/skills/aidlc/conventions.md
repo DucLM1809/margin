@@ -63,8 +63,9 @@ One commit per AC as build lands it, then one per fix. Never amend or squash loc
 
 ## Checks
 
-- **Full checks**: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, plus every e2e spec **the diff** touches: `pnpm --filter @margin/web e2e <spec>...`. The full e2e suite is CI's (4 shards, ADR-0009). **Green**: every one passes.
-- **Targeted checks**, inside fix loops: `pnpm --filter <package> exec vitest run <file>...` for the test files covering the diff, or the touched e2e specs.
+- **Full checks**: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, plus the **route specs**: `pnpm --filter @margin/web e2e $(node .claude/skills/aidlc/route-specs.mjs)`. The full e2e suite is CI's (4 shards, ADR-0009). **Green**: every one passes.
+- **Route specs**: every e2e spec **the diff** touches, and every spec that visits a route whose view the diff changes, so a screen change fails here before CI. `route-specs.mjs` reads the routes in `apps/web/src/app.tsx`; a route counts as changed when its view file does, or a file in `apps/web/src/views/` that view imports directly (shared modules like `i18n/` and `packages/*` don't). It then lists the specs naming that route in a string, template literal or URL regex, in the spec or a page module it imports. It misses a spec that reaches the route only by clicking, with no URL in it or its modules: run those by hand.
+- **Targeted checks**, inside fix loops: `pnpm --filter <package> exec vitest run <file>...` for the test files covering the diff, or the route specs.
 - A fix loop ends on the full checks, which also run at each step's done-when and before every push.
 - **Failure not from this diff**: rerun that check on trunk in a throwaway worktree (`git worktree add --detach <tmp dir> origin/main`, `pnpm install --frozen-lockfile`, `git worktree remove --force <tmp dir>` after). Red there too is pre-existing: record its output and carry on.
 
