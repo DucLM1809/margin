@@ -123,7 +123,7 @@ The team shares a [graphify](https://github.com/safishamsi/graphify) knowledge g
 - **Pulled at session start.** A `SessionStart` hook in `.claude/settings.json` downloads the newest artifact into `graphify-out/` (gitignored), replacing the local copy. It needs `gh` signed in, and skips GitHub Actions, so the review workflows never read it. Outside Claude Code: `.github/scripts/knowledge-graph.sh pull`.
 - **Viewing it** needs nothing more: open `graphify-out/graph.html` in a browser, or read `GRAPH_REPORT.md`.
 - **Import edges** answer "what uses X?": `imports_from` links a file to each repo file it imports (workspace packages resolve to their `src/index.ts`), `re_exports` links a barrel to each file it re-exports, and `imports` links a file to each symbol it imports.
-- **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify: `pipx install graphifyy==0.9.129 && graphify install`.
+- **Querying it** (`/graphify query "…"`, `graphify path "A" "B"`, `graphify explain "X"`) needs graphify at the version `knowledge-graph.yml` pins: `pipx install graphifyy==<that version> && graphify install`. `scripts/setup-aidlc.sh` prints the exact command.
 
 CI only re-parses code. Doc, ADR and image nodes need an LLM, so they come from the committed `.github/knowledge-graph/seed.json`. After changing docs, ADRs or images, refresh it in a PR:
 
