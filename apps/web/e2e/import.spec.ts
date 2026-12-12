@@ -331,50 +331,47 @@ test("dropping only files that aren't EPUBs says so and imports nothing", async 
 const addBooks = (page: Page) => page.getByRole("button", { name: "Add books", exact: true });
 const dropPanel = (page: Page) => page.getByRole("region", { name: "Drop .epub files here" });
 
-/** The desktop artboards' Add books panel; on a phone it is a sheet (phone-library.spec.ts). */
-function skipBelowDesktop(page: Page) {
-  test.skip(!isDesktop(page), "The desktop artboards' Add books panel");
-}
+// The desktop artboards' Add books panel; on a phone it is a sheet (phone-library.spec.ts).
+test(
+  "Add books opens a drop panel under the header; its toggle and Escape close it",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await page.goto("/library");
+    await chooseFile(page, NO_COVER);
+    await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(dropPanel(page)).toHaveCount(0);
+    await expectNoSeriousAxeIssues(page);
 
-test("Add books opens a drop panel under the header; its toggle and Escape close it", async ({
-  page,
-}) => {
-  skipBelowDesktop(page);
-  await page.goto("/library");
-  await chooseFile(page, NO_COVER);
-  await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(dropPanel(page)).toHaveCount(0);
-  await expectNoSeriousAxeIssues(page);
+    await addBooks(page).click();
 
-  await addBooks(page).click();
+    await expect(addBooks(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(dropPanel(page)).toBeVisible();
+    await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeVisible();
+    // A panel in the page, not a sheet over it.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectNoSeriousAxeIssues(page);
+    await expectNoSidewaysScroll(page);
 
-  await expect(addBooks(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(dropPanel(page)).toBeVisible();
-  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeVisible();
-  // A panel in the page, not a sheet over it.
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expectNoSeriousAxeIssues(page);
-  await expectNoSidewaysScroll(page);
+    await addBooks(page).click();
+    await expect(dropPanel(page)).toHaveCount(0);
+    await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(addBooks(page)).toBeFocused();
 
-  await addBooks(page).click();
-  await expect(dropPanel(page)).toHaveCount(0);
-  await expect(addBooks(page)).toHaveAttribute("aria-expanded", "false");
-  await expect(addBooks(page)).toBeFocused();
+    // Escape straight after opening, with focus still on the toggle.
+    await addBooks(page).click();
+    await page.keyboard.press("Escape");
+    await expect(dropPanel(page)).toHaveCount(0);
+    await expect(addBooks(page)).toBeFocused();
 
-  // Escape straight after opening, with focus still on the toggle.
-  await addBooks(page).click();
-  await page.keyboard.press("Escape");
-  await expect(dropPanel(page)).toHaveCount(0);
-  await expect(addBooks(page)).toBeFocused();
-
-  // And from inside the panel.
-  await addBooks(page).click();
-  await page.keyboard.press("Tab");
-  await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dropPanel(page)).toHaveCount(0);
-  await expect(addBooks(page)).toBeFocused();
-});
+    // And from inside the panel.
+    await addBooks(page).click();
+    await page.keyboard.press("Tab");
+    await expect(dropPanel(page).getByRole("button", { name: "Choose files" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dropPanel(page)).toHaveCount(0);
+    await expect(addBooks(page)).toBeFocused();
+  },
+);
 
 test("files chosen in the Add books panel go to the import queue", async ({ page }) => {
   await page.goto("/library");
@@ -387,25 +384,27 @@ test("files chosen in the Add books panel go to the import queue", async ({ page
   await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
 });
 
-test("files dropped on the Add books panel import the EPUBs and leave out the rest", async ({
-  page,
-}) => {
-  skipBelowDesktop(page);
-  await page.goto("/library");
-  await chooseFile(page, NO_COVER);
-  await addBooks(page).click();
+// The desktop artboards' Add books panel; on a phone it is a sheet (phone-library.spec.ts).
+test(
+  "files dropped on the Add books panel import the EPUBs and leave out the rest",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await page.goto("/library");
+    await chooseFile(page, NO_COVER);
+    await addBooks(page).click();
 
-  await dropFiles({ target: dropPanel(page), files: [NOT_EPUB] });
-  await expect(dropPanel(page).getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
-  );
-  await expect(page).toHaveURL(/\/library$/);
+    await dropFiles({ target: dropPanel(page), files: [NOT_EPUB] });
+    await expect(dropPanel(page).getByRole("alert")).toHaveText(
+      "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    );
+    await expect(page).toHaveURL(/\/library$/);
 
-  await dropFiles({ target: dropPanel(page), files: [TIME_MACHINE, NOT_EPUB] });
+    await dropFiles({ target: dropPanel(page), files: [TIME_MACHINE, NOT_EPUB] });
 
-  await expect(page).toHaveURL(/\/import$/);
-  await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
-  );
-  await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
-});
+    await expect(page).toHaveURL(/\/import$/);
+    await expect(page.getByRole("alert")).toHaveText(
+      "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    );
+    await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
+  },
+);

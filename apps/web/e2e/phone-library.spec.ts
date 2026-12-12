@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
-import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 // The phone artboards Main, LibraryEmpty and Importing, and the Add books sheet, below 768 px.
@@ -57,10 +56,6 @@ async function importBooks(page: Page, files: string[]) {
     files.length,
   );
 }
-
-test.beforeEach(({ page }) => {
-  test.skip(isDesktop(page), "The phone artboards");
-});
 
 test.describe("the Add books sheet", () => {
   test("opens from the header and offers Choose EPUB files, which imports as today", async ({

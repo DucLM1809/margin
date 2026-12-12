@@ -324,22 +324,24 @@ test("Escape closes the contents and returns focus to the Contents button", asyn
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
 });
 
-test("Escape closes the contents with focus outside them, focus back on Contents", async ({
-  page,
-}) => {
-  test.skip(!isDesktop(page), "The phone's contents sheet is modal");
-  await importAndOpen(page);
-  await openContents(page);
-  // Non-modal: the reader can use the top bar while the contents stay open.
-  await bookmarkToggle(page).click();
-  await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(1);
-  await expect(bookmarkToggle(page)).toBeFocused();
+// The phone's contents sheet is modal.
+test(
+  "Escape closes the contents with focus outside them, focus back on Contents",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await importAndOpen(page);
+    await openContents(page);
+    // Non-modal: the reader can use the top bar while the contents stay open.
+    await bookmarkToggle(page).click();
+    await expect(bookmarkList(page).getByRole("listitem")).toHaveCount(1);
+    await expect(bookmarkToggle(page)).toBeFocused();
 
-  await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
 
-  await expect(contents(page)).toBeHidden();
-  await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
-});
+    await expect(contents(page)).toBeHidden();
+    await expect(page.getByRole("button", { name: "Contents", exact: true })).toBeFocused();
+  },
+);
 
 for (const theme of ["Day", "Paper", "Night"] as const) {
   for (const marked of [false, true]) {

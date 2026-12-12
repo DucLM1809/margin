@@ -337,11 +337,11 @@ test.describe("below the margin columns' width", () => {
   });
 });
 
-test.describe("margin columns", () => {
+// Sets its own window width.
+test.describe("margin columns", { tag: "@desktop" }, () => {
   test.use({ viewport: MARGIN_WINDOW });
 
   test.beforeEach(async ({ page }) => {
-    test.skip(test.info().project.name !== "desktop", "Sets its own window width");
     await importAndOpen(page);
   });
 
