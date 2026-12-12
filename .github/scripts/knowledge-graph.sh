@@ -47,12 +47,14 @@ case ${1:-} in
     done
     ;;
   seed)
-    # Code nodes, and edges between two of them, are rebuilt from source by
+    # Code nodes, the AST's own concept nodes (package and doc refs, external
+    # imports), and edges between two of them, are rebuilt from source by
     # `graphify update`; everything else came from an LLM and is kept.
     node -e '
       const fs = require("fs");
       const graph = JSON.parse(fs.readFileSync("graphify-out/graph.json", "utf8"));
-      const code = new Set(graph.nodes.filter((n) => n.file_type === "code").map((n) => n.id));
+      const rebuilt = (n) => n.file_type === "code" || n._origin === "ast" || n.external;
+      const code = new Set(graph.nodes.filter(rebuilt).map((n) => n.id));
       const nodes = graph.nodes.filter((n) => !code.has(n.id)).map(({ community, ...n }) => n);
       const links = graph.links.filter((l) => !(code.has(l.source) && code.has(l.target)));
       const out = { nodes, links, hyperedges: graph.hyperedges ?? [] };
