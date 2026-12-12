@@ -8,7 +8,7 @@
 // origin/main, untracked files included.
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const APP = "apps/web/src/app.tsx";
@@ -17,7 +17,6 @@ const E2E = "apps/web/e2e/";
 
 const read = (root, file) => readFileSync(join(root, file), "utf8");
 
-// A relative import resolved to a repo file, or undefined when none exists.
 function resolveImport(root, from, spec) {
   const base = posix.join(posix.dirname(from), spec);
   return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find(
@@ -31,24 +30,49 @@ function relativeImports(root, file) {
     .filter(Boolean);
 }
 
-// Each <Route path> in app.tsx with its view file and the views/ files that
-// view imports directly. Index and catch-all routes have no path to search for.
-function routes(root) {
-  const views = new Map();
-  for (const [, names, spec] of read(root, APP).matchAll(
-    /import\s*{([^}]*)}\s*from\s*"(\.[^"]+)"/g,
+// Every name app.tsx imports, mapped to its file, or to null when it comes
+// from a package: `import A, { B, C as D, type E } from "x"`.
+function importsOf(root, file) {
+  const names = new Map();
+  for (const [, clause, spec] of read(root, file).matchAll(
+    /import\s+([^;]+?)\s+from\s+["']([^"']+)["']/g,
   )) {
-    const file = resolveImport(root, APP, spec);
-    for (const name of names.split(",")) views.set(name.trim(), file);
+    const target = spec.startsWith(".") ? resolveImport(root, file, spec) : null;
+    const [defaultName, named = ""] = clause.split("{");
+    const locals = [
+      defaultName.replace(",", "").trim(),
+      ...named
+        .replace("}", "")
+        .split(",")
+        .map((name) =>
+          name
+            .replace(/^\s*type\s+/, "")
+            .split(/\s+as\s+/)
+            .pop()
+            .trim(),
+        ),
+    ];
+    for (const local of locals.filter(Boolean)) names.set(local, target);
   }
-  return [...read(root, APP).matchAll(/<Route\s+path="([^"]+)"\s+element={<(\w+)/g)].flatMap(
-    ([, path, view]) => {
-      const file = views.get(view);
-      if (!file) return [];
+  return names;
+}
+
+// Each <Route> in app.tsx with a path to search for (not index, layout or
+// "*" routes), with its view file and the views/ files that view imports.
+function routes(root) {
+  const imports = importsOf(root, APP);
+  return read(root, APP)
+    .split(/(?=<Route\b)/)
+    .slice(1)
+    .flatMap((tag) => {
+      const path = tag.match(/\bpath="([^"]+)"/)?.[1];
+      const view = tag.match(/\belement=\{\s*<(\w+)/)?.[1];
+      if (!path || path === "*" || !view || imports.get(view) === null) return [];
+      const file = imports.get(view);
+      if (!file) throw new Error(`${APP}: can't trace the view of route ${path} (<${view}>)`);
       const parts = relativeImports(root, file).filter((f) => f.startsWith(VIEWS));
       return [{ path, files: new Set([file, ...parts]) }];
-    },
-  );
+    });
 }
 
 // The route as it appears in a string, template literal or URL regex (read
@@ -72,8 +96,6 @@ function e2eFiles(root) {
     .map((name) => E2E + name);
 }
 
-// The specs among the given e2e files, plus every spec importing one of them,
-// through any chain of page modules.
 function specsReaching(root, files) {
   const all = e2eFiles(root);
   const reached = new Set(files);
@@ -114,6 +136,6 @@ function diff(root) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = execSync("git rev-parse --show-toplevel", { encoding: "utf8" }).trim();
-  const files = process.argv.slice(2);
+  const files = process.argv.slice(2).map((arg) => relative(root, resolve(arg)));
   console.log(specsFor(files.length ? files : diff(root), root).join("\n"));
 }

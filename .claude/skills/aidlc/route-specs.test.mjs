@@ -111,3 +111,37 @@ test("the #94 diff picks library-states.spec.ts", () => {
   ];
   assert.ok(specsFor(diff, root).includes("apps/web/e2e/library-states.spec.ts"));
 });
+
+test("a route survives wrapped props, aliased, default and single-quoted imports", () => {
+  const root = repo({
+    "apps/web/src/app.tsx": `
+import NotesView from "./views/notes";
+import { LibraryView as Library } from './views/library';
+<Route
+  element={
+    <NotesView mode="all" />
+  }
+  path="/notes"
+/>
+<Route path="/library" element={<Library />} />
+`,
+    "apps/web/src/views/notes.tsx": "",
+    "apps/web/src/views/library.tsx": "",
+    "apps/web/e2e/notes.spec.ts": `await page.goto("/notes");\n`,
+    "apps/web/e2e/library.spec.ts": `await page.goto("/library");\n`,
+  });
+  assert.deepEqual(specsFor(["apps/web/src/views/notes.tsx"], root), [
+    "apps/web/e2e/notes.spec.ts",
+  ]);
+  assert.deepEqual(specsFor(["apps/web/src/views/library.tsx"], root), [
+    "apps/web/e2e/library.spec.ts",
+  ]);
+});
+
+test("a route whose view can't be traced fails loudly instead of being skipped", () => {
+  const root = repo({
+    "apps/web/src/app.tsx": `const Lazy = lazy(() => import("./views/lazy"));\n<Route path="/lazy" element={<Lazy />} />\n`,
+    "apps/web/e2e/x.spec.ts": "",
+  });
+  assert.throws(() => specsFor([], root), /\/lazy/);
+});
