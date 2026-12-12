@@ -18,7 +18,7 @@ files=(graph.json graph.html GRAPH_REPORT.md)
 seed=.github/knowledge-graph/seed.json
 cd "$(git rev-parse --show-toplevel)"
 
-case $1 in
+case ${1:-} in
   pull)
     git fetch -q origin main
     # The newest run whose commit is on main. A run dispatched on a tag named
