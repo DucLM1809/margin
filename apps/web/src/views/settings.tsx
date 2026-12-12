@@ -325,7 +325,7 @@ function YourNotes({ library, headingClassName }: { library: Library; headingCla
         scope={{ kind: "all" }}
         label={t("export.allAsMarkdown")}
         exportable={exportable}
-        className={desktop ? undefined : "items-stretch"}
+        className={desktop ? "" : "items-stretch"}
       />
       {desktop ? null : (
         <p className="m-0 mt-1.5 font-hand text-[19px] leading-[1.3] text-orange-ink">
