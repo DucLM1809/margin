@@ -18,7 +18,7 @@ Run `/deslop` (code mode) on **the diff**, then commit its edits as one `refacto
 Start every member at once, the background ones first. Each review's prompt tells it to read callers and connected code through the graph first (conventions **Graph**).
 
 - the **full checks** (conventions **Checks**), as background commands;
-- `/ponytail:ponytail-review` on **the diff**, in a background sub-agent, findings only;
+- `/ponytail:ponytail-review` on **the diff**, in a background `reviewer` sub-agent (`.claude/agents/reviewer.md`: read-only, returns findings only);
 - `/mattpocock-skills:code-review`, inline: fixed point `$(git merge-base origin/main HEAD)`, the issue number as the originating spec;
 - the diff adds or changes a persisted or synced state machine (Book status, Sync, sign-in): `/statechart`, in a background sub-agent. Model it in TLA+ in `.scratch/<KEY>-statechart/`, each AC that constrains it as an `INVARIANT`, and run it with `--out .scratch/<KEY>-statechart/out`. A rule the chart marks broken: replay its bug path against the code as a test. It fails: a must-fix finding. It passes: the model is wrong; fix the model and rerun. `mise` missing (statechart installs TLC with it): note it for the verify file and go on without a chart.
 
