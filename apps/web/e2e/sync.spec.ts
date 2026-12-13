@@ -7,26 +7,10 @@ import { IPHONE_SAFARI, newDevice, signIn } from "./devices";
 import { newAddress } from "./mail-sink";
 import { choose } from "./reading-controls";
 import { bookCards, importAndOpen, importBooks, NUMBERED } from "./library";
+import { footer, footerPage, turnPage } from "./reader-page";
 
 // Two Devices on one Account: two isolated browser contexts, each with its own
 // storage and refresh cookie, signed in through the mail sink.
-
-const footer = (page: Page) => page.getByRole("contentinfo");
-
-/** The Page number the reader's footer shows. */
-async function footerPage(page: Page): Promise<number> {
-  return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
-}
-
-/** Turn one Page forward in the reader, waiting for the next Screen. */
-async function turnPage(page: Page) {
-  const before = (await footer(page).textContent()) ?? "";
-  // A key pressed before the Book is shown turns nothing: press again.
-  await expect(async () => {
-    await page.keyboard.press("ArrowRight");
-    await expect(footer(page)).not.toHaveText(before, { timeout: 1_000 });
-  }).toPass();
-}
 
 /** The library's Continue reading band. */
 const continueReading = (page: Page) => page.getByRole("region", { name: "Continue reading" });

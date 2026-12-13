@@ -26,14 +26,15 @@ A test that covers both artboards can still branch on `isDesktop(page)` (`app-la
 
 ## Shared steps
 
-| Module               | For                                                                                                                                          |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `library.ts`         | `importBooks`, `openDetail`, `openBook`, `importAndOpen`, `importAndOpenDetail`, `bookCards`, and fixture paths                              |
-| `devices.ts`         | `newDevice` (a browser context of its own) and `signIn` (asks the API for the link, then opens it)                                           |
-| `mail-sink.ts`       | `newAddress`, `lastLink`                                                                                                                     |
-| `app-layout.ts`      | `isDesktop` and the links and buttons whose names differ by artboard                                                                         |
-| `axe.ts`             | `expectNoSeriousAxeIssues`                                                                                                                   |
-| `library-storage.ts` | `startReading`, and storage held, broken or missing files (`holdBookReads`, `breakBookReads`, `breakFileStorage`, `deleteBookFiles`, `heal`) |
+| Module               | For                                                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `library.ts`         | `importBooks`, `openDetail`, `openBook`, `importAndOpen`, `importAndOpenDetail`, `bookCards`, and fixture paths                                                                           |
+| `devices.ts`         | `newDevice` (a browser context of its own, optionally a Playwright device), `signIn` (asks the API for the link, then opens it) and `phoneAndDesktop` (both signed in to one new Account) |
+| `mail-sink.ts`       | `newAddress`, `lastLink`                                                                                                                                                                  |
+| `app-layout.ts`      | `isDesktop` and the links and buttons whose names differ by artboard                                                                                                                      |
+| `reader-page.ts`     | `footer`, `footerPage` and `turnPage`                                                                                                                                                     |
+| `axe.ts`             | `expectNoSeriousAxeIssues`                                                                                                                                                                |
+| `library-storage.ts` | `startReading`, and storage held, broken or missing files (`holdBookReads`, `breakBookReads`, `breakFileStorage`, `deleteBookFiles`, `heal`)                                              |
 
 Use them for setup. A test whose subject is the step itself drives the UI on its own: `import.spec.ts` imports through the screens, and `sign-in.spec.ts` fills the form.
 

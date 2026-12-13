@@ -1,6 +1,6 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { devices, expect, type Browser, type Page } from "@playwright/test";
 import { API_BASE_PATH, AUTH_PATHS } from "@margin/core/api";
-import { lastLink } from "./mail-sink";
+import { lastLink, newAddress } from "./mail-sink";
 
 // Devices on one Account: each a browser context of its own, with its own
 // storage and refresh cookie, signed in through the mail sink.
@@ -12,25 +12,47 @@ export const IPHONE_SAFARI =
 /**
  * A new Device: a browser context of its own, at a desktop width unless
  * given another. One given a user agent introduces itself by it, as another
- * kind of Device.
+ * kind of Device; one given a Playwright device also takes its touch and
+ * mobile settings.
  */
 export async function newDevice({
   browser,
   baseURL,
+  device,
   userAgent,
   viewport = { width: 1280, height: 800 },
 }: {
   browser: Browser;
   baseURL: string;
+  device?: (typeof devices)[string];
   userAgent?: string;
   viewport?: { width: number; height: number };
 }) {
   const context = await browser.newContext({
+    ...device,
     baseURL,
     viewport,
     ...(userAgent ? { userAgent } : {}),
   });
   return context.newPage();
+}
+
+/**
+ * A phone on the phone artboards (390 × 844, with touch) and a desktop,
+ * signed in to one new Account.
+ */
+export async function phoneAndDesktop({ browser, baseURL }: { browser: Browser; baseURL: string }) {
+  const email = newAddress();
+  const phone = await newDevice({
+    browser,
+    baseURL,
+    device: devices["Pixel 7"],
+    viewport: { width: 390, height: 844 },
+  });
+  const desktop = await newDevice({ browser, baseURL });
+  await signIn(phone, email);
+  await signIn(desktop, email);
+  return { phone, desktop };
 }
 
 /**
