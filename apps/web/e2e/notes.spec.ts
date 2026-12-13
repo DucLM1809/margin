@@ -10,6 +10,7 @@ import {
   tap,
   wordsBox,
 } from "./highlighting";
+import { isDesktop } from "./app-layout";
 import { importAndOpen } from "./library";
 import { isWide, MARGIN_NOTES_MIN_WIDTH, settled } from "./reader-layout";
 
@@ -24,7 +25,8 @@ const noteField = (page: Page, passage: string) =>
   page.getByRole("textbox", { name: `Note on “${passage}”` });
 const noteMarker = (page: Page, passage: string) =>
   page.getByRole("button", { name: `Note on “${passage}”` });
-const noteSheet = (page: Page) => page.getByRole("dialog", { name: "Note" });
+// The phone's is headed "Note in the margin" (ReaderSelect).
+const noteSheet = (page: Page) => page.getByRole("dialog", { name: /^Note( in the margin)?$/ });
 const toast = (page: Page) => page.getByRole("status").filter({ hasText: "Note saved to Notes" });
 
 interface SavedHighlight {
@@ -119,6 +121,15 @@ async function writeNote(
   await expect(noteField(page, words)).toBeHidden();
 }
 
+/**
+ * Show a just saved Note with Edit note. On phones saving closes the sheet
+ * (ReaderSelect), so its marker opens it again; elsewhere it stays shown.
+ */
+async function showSavedNote(page: Page, passage: string) {
+  if (!isDesktop(page)) await noteMarker(page, passage).click();
+  await expect(page.getByRole("button", { name: "Edit note" })).toBeFocused();
+}
+
 test.describe("at any width", () => {
   test.beforeEach(async ({ page }) => {
     await importAndOpen(page);
@@ -162,8 +173,8 @@ test.describe("at any width", () => {
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect(toast(page)).toBeVisible();
+    await showSavedNote(page, "quick brown fox");
     const edit = page.getByRole("button", { name: "Edit note" });
-    await expect(edit).toBeFocused();
     await expect(page.getByText("Every letter, once.")).toBeVisible();
     await expect
       .poll(() => savedHighlights(page))
@@ -175,6 +186,7 @@ test.describe("at any width", () => {
     await field.fill("A pangram.");
     await page.getByRole("button", { name: "Save" }).click();
 
+    await showSavedNote(page, "quick brown fox");
     await expect(page.getByText("A pangram.")).toBeVisible();
     await expect
       .poll(async () => (await savedHighlights(page)).map(({ note }) => note))
@@ -208,6 +220,7 @@ test.describe("at any width", () => {
 
   test("a Note can be deleted, keeping its Highlight", async ({ page }) => {
     await writeNote(page, { line: 2, words: "quick brown fox", note: "Second thoughts." });
+    await showSavedNote(page, "quick brown fox");
     await page.getByRole("button", { name: "Edit note" }).click();
 
     await page.getByRole("button", { name: "Delete note" }).click();
@@ -252,7 +265,8 @@ test.describe("at any width", () => {
     await page.keyboard.press("Enter");
 
     await expect(toast(page)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Edit note" })).toBeFocused();
+    if (isDesktop(page))
+      await expect(page.getByRole("button", { name: "Edit note" })).toBeFocused();
     await expect
       .poll(async () => (await savedHighlights(page)).map(({ note }) => note))
       .toEqual(["Typed, not tapped."]);
@@ -268,7 +282,8 @@ test.describe("at any width", () => {
 
     await noteField(page, "quick brown fox").fill("Checked.");
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("button", { name: "Edit note" })).toBeVisible();
+    await expect(toast(page)).toBeVisible();
+    await showSavedNote(page, "quick brown fox");
     await settled(toast(page).locator("div"));
     if (await noteSheet(page).isVisible()) await settled(noteSheet(page));
     await expectNoSeriousAxeIssues(page);
@@ -290,10 +305,11 @@ test.describe("below the margin columns' width", () => {
   }) => {
     const lines = await linesOnScreen(page);
     await writeNote(page, { line: 3, words: "quick brown fox", note: "Marked in the text." });
-    // Writing it opened the sheet; it shows the Note once saved.
-    await expect(noteSheet(page)).toBeVisible();
-    await expect(noteSheet(page)).toContainText("Marked in the text.");
-    await noteSheet(page).getByRole("button", { name: "Close note" }).click();
+    // Writing it opened the sheet; it shows the Note once saved (on phones it closes).
+    if (isDesktop(page)) {
+      await expect(noteSheet(page)).toContainText("Marked in the text.");
+      await noteSheet(page).getByRole("button", { name: "Close note" }).click();
+    }
     await expect(noteSheet(page)).toBeHidden();
     await expect(leftMargin(page)).toBeHidden();
 

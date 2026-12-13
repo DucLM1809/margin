@@ -1,7 +1,14 @@
 import type { Highlight, HighlightId } from "@margin/core";
 import { MARGIN_COLUMN_WIDTH, type Point } from "@margin/epub";
-import { Button, cn } from "@margin/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BottomSheet, Button, cn } from "@margin/ui";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { t } from "../i18n/t";
 import { HIGHLIGHT_LOOK } from "../reading-style";
 import { Sheet } from "./sheet";
@@ -43,17 +50,22 @@ function passageOf(highlight: Highlight): string {
   return text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
 }
 
+/**
+ * Where a note field is: a margin column (narrower, smaller text), the note
+ * sheet, or the phone's note sheet (ReaderSelect: "Your note" in hand).
+ */
+type NoteFieldForm = "margin" | "sheet" | "phone";
+
 /** The field a Note is written in, with Save (disabled while it is blank) and Cancel. */
 function NoteField({
   highlight,
   draft,
-  compact,
+  form,
   actions,
 }: {
   highlight: Highlight;
   draft: string;
-  /** In a margin column: narrower, smaller text. */
-  compact: boolean;
+  form: NoteFieldForm;
   actions: NoteActions;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -65,43 +77,80 @@ function NoteField({
     element.setSelectionRange(element.value.length, element.value.length);
   }, []);
 
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(event) => {
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (draft.trim() !== "") actions.onSave();
+  };
+  const textarea = (
+    <textarea
+      ref={field}
+      aria-label={t("note.on", { passage: passageOf(highlight) })}
+      placeholder={t("note.placeholder")}
+      rows={{ margin: 5, sheet: 4, phone: 3 }[form]}
+      value={draft}
+      className={cn(
+        "w-full resize-none",
+        form === "phone"
+          ? "rounded-sm border-0 bg-transparent p-0 font-hand text-[22px] leading-[1.25] text-orange-ink placeholder:text-ink-2"
+          : "rounded-lg border border-line bg-reader-page p-2.5 text-ink placeholder:text-ink-2",
+        form === "margin" && "text-sm leading-5",
+        form === "sheet" && "text-base leading-6",
+      )}
+      onChange={(event) => actions.onDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        // Escape cancels here, before a sheet around the field closes on it.
         event.preventDefault();
-        if (draft.trim() !== "") actions.onSave();
+        event.stopPropagation();
+        actions.onCancel();
       }}
-    >
-      <textarea
-        ref={field}
-        aria-label={t("note.on", { passage: passageOf(highlight) })}
-        placeholder={t("note.placeholder")}
-        rows={compact ? 5 : 4}
-        value={draft}
-        className={cn(
-          "w-full resize-none rounded-lg border border-line bg-reader-page p-2.5 text-ink placeholder:text-ink-2",
-          compact ? "text-sm leading-5" : "text-base leading-6",
-        )}
-        onChange={(event) => actions.onDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          // Escape cancels here, before a sheet around the field closes on it.
-          event.preventDefault();
-          event.stopPropagation();
-          actions.onCancel();
-        }}
-      />
-      <div className="flex flex-wrap items-center justify-end gap-1">
-        {highlight.note === null ? null : (
+    />
+  );
+  const deleteNote =
+    highlight.note === null ? null : (
+      <button
+        type="button"
+        className="mr-auto h-11 rounded-lg px-2 text-sm font-bold text-danger hover:bg-hover"
+        onClick={actions.onDelete}
+      >
+        {t("note.delete")}
+      </button>
+    );
+
+  if (form === "phone") {
+    return (
+      <form className="flex flex-col gap-3.5" onSubmit={onSubmit}>
+        <label className="flex flex-col gap-1 rounded-xl border-[1.5px] border-line bg-paper px-3.5 pt-2.5 pb-3">
+          <span className="text-sm font-semibold text-ink-2">{t("note.yourNote")}</span>
+          {textarea}
+        </label>
+        {deleteNote}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            className="mr-auto h-11 rounded-lg px-2 text-sm font-bold text-danger hover:bg-hover"
-            onClick={actions.onDelete}
+            className="h-[52px] rounded-lg border-[1.5px] border-line text-base font-bold text-ink hover:bg-hover"
+            onClick={actions.onCancel}
           >
-            {t("note.delete")}
+            {t("note.cancel")}
           </button>
-        )}
+          <Button
+            type="submit"
+            disabled={draft.trim() === ""}
+            className="h-[52px] font-hand text-2xl font-normal"
+            variant="ink"
+          >
+            {t("note.saveNote")}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <form className="flex flex-col gap-2" onSubmit={onSubmit}>
+      {textarea}
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {deleteNote}
         <button
           type="button"
           className="h-11 rounded-lg px-3 text-sm font-bold text-ink hover:bg-hover"
@@ -184,7 +233,7 @@ export function MarginNote({
       <ColourBar highlight={highlight} />
       <div className="min-w-0 flex-1">
         {draft !== null ? (
-          <NoteField highlight={highlight} draft={draft} compact actions={actions} />
+          <NoteField highlight={highlight} draft={draft} form="margin" actions={actions} />
         ) : highlight.note !== null ? (
           <NoteText note={highlight.note} compact focusEdit={focusEdit} onEdit={actions.onEdit} />
         ) : null}
@@ -337,10 +386,52 @@ export function NoteSheet({
         </blockquote>
       </div>
       {open.mode === "writing" ? (
-        <NoteField highlight={highlight} draft={open.draft} compact={false} actions={actions} />
+        <NoteField highlight={highlight} draft={open.draft} form="sheet" actions={actions} />
       ) : highlight.note !== null ? (
         <NoteText note={highlight.note} compact={false} focusEdit onEdit={actions.onEdit} />
       ) : null}
     </Sheet>
+  );
+}
+
+/**
+ * ReaderSelect's note sheet, on phones: a modal sheet headed "Note in the
+ * margin", the passage in its Highlight's colour, then the note field or the
+ * Note with Edit note.
+ */
+export function PhoneNoteSheet({
+  highlight,
+  open,
+  actions,
+  onClose,
+}: {
+  highlight: Highlight;
+  open: OpenNote;
+  actions: NoteActions;
+  onClose: () => void;
+}) {
+  return (
+    <BottomSheet
+      id="note"
+      title={t("note.phoneTitle")}
+      closeLabel={t("note.close")}
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-3.5 px-1">
+        <blockquote className="m-0 line-clamp-4 font-display text-base leading-normal font-normal text-ink-2">
+          <span
+            style={{ background: HIGHLIGHT_LOOK[highlight.colour].fill }}
+            className="rounded-[2px] px-0.5 py-px text-ink"
+          >
+            {highlight.text}
+          </span>
+        </blockquote>
+        {open.mode === "writing" ? (
+          <NoteField highlight={highlight} draft={open.draft} form="phone" actions={actions} />
+        ) : highlight.note !== null ? (
+          <NoteText note={highlight.note} compact={false} focusEdit onEdit={actions.onEdit} />
+        ) : null}
+      </div>
+    </BottomSheet>
   );
 }

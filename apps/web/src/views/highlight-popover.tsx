@@ -34,18 +34,23 @@ export function aboutTarget(target: PopoverTarget): {
 /** Space kept between the popover and the text it is about, and the page frame's edges (px). */
 const GAP = 10;
 
+/** ReaderSelect's popover spans the page frame, this far in from each side (px). */
+const PHONE_INSET = 18;
+
 const ACTION =
-  "h-11 shrink-0 rounded-lg px-3 text-[15px] font-bold text-ink hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  "h-11 shrink-0 rounded-lg px-3 text-[15px] font-bold disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 /**
  * DesktopReaderSelect's popover over selected text or a tapped Highlight: the
  * Yellow, Green and Pink swatches, then Note (Edit note on a Highlight with
  * one), Copy and, for a Highlight, Delete. It sits above the text, or below
- * when there is no room above, kept inside the page frame.
+ * when there is no room above, kept inside the page frame. On phones it is
+ * ReaderSelect's: an ink bar across the page frame.
  */
 export function HighlightPopover({
   frame,
   target,
+  phone,
   takeFocus,
   onPick,
   onNote,
@@ -55,6 +60,8 @@ export function HighlightPopover({
   /** The page frame the popover is placed in. */
   frame: RefObject<HTMLElement | null>;
   target: PopoverTarget;
+  /** The phone layout: ReaderSelect's ink bar instead of DesktopReaderSelect's card. */
+  phone: boolean;
   /** Focus the first swatch: the text was selected with the keyboard. */
   takeFocus: boolean;
   onPick: (colour: HighlightColour) => void;
@@ -66,9 +73,14 @@ export function HighlightPopover({
 }) {
   const popover = useRef<HTMLDivElement>(null);
   const firstSwatch = useRef<HTMLButtonElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; right?: number; top: number } | null>(null);
   const { box, colour } = aboutTarget(target);
   const hasNote = target.kind === "highlight" && target.highlight.note !== null;
+  // On phones the actions share what the swatches leave.
+  const action = cn(
+    ACTION,
+    phone ? "min-w-0 flex-1 px-1 text-on-ink hover:bg-ink-hover" : "text-ink hover:bg-hover",
+  );
 
   const placed = place !== null;
   useEffect(() => {
@@ -86,13 +98,17 @@ export function HighlightPopover({
       above >= GAP
         ? above
         : Math.min(below, Math.max(GAP, frameRect.height - popoverRect.height - GAP));
+    if (phone) {
+      setPlace({ left: PHONE_INSET, right: PHONE_INSET, top });
+      return;
+    }
     const centre = (box.left + box.right) / 2 - frameRect.left;
     const left = Math.min(
       Math.max(centre - popoverRect.width / 2, GAP),
       Math.max(GAP, frameRect.width - popoverRect.width - GAP),
     );
     setPlace({ left, top });
-  }, [frame, box]);
+  }, [frame, box, phone]);
 
   return (
     <div
@@ -101,7 +117,10 @@ export function HighlightPopover({
       aria-label={t(target.kind === "selection" ? "highlight.selection" : "highlight.highlight")}
       style={place ?? undefined}
       className={cn(
-        "absolute z-10 flex max-w-[calc(100%-20px)] flex-wrap items-center justify-center gap-0.5 rounded-[14px] border border-line bg-card p-1.5 text-ink shadow-reader-popover",
+        "absolute z-10 flex items-center gap-0.5 rounded-[14px] p-1.5 shadow-reader-popover",
+        phone
+          ? "bg-ink text-on-ink"
+          : "max-w-[calc(100%-20px)] flex-wrap justify-center border border-line bg-card text-ink",
         // Measured unseen first, then shown where it fits.
         !place && "invisible",
       )}
@@ -121,20 +140,26 @@ export function HighlightPopover({
             className={cn(
               "size-[26px] rounded-full",
               HIGHLIGHT_LOOK[option].swatch,
-              option === colour && "shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--ink)]",
+              option === colour &&
+                (phone
+                  ? "shadow-[0_0_0_3px_var(--ink),0_0_0_5px_var(--on-ink)]"
+                  : "shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--ink)]"),
             )}
           />
         </button>
       ))}
-      <span aria-hidden="true" className="mx-1.5 h-[26px] w-px shrink-0 bg-line" />
-      <button type="button" className={ACTION} onClick={onNote}>
+      <span
+        aria-hidden="true"
+        className={cn("mx-1.5 h-[26px] w-px shrink-0", phone ? "bg-ink-2" : "bg-line")}
+      />
+      <button type="button" className={action} onClick={onNote}>
         {t(hasNote ? "highlight.editNote" : "highlight.note")}
       </button>
-      <button type="button" className={ACTION} onClick={onCopy}>
+      <button type="button" className={action} onClick={onCopy}>
         {t("highlight.copy")}
       </button>
       {target.kind === "highlight" ? (
-        <button type="button" className={ACTION} onClick={onDelete}>
+        <button type="button" className={action} onClick={onDelete}>
           {t("highlight.delete")}
         </button>
       ) : null}

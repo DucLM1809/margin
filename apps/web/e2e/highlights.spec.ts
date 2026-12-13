@@ -6,6 +6,7 @@ import {
   fillOver,
   highlight,
   highlightBar,
+  longPress,
   selectionBar,
   swatch,
   tap,
@@ -157,32 +158,6 @@ test("a selection stays on the Screen showing", async ({ page }) => {
   // The drag never turned the Screen.
   await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 24");
 });
-
-/**
- * Hold a touch on a word of a numbered line long enough to select it, then,
- * with `to`, drag it on to other words before lifting. Playwright's
- * touchscreen only taps, so the pointer events are sent to the overlay over
- * the Book, where the reader takes its input (ADR-0003).
- */
-async function longPress(
-  page: Page,
-  { line, words, to }: { line: number; words: string; to?: string },
-) {
-  const centre = async (target: string) => {
-    const box = await wordsBox(page, { line, words: target });
-    return { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
-  };
-  const overlay = page.getByRole("button", { name: "Hide reader controls" });
-  const touch = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true };
-  const start = await centre(words);
-  const end = to === undefined ? start : await centre(to);
-
-  await overlay.dispatchEvent("pointerdown", { ...touch, ...start });
-  await page.waitForTimeout(700);
-  if (to !== undefined) await overlay.dispatchEvent("pointermove", { ...touch, ...end });
-  await overlay.dispatchEvent("pointerup", { ...touch, ...end });
-  await overlay.dispatchEvent("click", { ...end, detail: 1, bubbles: true });
-}
 
 test("a long press selects the word under it", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

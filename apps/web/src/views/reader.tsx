@@ -47,6 +47,7 @@ import {
   MarginNote,
   NoteMarker,
   NoteSheet,
+  PhoneNoteSheet,
   type MarginSide,
   type NoteActions,
   type OpenNote,
@@ -619,6 +620,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             // The column shows the Note anyway; Edit note takes the focus.
             setOpenNote(null);
             setFocusNote(highlight.id);
+          } else if (phone) {
+            // ReaderSelect: the sheet goes, leaving its marker and the toast.
+            setOpenNote(null);
           } else {
             setOpenNote({ mode: "reading", highlightId: highlight.id });
           }
@@ -935,13 +939,23 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const sheetHighlight = noteInSheet ? highlightById(noteInSheet.highlightId) : undefined;
   const noteSheet =
     noteInSheet && sheetHighlight ? (
-      <NoteSheet
-        key={sheetHighlight.id}
-        highlight={sheetHighlight}
-        open={noteInSheet}
-        actions={noteActions(sheetHighlight)}
-        onClose={() => setOpenNote(null)}
-      />
+      phone ? (
+        <PhoneNoteSheet
+          key={sheetHighlight.id}
+          highlight={sheetHighlight}
+          open={noteInSheet}
+          actions={noteActions(sheetHighlight)}
+          onClose={() => setOpenNote(null)}
+        />
+      ) : (
+        <NoteSheet
+          key={sheetHighlight.id}
+          highlight={sheetHighlight}
+          open={noteInSheet}
+          actions={noteActions(sheetHighlight)}
+          onClose={() => setOpenNote(null)}
+        />
+      )
     ) : null;
 
   const markFinished = () => {
@@ -1083,6 +1097,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <HighlightPopover
           frame={pageFrame}
           target={popover}
+          phone={phone}
           takeFocus={popoverFocus}
           onPick={(colour) => void pickColour(colour)}
           onNote={() => void noteFromPopover()}
