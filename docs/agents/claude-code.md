@@ -6,21 +6,22 @@ Everything Claude Code needs is committed under `.claude/` and `docs/agents/`, s
 
 ## What is shared
 
-| File                                         | Purpose                                                                                                                                                             |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins, registers the lint hook and pulls the [knowledge graph](#knowledge-graph)                            |
-| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …)                                                                    |
-| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                                                                                              |
-| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it                                                                        |
-| `.claude/hooks/aidlc-sticky.mjs`             | SessionStart/UserPromptSubmit hook: hands a sticky [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) run back after `/clear`                                           |
-| `.claude/skills/aidlc*/`                     | The [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) pipeline: `/aidlc` router, its conventions and one skill per step                                                |
-| `.claude/skills/deslop/`                     | `/deslop`: strips AI slop from the branch diff's code and comments, or (`/deslop prose <file>`) from a PR body or doc. Adapted from pstack, see its `UPSTREAM.md`   |
-| `.claude/skills/statechart/`                 | pstack's `statechart` skill, vendored (see its `UPSTREAM.md`): checks a TLA+ model and draws it as Mermaid. AIDLC's ship uses it for every PR diagram. Needs `mise` |
-| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge                                                                     |
-| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                                                                                     |
-| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                                                                                          |
-| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                                                                                          |
-| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)                                                                        |
+| File                                         | Purpose                                                                                                                                                                    |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.claude/settings.json`                      | Enables the `mattpocock-skills` and pinned `ponytail` plugins, registers the lint hook and pulls the [knowledge graph](#knowledge-graph)                                   |
+| `.claude/rules/type-system-discipline.md`    | Type design rules (illegal states unrepresentable, branded primitives, parse at the boundary, …)                                                                           |
+| `.claude/rules/typescript-best-practices.md` | TypeScript syntax rules; the lintable ones are enforced by `pnpm lint`                                                                                                     |
+| `.claude/settings.json` (`PreToolUse`)       | Runs Bash commands through [rtk](https://www.rtk-ai.app/), which trims their output to save tokens. Optional: does nothing when `rtk` isn't installed (`brew install rtk`) |
+| `.claude/hooks/lint-ts.mjs`                  | PostToolUse hook: ESLints every `.ts`/`.tsx` file Claude writes and returns violations to it                                                                               |
+| `.claude/hooks/aidlc-sticky.mjs`             | SessionStart/UserPromptSubmit hook: hands a sticky [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) run back after `/clear`                                                  |
+| `.claude/skills/aidlc*/`                     | The [AIDLC](#aidlc-one-issue-in-one-merged-pr-out) pipeline: `/aidlc` router, its conventions and one skill per step                                                       |
+| `.claude/skills/deslop/`                     | `/deslop`: strips AI slop from the branch diff's code and comments, or (`/deslop prose <file>`) from a PR body or doc. Adapted from pstack, see its `UPSTREAM.md`          |
+| `.claude/skills/statechart/`                 | pstack's `statechart` skill, vendored (see its `UPSTREAM.md`): checks a TLA+ model and draws it as Mermaid. AIDLC's ship uses it for every PR diagram. Needs `mise`        |
+| `.claude/skills/security-audit/`             | Cloudflare's `security-audit` skill, vendored (see its `UPSTREAM.md`); also gates PR auto-merge                                                                            |
+| `CLAUDE.md`                                  | Project instructions Claude reads every session                                                                                                                            |
+| `CONTEXT.md`                                 | Domain glossary; skills read and update it                                                                                                                                 |
+| `docs/adr/`                                  | Architecture decision records; skills read and add to them                                                                                                                 |
+| `docs/agents/*.md`                           | Repo-specific configuration for the skills (issue tracker, triage labels, domain doc layout)                                                                               |
 
 Personal overrides go in `.claude/settings.local.json`, which is not committed.
 
@@ -188,6 +189,7 @@ The skill list follows the upstream plugin and can change as it updates. The sou
 - **Skills missing:** run `/plugin`, confirm `mattpocock-skills` is installed and enabled, then restart Claude Code.
 - **Skill appears twice:** you have both the plugin and a copy from `npx skills add`. Remove the copy (usually under `~/.claude/skills/` or `.claude/skills/`).
 - **Lint hook errors:** the hook runs `pnpm exec eslint`, so run `pnpm install` first.
+- **Bash output looks cut short:** rtk trimmed it. Run `rtk bypass <command>` for the raw output, or uninstall rtk to switch the hook off.
 - **`gh` errors from `/triage` or `/to-spec`:** run `gh auth login`.
 
 ## Links

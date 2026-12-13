@@ -86,6 +86,8 @@ fi
 step "Optional tools"
 have graphify && echo "ok: graphify" \
   || echo "missing: graphify (/graphify queries): pipx install $(grep -o 'graphifyy==[0-9.]*' .github/workflows/knowledge-graph.yml) && graphify install"
+have rtk && echo "ok: rtk" \
+  || echo "missing: rtk (trims Bash output for Claude; the hook skips itself without it): brew install rtk"
 
 cat <<'EOF'
 
