@@ -71,12 +71,16 @@ export function HighlightPopover({
 }) {
   const popover = useRef<HTMLDivElement>(null);
   const firstSwatch = useRef<HTMLButtonElement>(null);
-  const [place, setPlace] = useState<{ left: number; right?: number; top: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; right: number | "auto"; top: number } | null>(
+    null,
+  );
   const { box, colour } = aboutTarget(target);
   const hasNote = target.kind === "highlight" && target.highlight.note !== null;
   const action = cn(
     ACTION,
-    phone ? "min-w-0 flex-1 px-1 text-on-ink hover:bg-ink-hover" : "text-ink hover:bg-hover",
+    phone
+      ? "flex-1 px-2 whitespace-nowrap text-on-ink hover:bg-ink-hover"
+      : "text-ink hover:bg-hover",
   );
 
   const placed = place !== null;
@@ -104,7 +108,7 @@ export function HighlightPopover({
       Math.max(centre - popoverRect.width / 2, GAP),
       Math.max(GAP, frameRect.width - popoverRect.width - GAP),
     );
-    setPlace({ left, top });
+    setPlace({ left, right: "auto", top });
   }, [frame, box, phone]);
 
   return (
@@ -115,9 +119,10 @@ export function HighlightPopover({
       style={place ?? undefined}
       className={cn(
         "absolute z-10 flex items-center gap-0.5 rounded-[14px] p-1.5 shadow-reader-popover",
+        "flex-wrap justify-center",
         phone
           ? "bg-ink text-on-ink"
-          : "max-w-[calc(100%-20px)] flex-wrap justify-center border border-line bg-card text-ink",
+          : "max-w-[calc(100%-20px)] border border-line bg-card text-ink",
         // Measured unseen first, then shown where it fits.
         !place && "invisible",
       )}
