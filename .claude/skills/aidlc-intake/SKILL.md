@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # AIDLC · Intake
 
-Read `.claude/skills/aidlc/conventions.md`. Not a **clean tree**: a stop. Otherwise `git fetch origin`.
+Read `.claude/skills/aidlc/conventions.md`. Goal spec or merge, not a **clean tree**: a stop, since plan needs one. Goal investigate writes nothing and runs on any tree.
 
 ## Read the source
 

@@ -1,6 +1,6 @@
 ---
 name: aidlc-verify
-description: AIDLC verify: deslop, then the full checks and both reviews in one parallel batch; fix must-fix findings, dispute wrong ones, leave judgement calls for me.
+description: AIDLC verify: deslop, then the full checks, both reviews and any statechart in one parallel batch; fix must-fix findings, dispute wrong ones, leave judgement calls for me.
 argument-hint: <#issue>
 disable-model-invocation: true
 ---
@@ -19,7 +19,8 @@ Start every member at once, the background ones first. Each review's prompt tell
 
 - the **full checks** (conventions **Checks**), as background commands;
 - `/ponytail:ponytail-review` on **the diff**, in a background sub-agent, findings only;
-- `/mattpocock-skills:code-review`, inline: fixed point `$(git merge-base origin/main HEAD)`, the issue number as the originating spec.
+- `/mattpocock-skills:code-review`, inline: fixed point `$(git merge-base origin/main HEAD)`, the issue number as the originating spec;
+- the diff adds or changes a persisted or synced state machine (Book status, Sync, sign-in): `/statechart`, in a background sub-agent. Model it in TLA+ in `.scratch/<KEY>-statechart/`, each AC that constrains it as an `INVARIANT`, and run it with `--out .scratch/<KEY>-statechart/out`. A rule the chart marks broken: replay its bug path against the code as a test. It fails: a must-fix finding. It passes: the model is wrong; fix the model and rerun. `mise` missing (statechart installs TLC with it): note it for the verify file and go on without a chart.
 
 ## Reconcile
 
@@ -39,6 +40,7 @@ Write `.scratch/<KEY>-verify.md`:
 - fixed findings, one line each with its commit;
 - disputed findings, each with why;
 - judgement calls left for me;
-- the diff's `shortcut:` markers (`/ponytail:ponytail-debt` scoped to the diff), for the PR's notes.
+- the diff's `shortcut:` markers (**the diff**'s added lines matching `shortcut:`), for the PR's notes;
+- the statechart's `chart.mmd` path, or why there is none.
 
 **Done when** the full checks are green (or red only where trunk is red too), every must-fix finding is fixed or disputed, and the verify file is written.
