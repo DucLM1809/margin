@@ -1,8 +1,9 @@
-import { Button, buttonVariants, IndeterminateBar } from "@margin/ui";
+import { Button, buttonVariants, cn, IndeterminateBar } from "@margin/ui";
 import { useId } from "react";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import type { LoadFailure } from "../library-context";
+import { TITLE_HEADING } from "./app-shell";
 import { Underline } from "./underline";
 
 /**
@@ -70,5 +71,79 @@ export function LibraryLoadError({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * StateLibraryError: the Library's title over an empty shelf with the problem
+ * marked, what went wrong (or Trying again while it runs), and what to do at
+ * the foot of the screen.
+ */
+export function PhoneLibraryError({ failure }: { failure: LoadFailure }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={`${id}-title`} className="flex flex-1 flex-col gap-6">
+      <h1 id={`${id}-title`} className={cn(TITLE_HEADING, "text-[46px] leading-none")}>
+        {t("library.title")}
+      </h1>
+      <EmptyShelf />
+      {failure.retrying ? (
+        <div role="status" className="flex flex-col gap-3">
+          <h2 id={`${id}-progress`} className={PHONE_HEADING}>
+            {t("libraryError.retrying")}
+          </h2>
+          <IndeterminateBar labelledBy={`${id}-progress`} />
+        </div>
+      ) : (
+        <div role="alert" className="flex flex-col gap-2.5">
+          <h2 className={PHONE_HEADING}>{t("libraryError.title")}</h2>
+          <p className="m-0 text-base leading-normal text-ink-2">{t("libraryError.phoneBody")}</p>
+        </div>
+      )}
+      <div className="mt-auto flex flex-col items-stretch gap-2">
+        <Button
+          size="hand"
+          aria-disabled={failure.retrying}
+          onClick={() => {
+            if (!failure.retrying) failure.retry();
+          }}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-40"
+        >
+          {t("libraryError.tryAgain")}
+        </Button>
+        <Link
+          to="/settings"
+          className="flex min-h-11 items-center self-center text-[15px] font-semibold text-ink-2 no-underline hover:text-ink hover:underline"
+        >
+          {t("libraryError.openSettings")}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+const PHONE_HEADING =
+  "m-0 font-display text-[28px] leading-[1.1] font-extrabold tracking-[-0.02em]";
+
+/** Three empty cover slots on the shelf's rule, the middle one marked with the problem. */
+function EmptyShelf() {
+  return (
+    <div aria-hidden="true" className="grid grid-cols-3 gap-3.5 border-b-[3px] border-ink pb-3.5">
+      <div className="aspect-[2/3] rounded-[4px] border-2 border-dashed border-line-drop" />
+      <div className="flex aspect-[2/3] items-center justify-center rounded-[4px] border-2 border-dashed border-danger text-danger">
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        >
+          <path d="M12 7v6M12 17h.01" />
+        </svg>
+      </div>
+      <div className="aspect-[2/3] rounded-[4px] border-2 border-dashed border-line-drop" />
+    </div>
   );
 }

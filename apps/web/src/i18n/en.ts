@@ -410,6 +410,8 @@ export const en = {
   "libraryError.title": "Your library didn’t load",
   "libraryError.body":
     "Margin couldn’t read your books from this device’s storage. Try again, or check Settings.",
+  "libraryError.phoneBody":
+    "Margin couldn’t read its saved books on this phone. Try again; if it keeps happening, restart the app.",
   "libraryError.tryAgain": "Try again",
   "libraryError.retrying": "Trying again",
   "libraryError.openSettings": "Open Settings",
