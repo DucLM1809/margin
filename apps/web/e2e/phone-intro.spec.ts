@@ -94,6 +94,16 @@ test("Skip opens the Welcome, and the intro doesn’t come back after a reload",
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
 });
 
+test("once welcomed, opening the intro goes to the library instead", async ({ page }) => {
+  await page.goto("/");
+  await skipLink(page).click();
+  await expect(welcomeHeading(page)).toBeVisible();
+
+  await page.goto("/intro");
+
+  await expect(page).toHaveURL("/library");
+});
+
 test("Skip from a later step opens the Welcome too", async ({ page }) => {
   await page.goto("/");
   await nextButton(page).click();

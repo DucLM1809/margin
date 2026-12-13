@@ -1,8 +1,9 @@
 import type { DeviceKind } from "@margin/core";
 import { buttonVariants, cn } from "@margin/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, Navigate } from "react-router";
 import { t } from "../i18n/t";
+import { useLibrary } from "../library-context";
 import { DeviceIcon } from "./device-icon";
 
 const STEPS = ["read", "mark", "sync"] as const;
@@ -27,6 +28,7 @@ const MAIN_ACTION = buttonVariants({ size: "hand", className: "mt-7 w-full no-un
  * been shown, so the intro is owed exactly as long as the welcome is.
  */
 export function IntroView() {
+  const { needsWelcome } = useLibrary();
   const [index, setIndex] = useState(0);
   const step = STEPS[index] ?? "read";
   const last = index === STEPS.length - 1;
@@ -38,6 +40,8 @@ export function IntroView() {
     if (turned.current) heading.current?.focus();
     turned.current = true;
   }, [index]);
+
+  if (!needsWelcome) return <Navigate to="/library" replace />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper text-ink">
@@ -91,7 +95,7 @@ function StepDots({ index }: { index: number }) {
   return (
     <div
       role="img"
-      aria-label={t("intro.step", { n: index + 1 })}
+      aria-label={t("intro.step", { n: index + 1, total: STEPS.length })}
       className="mb-[22px] flex gap-1.5"
     >
       {STEPS.map((step, i) => (

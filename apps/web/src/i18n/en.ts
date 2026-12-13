@@ -7,7 +7,7 @@ export const en = {
   "intro.skip": "Skip",
   "intro.next": "Next",
   "intro.getStarted": "Get started",
-  "intro.step": "Step {n} of 3",
+  "intro.step": "Step {n} of {total}",
   "intro.read.title": "Read EPUBs your way",
   "intro.read.body":
     "Three themes, three typefaces and seven text sizes. Tap the edge of the page to turn it.",
