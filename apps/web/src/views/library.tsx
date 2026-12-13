@@ -251,9 +251,11 @@ function LibrarySkeleton() {
             data-testid="chips-skeleton"
             className={cn("flex gap-2", desktop ? "flex-wrap" : "overflow-hidden")}
           >
-            {SKELETON_CHIPS.map((slot) => (
-              <Skeleton key={slot} className="h-10 w-[84px] shrink-0 rounded-chip" />
-            ))}
+            {(desktop ? SKELETON_CHIPS : SKELETON_CHIPS.slice(0, PHONE_SKELETON_CHIPS)).map(
+              (slot) => (
+                <Skeleton key={slot} className="h-10 w-[84px] shrink-0 rounded-chip" />
+              ),
+            )}
           </div>
         }
       >
@@ -338,6 +340,8 @@ function PhoneContinueSkeleton() {
 const SKELETON_CONTINUE = Array.from({ length: CONTINUE_LIMIT }, (_, slot) => slot);
 const SKELETON_RECENT = Array.from({ length: RECENT_LIMIT }, (_, slot) => slot);
 const SKELETON_CHIPS = [0, 1, 2, 3, 4];
+/** StateLibraryLoading draws four chips across the phone. */
+const PHONE_SKELETON_CHIPS = 4;
 const SKELETON_GRID = [0, 1, 2, 3, 4, 5, 6, 7];
 
 function CoverSkeleton() {
