@@ -1,4 +1,4 @@
-import { API_BASE_PATH } from "@margin/core/api";
+import { API_BASE_PATH, HealthResponse } from "@margin/core/api";
 import { Button } from "@margin/ui";
 import { useState, useSyncExternalStore } from "react";
 import { t } from "../i18n/t";
@@ -47,14 +47,12 @@ function setTriedOffline(tried: boolean) {
   for (const listener of triedListeners) listener();
 }
 
+// For the app's lifetime, so coming back online clears it while no screen shows the pop-up.
+window.addEventListener("online", () => setTriedOffline(false));
+
 function subscribeTried(onChange: () => void) {
   triedListeners.add(onChange);
-  const cleared = () => setTriedOffline(false);
-  window.addEventListener("online", cleared);
-  return () => {
-    triedListeners.delete(onChange);
-    window.removeEventListener("online", cleared);
-  };
+  return () => triedListeners.delete(onChange);
 }
 
 /**
@@ -71,13 +69,21 @@ export function useNeedsNetwork(): () => boolean {
   };
 }
 
+/** How long Retry waits for the API (ms). */
+const RETRY_TIMEOUT = 5000;
+
 /** Retry asks the API, as the browser can call itself online with no route to it. */
 function OfflinePopUp() {
   const [checking, setChecking] = useState(false);
   const retry = () => {
     setChecking(true);
-    fetch(`${API_BASE_PATH}/health`)
-      .then(() => setTriedOffline(false))
+    fetch(`${API_BASE_PATH}/health`, { signal: AbortSignal.timeout(RETRY_TIMEOUT) })
+      .then(async (response) => {
+        // Only Margin's API answers in its shape; a captive portal's page doesn't.
+        if (!HealthResponse.safeParse(await response.json()).success)
+          throw new Error("Not the API");
+        setTriedOffline(false);
+      })
       .catch(() => setChecking(false));
   };
   return (

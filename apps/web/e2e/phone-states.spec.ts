@@ -179,4 +179,30 @@ test.describe("offline", () => {
     await expect(offlinePopUp(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
   });
+
+  test("coming back online while reading clears it, so the next offline spell starts quiet", async ({
+    page,
+    context,
+  }) => {
+    await importBooks(page, TIME_MACHINE);
+    await tabBar(page).getByRole("link", { name: "Settings" }).click();
+    await context.setOffline(true);
+    await page.getByRole("region", { name: "Sync" }).getByRole("link", { name: "Sign in" }).click();
+    await expect(offlinePopUp(page)).toBeVisible();
+
+    // The reader has no tab bar or pop-up.
+    await tabBar(page).getByRole("link", { name: "Library" }).click();
+    await books(page).getByRole("listitem").first().getByRole("link").click();
+    await readFromDetail(page);
+    await expect(page.getByRole("contentinfo")).toContainText("Page ");
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.goBack();
+    await page.goBack();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+    await expect(offlinePopUp(page)).toHaveCount(0);
+  });
 });
