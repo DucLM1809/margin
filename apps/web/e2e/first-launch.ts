@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { isDesktop } from "./app-layout";
 
 /**
  * The screen's one picture is on show and loaded, and it is decorative: an
@@ -28,4 +29,14 @@ export async function holdSplash(page: Page) {
   await page.addInitScript(() => {
     navigator.storage.getDirectory = () => new Promise(() => {});
   });
+}
+
+/**
+ * Below 768 px a first launch opens on the intro; skip it to the welcome. From
+ * 768 px there is no intro, so this does nothing.
+ */
+export async function skipIntro(page: Page) {
+  if (isDesktop(page)) return;
+  await expect(page).toHaveURL("/intro");
+  await page.getByRole("link", { name: "Skip" }).click();
 }

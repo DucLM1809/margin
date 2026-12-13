@@ -1,9 +1,10 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import { LibraryProvider, useLibraryLoad, type LoadFailure } from "./library-context";
-import { AppShell } from "./views/app-shell";
+import { AppShell, useDesktopLayout } from "./views/app-shell";
 import { BookDetailView } from "./views/book-detail";
 import { FinishedView } from "./views/finished";
 import { ImportView } from "./views/import";
+import { IntroView } from "./views/intro";
 import { LibraryLoadError } from "./views/library-load-error";
 import { LibraryView } from "./views/library";
 import { NotesAndHighlightsView } from "./views/notes-and-highlights";
@@ -22,6 +23,7 @@ export function App() {
           {/* Settings stays reachable from the library error, so it shows the error itself. */}
           <Route path="/settings" element={<SettingsView />} />
           <Route element={<NeedsLibrary />}>
+            <Route path="/intro" element={<IntroView />} />
             <Route path="/welcome" element={<WelcomeView />} />
             <Route path="/sign-in" element={<SignInView />} />
             {/* SIGN_IN_LINK_PATH: where the emailed link opens. */}
@@ -42,17 +44,20 @@ export function App() {
 }
 
 /**
- * Where a launch lands once the splash leaves: the welcome on the first on this
- * Device, else the library. A failed open says so here, so a successful retry
- * still goes to the welcome when it is owed.
+ * Where a launch lands once the splash leaves: on the first on this Device the
+ * welcome, after the intro below DESKTOP_MIN_WIDTH; else the library. A failed
+ * open says so here, so a successful retry still goes to the welcome when it is
+ * owed.
  */
 function Start() {
   const load = useLibraryLoad();
+  const desktop = useDesktopLayout();
   switch (load.status) {
     case "failed":
       return <LibraryFailed failure={load.failure} />;
     case "open":
-      return <Navigate to={load.state.needsWelcome ? "/welcome" : "/library"} replace />;
+      if (!load.state.needsWelcome) return <Navigate to="/library" replace />;
+      return <Navigate to={desktop ? "/welcome" : "/intro"} replace />;
     default: {
       const _exhaustive: never = load;
       return _exhaustive;

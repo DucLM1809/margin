@@ -59,6 +59,7 @@
   --color-orange: var(--orange);
   --color-orange-ink: var(--orange-ink);
   --color-orange-tint: var(--orange-tint);
+  --color-tint-butter: var(--tint-butter);
   --color-forest: var(--forest);
   --color-forest-2: var(--forest-2);
   --color-forest-track: var(--forest-track);
@@ -109,6 +110,7 @@
 
   --shadow-cover: var(--cover-shadow);
   --shadow-raised: var(--raised-shadow);
+  --shadow-pop: var(--pop-shadow);
   --shadow-sheet: var(--sheet-shadow);
   --shadow-reader-page: var(--reader-page-shadow);
   --shadow-reader-popover: var(--reader-popover-shadow);
