@@ -1,0 +1,9 @@
+# PDF Books render with pdf.js, scripting off, loaded only when a PDF opens
+
+PDF Books keep their fixed layout: we show each PDF page as it is (one page per Screen, two in a Spread) rather than extracting and reflowing the text, which breaks figures, tables and columns too often. We render with Mozilla's pdf.js, with PDF JavaScript and `eval` disabled, so ADR-0003's rule (Book content runs no script) holds for PDFs too; the text layer drives Search, selection and Highlights the same overlay way ADR-0004 does for EPUB. pdf.js is loaded only when a PDF Book opens, so EPUB-only readers never download it. We chose it over PDFium compiled to WebAssembly (larger, less mature in browsers) and handing PDFs to the platform viewer (no Highlights, no Page turns, no Sync of positions).
+
+## Consequences
+
+- Typeface, text size, line spacing and margins don't apply to PDF Books and are hidden while one is open; zoom replaces them. Night inverts the page and re-inverts images.
+- Only PDFs with a text layer import; a scan fails Import rather than becoming a Book with no Search or Highlights.
+- Older Devices must tolerate PDF Books and new Page-turn styles before either ships: a Book of unknown kind shows "Update Margin to open this Book", and an unknown setting value reads as Fade.

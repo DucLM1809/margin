@@ -1,11 +1,11 @@
 # Margin
 
-A local-first reader for DRM-free, reflowable EPUBs that people already own. Books live on the device; only metadata, reading positions and annotations move between devices.
+A local-first reader for DRM-free EPUBs and text PDFs that people already own. Books live on the device; only metadata, reading positions and annotations move between devices.
 
 ## Library
 
 **Book**:
-One DRM-free, reflowable EPUB 2 or 3 in the user's library, identified across devices by the hash of its file.
+One DRM-free file in the user's library, identified across devices by the hash of its file: either a reflowable EPUB 2 or 3, or a PDF with a text layer, shown with its own fixed layout.
 _Avoid_: Title, ebook, file
 
 **Book status**:
@@ -17,7 +17,7 @@ A Book the user has marked with the heart on its cover, so the Favorites filter 
 _Avoid_: Star, like, pin
 
 **Import**:
-Bringing an EPUB file into the library on this device, ending with a Book or a failure.
+Bringing an EPUB or PDF file into the library on this device, ending with a Book or a failure. A PDF fails when most of its pages have no text (a scan) or when it is locked with a password; pages without text in an accepted PDF have no Search or Highlights.
 _Avoid_: Upload, add (as a noun)
 
 **Remove**:
@@ -33,14 +33,14 @@ A Device of the Account holding a Book's file: importing the Book there makes it
 _Avoid_: Copy, replica
 
 **Generated cover**:
-A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for a Book whose EPUB has no cover image.
+A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for an EPUB Book with no cover image, or a PDF Book whose first Page can't be drawn; otherwise a PDF Book's cover is its first Page.
 _Avoid_: Placeholder cover
 
 ## Reading
 
 **Page**:
-A fixed position in a Book, every 1,024 characters of text; "Page 4 of 318" means the same place on every device and at every text size.
-_Avoid_: Printed page, publisher page
+A fixed position in a Book, the same on every device and at every setting: in an EPUB, every 1,024 characters of text; in a PDF, one of its pages, numbered from 1 in file order whatever its printed label.
+_Avoid_: Printed page, publisher page, page label
 
 **Screen**:
 The text visible in the reader right now; how many Pages it spans depends on text size, typeface, spacing and margins.
@@ -50,15 +50,22 @@ _Avoid_: Page (for what is on screen), view
 Moving the reader forward or back by one Screen.
 _Avoid_: Page flip
 
+**Page-turn style**:
+How a Page turn looks: Curl (the page peels like paper, following the finger on touch; in a Spread the right Screen turns over onto the left), Fade, or None. Curl shows as Fade when the system asks for reduced motion.
+
 **Spread**:
 Two Screens shown side by side as facing pages on wide displays.
 
 **Reading position**:
-Where the user is in a Book, stored as a CFI; the latest one wins across devices, and of two recorded in the same millisecond, the one from the larger Device id, so every Device settles the tie the same way.
+Where the user is in a Book, stored as a CFI in an EPUB or a PDF location in a PDF; the latest one wins across devices, and of two recorded in the same millisecond, the one from the larger Device id, so every Device settles the tie the same way.
 _Avoid_: Progress (for the location itself), last page
 
 **CFI**:
-EPUB Canonical Fragment Identifier: a stable pointer to a location or range inside a Book.
+EPUB Canonical Fragment Identifier: a stable pointer to a location or range inside an EPUB Book.
+
+**PDF location**:
+A stable pointer inside a PDF Book: a Page and a character offset in that Page's text; a range is two of them.
+_Avoid_: CFI (for a PDF)
 
 **Reading settings**:
 The user's theme, typeface, text size, line spacing, margins and page-turn style, applied to every Book. Theme, typeface and page-turn style are one set across Devices; text size, line spacing and margins belong to each Device.
