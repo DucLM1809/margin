@@ -79,6 +79,10 @@ This branch's change against its merge-base, untracked files included:
 { git diff $(git merge-base origin/main HEAD); git ls-files -z --others --exclude-standard | xargs -0 -n1 git diff --no-index /dev/null || true; }
 ```
 
+## Graph
+
+The knowledge graph in `graphify-out/` (project `CLAUDE.md`, **Knowledge graph**) is the first source for where code lives and what reaches it. Before any search over the code, run the graph command its step names; grep and reads then confirm each answer and supply the lines. Prefer `graphify explain <path>` (a path, since a bare filename can match two nodes) on the nearest existing file over a broad `graphify query`: a query finds the starting point, an explain lists that file's imports and importers in full. `graphify-out/` missing: say so once, then grep.
+
 ## Clean tree
 
 `git status --porcelain` prints nothing (untracked files count). Not clean where a step needs it: a stop, naming the files.

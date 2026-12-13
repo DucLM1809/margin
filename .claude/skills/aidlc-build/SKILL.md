@@ -19,6 +19,8 @@ Read `.claude/skills/aidlc/conventions.md`. Needs `.scratch/<KEY>-plan.md`. A sl
 
 Work the plan's `planned` rows top to bottom with `/mattpocock-skills:tdd` at the planned seams. The gate's confirmation is tdd's seam agreement: go straight to **red**.
 
+- Before editing a file, `graphify explain <path>` on it (conventions **Graph**): its importers are the callers, tests and fixtures the change must reach, and its neighbours hold the helpers to reuse before writing a new one.
+
 - **e2e** row: a Playwright spec in `apps/web/e2e/`, reusing its page modules (`library.ts`, `devices.ts`, `app-layout.ts`, …) and tagged per ADR-0009. Its red: a bug's spec fails before the fix; new coverage fails once with its key assertion inverted, then passes restored.
 - As each AC lands green: commit it (conventions **Commits**), then replace its `planned` with **covered** and the test's `path:line`. Rows that can't land read **no-seam** or **blocked** with the reason.
 - Each State change deletes the verify and ship files, unless the branch is pushed.

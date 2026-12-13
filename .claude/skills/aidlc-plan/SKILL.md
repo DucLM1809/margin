@@ -15,7 +15,7 @@ Write a failing test at the lowest seam that shows the bug, fed the reported ste
 
 ## Trace
 
-For each AC (investigate: each question), trace today's behaviour end to end as `path:line` hops: web route → view → component → hook → `packages/core` → API route → controller → service → database, as far as the AC reaches. Read `graphify-out/GRAPH_REPORT.md` first for the map; confirm every hop in code. An AC's last hop is the line its seam changes.
+For each AC (investigate: each question), trace today's behaviour end to end as `path:line` hops: web route → view → component → hook → `packages/core` → API route → controller → service → database, as far as the AC reaches. Start from the graph (conventions **Graph**): `graphify query` on the AC to find its entry, then `graphify explain` on the nearest existing view, module or e2e spec for its callers and helpers; confirm every hop in code. An AC's last hop is the line its seam changes.
 
 ## Findings (goal investigate)
 
@@ -27,7 +27,7 @@ In chat, per question: the `path:line` hops, the answer, and the evidence each c
 
 Header lines:
 
-- **Reuses**: the helpers, components and modules the change builds on (codebase map, `CONTEXT.md` terms).
+- **Reuses**: the helpers, components and modules the change builds on (the trace's `graphify explain` results, `CONTEXT.md` terms).
 - **Touches**: apps and packages (`@margin/web`, `@margin/api`, `@margin/core`), and each contract the change moves (an API type in `packages/core/src/api/`, a Prisma migration, a sync payload) with its consumers.
 - **ADRs**: each one the change leans on, and any it contradicts (say so; a contradiction is a gate item).
 - **Artboards**: for UI ACs, the artboard(s) and widths they must match.
