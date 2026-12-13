@@ -66,7 +66,7 @@ One commit per AC as build lands it, then one per fix. Never amend or squash loc
 - **Full checks**: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`, plus the **route specs**: `specs=$(node .claude/skills/aidlc/route-specs.mjs); [ -z "$specs" ] || pnpm --filter @margin/web e2e $specs` (an empty list runs no e2e; a bare `e2e` would run the whole suite). The full e2e suite is CI's (4 shards, ADR-0009). **Green**: every one passes.
 - **Route specs**: every e2e spec **the diff** touches, and every spec that visits a route whose view the diff changes, so a screen change fails here before CI. `route-specs.mjs` reads the routes in `apps/web/src/app.tsx`; a route counts as changed when its view file does, or any file in `apps/web/src/views/` the view reaches through imports (shared modules like `i18n/` and `packages/*` don't). It then lists the specs naming that route in a string, template literal or URL regex, or using a page-module function that does. It misses a spec that reaches the route only by clicking, with no URL in it or its modules: run those by hand.
 - **Targeted checks**, inside fix loops: `pnpm --filter <package> exec vitest run <file>...` for the test files covering the diff, or the route specs.
-- A fix loop ends on the full checks, which also run at each step's done-when and before every push.
+- A fix loop ends on the full checks. Verify owns the run before ship; after that they run once more after ship's rebase, and before every push.
 - **Failure not from this diff**: rerun that check on trunk in a throwaway worktree (`git worktree add --detach <tmp dir> origin/main`, `pnpm install --frozen-lockfile`, `git worktree remove --force <tmp dir>` after). Red there too is pre-existing: record its output and carry on.
 
 Every fix loop has one **fix target** (a red test, a check, a review finding, a CI job) and three attempts. Before the third, question the premise: is the target, the seam or the AC wrong? The third failing is a stop: show me each attempt.
@@ -91,7 +91,7 @@ The knowledge graph in `graphify-out/` (project `CLAUDE.md`, **Knowledge graph**
 
 The run stops only for me: at plan's **gate**, and wherever a step says **stop**. At every stop, send a `PushNotification` first: one line starting `#<KEY>:` naming what I must decide. Reply lands in the same session.
 
-**Standing yes** (no stop): ship's push and PR; babysit's pushes of fixes, `gh pr update-branch`, reruns of infra-flaky jobs, and replies to and resolution of bot threads. Merging is never mine to take: claude-review approves and turns on auto-merge, or the code owner approves sensitive paths. Never run `gh pr merge`.
+**Standing yes** (no stop): ship's push and PR; babysit's pushes of fixes and of a merge of `main`, `gh pr update-branch`, reruns of infra-flaky jobs, and replies to and resolution of bot threads. Merging is never mine to take: claude-review approves and turns on auto-merge, or the code owner approves sensitive paths. Never run `gh pr merge`.
 
 ## Sticky run
 

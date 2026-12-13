@@ -17,8 +17,9 @@ Run **one pass** per invocation, in this order, since a fix for one blocker can 
 
 `gh pr view <n> --json state,mergeable,mergeStateStatus,reviewDecision,files`. Merged: verdict `merged`, go to **Record**. Closed unmerged: a stop.
 
-- Behind `main` with no conflicts: `gh pr update-branch <n>` (_pre-approved_). Branch protection is strict and dismisses stale approvals, so update before asking for any re-review.
-- Conflicting: rebase onto `origin/main`, resolve, run the full checks, show me the rebased log, then `git push --force-with-lease` on my yes.
+- Behind `main` with no conflicts: `gh pr update-branch <n>` (_pre-approved_), then `git pull --ff-only` so local fixes build on the merge commit it added. Branch protection is strict and dismisses stale approvals, so update before asking for any re-review.
+- Conflicting: `git fetch origin && git merge origin/main` (the PR squash-merges, so no rebase and no force-push), resolve, run the full checks, push (_pre-approved_). A conflict the ACs don't settle: a stop.
+- Before any commit in this pass: `git pull --ff-only`, since `update-branch` or a reviewer may have moved the remote branch.
 - A touched path under `.github/CODEOWNERS`: the code owner's approval is required; note `waiting: owner review` once CI and threads are settled.
 
 ## 2. Review threads
@@ -60,7 +61,7 @@ After a `merged` pass, print every `## Follow-ups` line, offer to file them as i
 
 ## Pace
 
-Inside babysit's `/loop`, set the next wake from the verdict: about 600s while CI or claude-review runs, about 1800s for the owner's review. `merged`: end the loop and send a `PushNotification` `#<KEY>: merged`. Then **clean up**. Waiting on me: end the loop; it's a stop. Once I answer, finish the pass and restart the loop as ship did. Typed as its own skill: print `Next: /aidlc-babysit <KEY>`.
+Inside babysit's `/loop`, set the next wake from the verdict: about 600s while CI or claude-review runs, about 1800s for the owner's review. `merged`: end the loop and send a `PushNotification` `#<KEY>: merged`. Then **clean up**. Waiting on me: end the loop; it's a stop. Once I answer, finish the pass and restart the loop as ship did. Typed as its own skill: print `Next: /aidlc <KEY>`.
 
 ## Clean up
 
