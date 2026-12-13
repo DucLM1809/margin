@@ -189,6 +189,7 @@ The skill list follows the upstream plugin and can change as it updates. The sou
 - **Skills missing:** run `/plugin`, confirm `mattpocock-skills` is installed and enabled, then restart Claude Code.
 - **Skill appears twice:** you have both the plugin and a copy from `npx skills add`. Remove the copy (usually under `~/.claude/skills/` or `.claude/skills/`).
 - **Lint hook errors:** the hook runs `pnpm exec eslint`, so run `pnpm install` first.
+- **Auto mode refuses Bash calls a hook changed:** the rtk hook rewrites each command after auto mode checks it, so auto mode asks for the rewritten call to be sent again. Uninstall rtk, or leave auto mode, if that costs more than rtk saves.
 - **Bash output looks cut short:** rtk trimmed it. Run `rtk bypass <command>` for the raw output, or uninstall rtk to switch the hook off.
 - **`gh` errors from `/triage` or `/to-spec`:** run `gh auth login`.
 
