@@ -1,6 +1,8 @@
+import { API_BASE_PATH } from "@margin/core/api";
 import { Button } from "@margin/ui";
 import { useState, useSyncExternalStore } from "react";
 import { t } from "../i18n/t";
+import { useDesktopLayout } from "./app-shell";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("online", onChange);
@@ -26,8 +28,95 @@ function useOnline(): boolean {
  */
 export function OfflineBanner() {
   const online = useOnline();
+  const desktop = useDesktopLayout();
+  const tried = useSyncExternalStore(subscribeTried, () => triedOffline);
   if (online) return null;
+  if (!desktop) return tried ? <OfflinePopUp /> : null;
   return <Offline />;
+}
+
+/*
+ * Whether something that needs the network was tried while offline: on a phone
+ * that, not being offline alone, brings up the pop-up. Cleared once back online.
+ */
+let triedOffline = false;
+const triedListeners = new Set<() => void>();
+
+function setTriedOffline(tried: boolean) {
+  triedOffline = tried;
+  for (const listener of triedListeners) listener();
+}
+
+function subscribeTried(onChange: () => void) {
+  triedListeners.add(onChange);
+  const cleared = () => setTriedOffline(false);
+  window.addEventListener("online", cleared);
+  return () => {
+    triedListeners.delete(onChange);
+    window.removeEventListener("online", cleared);
+  };
+}
+
+/**
+ * For an action that needs the network: whether it can go ahead. Offline on a
+ * phone it can't, and the offline pop-up says why. A desktop window keeps its
+ * banner up while offline, so its actions go ahead and report how they went.
+ */
+export function useNeedsNetwork(): () => boolean {
+  const desktop = useDesktopLayout();
+  return () => {
+    if (desktop || navigator.onLine) return true;
+    setTriedOffline(true);
+    return false;
+  };
+}
+
+/** StateOffline: what still works, over the tab bar. Retry asks the API whether it's reachable. */
+function OfflinePopUp() {
+  const [checking, setChecking] = useState(false);
+  const retry = () => {
+    setChecking(true);
+    fetch(`${API_BASE_PATH}/health`)
+      .then(() => setTriedOffline(false))
+      .catch(() => setChecking(false));
+  };
+  return (
+    <div
+      role="status"
+      className="fixed inset-x-3 bottom-24 z-30 flex items-start gap-3 rounded-2xl bg-forest py-3.5 pr-2 pl-4 text-on-forest shadow-pop motion-safe:animate-rise-in"
+    >
+      <svg
+        aria-hidden="true"
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="mt-0.5 shrink-0"
+      >
+        <path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18" />
+      </svg>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[15px] font-bold">
+          {checking ? t("offline.checking") : t("offline.popUpTitle")}
+        </span>
+        <span className="text-sm leading-[1.4] text-on-forest-2">{t("offline.popUpBody")}</span>
+      </div>
+      <Button
+        variant="text"
+        className="h-11 shrink-0 px-3 text-on-ink-2 hover:bg-hover-forest hover:text-on-ink-2 hover:no-underline"
+        aria-disabled={checking}
+        onClick={() => {
+          if (!checking) retry();
+        }}
+      >
+        {checking ? t("offline.checkingButton") : t("offline.retry")}
+      </Button>
+    </div>
+  );
 }
 
 function Offline() {

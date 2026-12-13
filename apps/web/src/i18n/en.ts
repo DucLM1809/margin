@@ -419,6 +419,12 @@ export const en = {
   "offline.body": "Everything still works: your books and reading stay on this device.",
   "offline.stillOffline": "Still offline.",
   "offline.checkAgain": "Check again",
+  "offline.popUpTitle": "You’re offline",
+  "offline.popUpBody":
+    "Your books, highlights and notes still work. They sync when you’re back online.",
+  "offline.retry": "Retry",
+  "offline.checking": "Checking the connection",
+  "offline.checkingButton": "Checking",
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",
