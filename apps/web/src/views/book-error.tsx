@@ -6,6 +6,8 @@ import { t } from "../i18n/t";
 import type { MessageKey } from "../i18n/en";
 import { useLibrary } from "../library-context";
 import { Cover } from "./cover";
+import { useDesktopLayout } from "./app-shell";
+import { BandBackLink } from "./band-back-link";
 import { LibraryLink } from "./library-link";
 
 /**
@@ -35,6 +37,7 @@ type Removal = "idle" | "removing" | "removed";
  * and, when the Book is known, its cover and Remove from library.
  */
 export function BookError({ problem }: { problem: BookProblem }) {
+  if (!useDesktopLayout()) return <PhoneBookError problem={problem} />;
   return (
     <div className="flex min-h-dvh flex-col bg-paper-2 text-ink">
       <header className="flex min-h-16 shrink-0 items-center border-b border-line bg-paper px-4 py-2.5">
@@ -70,28 +73,7 @@ function ProblemDetails({ problem }: { problem: BookProblem }) {
 }
 
 function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
-  const { library } = useLibrary();
-  const [removal, setRemoval] = useState<Removal>("idle");
-  const removed = removal === "removed";
-  const backLink = useRef<HTMLAnchorElement>(null);
-
-  // Remove leaves with the Book; focus moves to the way out instead of the page's start.
-  useEffect(() => {
-    if (removed) backLink.current?.focus();
-  }, [removed]);
-
-  function remove() {
-    setRemoval("removing");
-    library
-      .remove(book.id)
-      .then(() => setRemoval("removed"))
-      .catch((error: unknown) => {
-        // Nothing was removed: Remove stays, to try again.
-        reportError(new Error(`Removing Book ${book.id} failed`, { cause: error }));
-        setRemoval("idle");
-      });
-  }
-
+  const { removal, removed, remove, backLink } = useRemoval(book);
   return (
     <div className="flex w-[min(100%,1040px)] flex-wrap items-center gap-x-[72px] gap-y-12">
       {/* The Book's cover beside the dashed slot of the page Margin couldn't lay out. */}
@@ -134,6 +116,127 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
   );
 }
 
+/**
+ * StateBookError: the way back at the top, the Book's cover over a dashed
+ * outline, what went wrong, and Back to library with Remove at the foot.
+ */
+function PhoneBookError({ problem }: { problem: BookProblem }) {
+  return (
+    <div className="flex min-h-dvh flex-col bg-paper text-ink">
+      <div className="flex shrink-0 px-5 pt-[max(52px,env(safe-area-inset-top))]">
+        <BandBackLink icon="back" className="text-ink hover:bg-hover" />
+      </div>
+      <main className="flex flex-1 flex-col px-6 pt-3 pb-[max(40px,env(safe-area-inset-bottom))]">
+        <PhoneProblemDetails problem={problem} />
+      </main>
+    </div>
+  );
+}
+
+function PhoneProblemDetails({ problem }: { problem: BookProblem }) {
+  switch (problem.reason) {
+    case "missing-file":
+    case "damaged":
+      return <PhoneKnownBookError book={problem.book} reason={REASON[problem.reason]} />;
+    case "not-found":
+    case "unreadable":
+      return (
+        <>
+          <PhoneAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
+          <div className={PHONE_ACTIONS}>
+            <BackToLibrary className="w-full" />
+          </div>
+        </>
+      );
+    default: {
+      const _exhaustive: never = problem;
+      return _exhaustive;
+    }
+  }
+}
+
+function PhoneKnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
+  const { removal, removed, remove, backLink } = useRemoval(book);
+  return (
+    <>
+      {/* The Book's cover over the dashed outline of the pages Margin couldn't open. */}
+      <div aria-hidden="true" className="relative mt-4 w-[140px] self-center">
+        <div className="absolute inset-0 translate-x-3.5 translate-y-2.5 rotate-4 rounded-[4px_8px_8px_4px] border-2 border-dashed border-line-drop" />
+        <div
+          className={cn(
+            "relative transition-opacity duration-(--motion-press) motion-reduce:transition-none",
+            removed && "opacity-35",
+          )}
+        >
+          <Cover book={book} />
+        </div>
+      </div>
+      <PhoneAlert heading={t("bookError.namedTitle", { title: book.title })} reason={t(reason)} />
+      <div className={PHONE_ACTIONS}>
+        <Toast>
+          {removed ? (
+            <>
+              <span>{t("book.removed", { title: book.title })}</span>
+              <ToastDetail>{t("book.removedDetail")}</ToastDetail>
+            </>
+          ) : null}
+        </Toast>
+        <BackToLibrary ref={backLink} className="w-full" />
+        {removed ? null : (
+          <Button
+            variant="danger-text"
+            className="h-12"
+            disabled={removal === "removing"}
+            onClick={remove}
+          >
+            {t("bookError.remove")}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const PHONE_ACTIONS = "mt-auto flex flex-col gap-2 pt-8";
+
+function PhoneAlert({ heading, reason }: { heading: string; reason: string }) {
+  return (
+    <div role="alert" className="mt-9 flex flex-col gap-2.5">
+      <h1 className="m-0 font-display text-[32px] leading-[1.08] font-extrabold tracking-[-0.02em] [overflow-wrap:break-word]">
+        {heading}
+      </h1>
+      <p className="m-0 text-base leading-normal text-ink-2">{reason}</p>
+    </div>
+  );
+}
+
+/** Remove from library for a Book that can't be opened; focus moves to the way out once it's gone. */
+function useRemoval(book: Book) {
+  const { library } = useLibrary();
+  const [removal, setRemoval] = useState<Removal>("idle");
+  const removed = removal === "removed";
+  const backLink = useRef<HTMLAnchorElement>(null);
+
+  // Remove leaves with the Book; focus moves to the way out instead of the page's start.
+  useEffect(() => {
+    if (removed) backLink.current?.focus();
+  }, [removed]);
+
+  function remove() {
+    setRemoval("removing");
+    library
+      .remove(book.id)
+      .then(() => setRemoval("removed"))
+      .catch((error: unknown) => {
+        // Nothing was removed: Remove stays, to try again.
+        reportError(new Error(`Removing Book ${book.id} failed`, { cause: error }));
+        setRemoval("idle");
+      });
+  }
+
+  return { removal, removed, remove, backLink };
+}
+
 /** The heading and reason, announced together. */
 function ErrorAlert({ heading, reason }: { heading: string; reason: string }) {
   return (
@@ -146,12 +249,12 @@ function ErrorAlert({ heading, reason }: { heading: string; reason: string }) {
   );
 }
 
-function BackToLibrary({ ref }: { ref?: Ref<HTMLAnchorElement> }) {
+function BackToLibrary({ ref, className }: { ref?: Ref<HTMLAnchorElement>; className?: string }) {
   return (
     <Link
       ref={ref}
       to="/library"
-      className={buttonVariants({ size: "hand", className: "no-underline" })}
+      className={buttonVariants({ size: "hand", className: cn("no-underline", className) })}
     >
       {t("reader.back")}
     </Link>
