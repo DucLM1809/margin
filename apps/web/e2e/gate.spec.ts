@@ -3,6 +3,7 @@ import path from "node:path";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton } from "./app-layout";
+import { skipIntro } from "./first-launch";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 
@@ -70,6 +71,7 @@ test("after one online visit, the app imports and reads a Book with the network 
 }) => {
   // One online visit installs the app shell.
   await page.goto("/");
+  await skipIntro(page);
   await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 

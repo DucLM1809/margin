@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { lastLink, newAddress } from "./mail-sink";
 import { bookCards, importBooks, NO_COVER } from "./library";
+import { skipIntro } from "./first-launch";
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const emailField = (page: Page) => page.getByRole("textbox", { name: "Email" });
@@ -123,6 +124,7 @@ test("the email screen says when an address isn't one", async ({ page }) => {
 
 test("the welcome’s “I already have a library” leads to sign in", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
   await expect(heading(page, "Your books, read your way.")).toBeVisible();
 
   await page.getByRole("link", { name: "I already have a library" }).click();

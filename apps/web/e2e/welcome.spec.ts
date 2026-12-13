@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { chooseFilesButton, isDesktop } from "./app-layout";
-import { expectDecorativeArtwork, holdSplash } from "./first-launch";
+import { expectDecorativeArtwork, holdSplash, skipIntro } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
 
 const NO_COVER = path.resolve(
@@ -36,6 +36,7 @@ function epubCopies(count: number) {
 
 test("the first launch goes from the splash to the welcome", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
 
   await expect(page).toHaveURL("/welcome");
   await expect(welcomeHeading(page)).toBeVisible();
@@ -43,62 +44,85 @@ test("the first launch goes from the splash to the welcome", async ({ page }) =>
   await expect(page.getByRole("link", { name: "I already have a library" })).toBeVisible();
 });
 
-test("the welcome shows its illustration, wordmark and tagline, and no footnote", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(welcomeHeading(page)).toBeVisible();
+test(
+  "from 768 px the first launch goes straight to the welcome, with no intro",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await page.goto("/");
 
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Your books, read your way.", exact: true }),
-  ).toBeVisible();
-  await expectDecorativeArtwork(page);
-  const main = page.getByRole("main");
-  await expect(main.getByText("Margin", { exact: true })).toBeVisible();
-  await expect(main.getByText("with room in the margin")).toBeVisible();
-  await expect(main.getByText(/DRM-free EPUBs\. They stay on this device/)).toBeVisible();
-  await expect(page.getByText("Works with DRM-free EPUB 2 and EPUB 3")).toHaveCount(0);
-});
+    await expect(page).toHaveURL("/welcome");
+    await expect(welcomeHeading(page)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Skip" })).toHaveCount(0);
+  },
+);
 
-test("the welcome sets its illustration beside the text on wide windows, above it on narrow", async ({
-  page,
-  viewport,
-}) => {
-  await page.goto("/");
-  await expect(welcomeHeading(page)).toBeVisible();
-  await expectDecorativeArtwork(page);
+// The phone Welcome draws covers instead (phone-intro.spec.ts).
+test(
+  "the welcome shows its illustration, wordmark and tagline, and no footnote",
+  { tag: "@desktop" },
+  async ({ page }) => {
+    await page.goto("/");
+    await expect(welcomeHeading(page)).toBeVisible();
 
-  const artwork = await page.locator("img").boundingBox();
-  const heading = await welcomeHeading(page).boundingBox();
-  if (!artwork || !heading || !viewport) throw new Error("Welcome not laid out");
-  if (viewport.width >= WELCOME_COLUMNS_MIN_WIDTH) {
-    expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
-  } else {
-    expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);
-  }
-});
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Your books, read your way.", exact: true }),
+    ).toBeVisible();
+    await expectDecorativeArtwork(page);
+    const main = page.getByRole("main");
+    await expect(main.getByText("Margin", { exact: true })).toBeVisible();
+    await expect(main.getByText("with room in the margin")).toBeVisible();
+    await expect(main.getByText(/DRM-free EPUBs\. They stay on this device/)).toBeVisible();
+    await expect(page.getByText("Works with DRM-free EPUB 2 and EPUB 3")).toHaveCount(0);
+  },
+);
 
-test("the welcome and splash artwork show with the network off after one visit", async ({
-  page,
-  context,
-}) => {
-  await page.goto("/");
-  await expect(welcomeHeading(page)).toBeVisible();
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+// A desktop window narrower than both columns stacks them.
+for (const width of [800, 1440]) {
+  test.describe(`at ${width} px`, { tag: "@desktop" }, () => {
+    test.use({ viewport: { width, height: 900 } });
 
-  await context.setOffline(true);
-  await page.goto("/welcome");
-  await expect(welcomeHeading(page)).toBeVisible();
-  await expectDecorativeArtwork(page);
+    test("the welcome sets its illustration beside the text on wide windows, above it on narrow", async ({
+      page,
+    }) => {
+      await page.goto("/");
+      await expect(welcomeHeading(page)).toBeVisible();
+      await expectDecorativeArtwork(page);
 
-  await holdSplash(page);
-  await page.goto("/");
-  await expect(page.getByRole("status")).toHaveText("Opening your library");
-  await expectDecorativeArtwork(page);
-});
+      const artwork = await page.locator("img").boundingBox();
+      const heading = await welcomeHeading(page).boundingBox();
+      if (!artwork || !heading) throw new Error("Welcome not laid out");
+      if (width >= WELCOME_COLUMNS_MIN_WIDTH) {
+        expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
+      } else {
+        expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);
+      }
+    });
+  });
+}
+
+test(
+  "the welcome and splash artwork show with the network off after one visit",
+  { tag: "@desktop" },
+  async ({ page, context }) => {
+    await page.goto("/");
+    await expect(welcomeHeading(page)).toBeVisible();
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+
+    await context.setOffline(true);
+    await page.goto("/welcome");
+    await expect(welcomeHeading(page)).toBeVisible();
+    await expectDecorativeArtwork(page);
+
+    await holdSplash(page);
+    await page.goto("/");
+    await expect(page.getByRole("status")).toHaveText("Opening your library");
+    await expectDecorativeArtwork(page);
+  },
+);
 
 test("later launches skip the welcome and open the library", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
   await expect(welcomeHeading(page)).toBeVisible();
 
   await page.goto("/");
@@ -109,6 +133,7 @@ test("later launches skip the welcome and open the library", async ({ page }) =>
 
 test("“Add your first book” leads to the empty library with import options", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
 
   await page.getByRole("link", { name: "Add your first book" }).click();
 
@@ -141,6 +166,7 @@ test("the splash leaves when the library has loaded, not on a timer", async ({ p
   await expect(welcomeHeading(page)).toHaveCount(0);
 
   await page.evaluate(() => window.dispatchEvent(new Event("release-storage")));
+  await skipIntro(page);
 
   await expect(welcomeHeading(page)).toBeVisible();
   await expect(page.getByText("Opening your library")).toHaveCount(0);
@@ -190,6 +216,7 @@ test("a cold start reaches a library of 100 Books within 1.5 s", async ({
 
 test("the welcome has no serious accessibility issues", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
   await expect(welcomeHeading(page)).toBeVisible();
 
   await expectNoSeriousAxeIssues(page);
@@ -197,6 +224,7 @@ test("the welcome has no serious accessibility issues", async ({ page }) => {
 
 test("the welcome fits the window without sideways scrolling", async ({ page }) => {
   await page.goto("/");
+  await skipIntro(page);
   await expect(welcomeHeading(page)).toBeVisible();
 
   const overflow = await page.evaluate(

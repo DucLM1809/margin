@@ -13,6 +13,7 @@ import {
   swatch,
 } from "./highlighting";
 import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
+import { skipIntro } from "./first-launch";
 
 // The Phase 2 gate, "Annotate complete": on a real Book with the network off,
 // a Highlight and its Note survive a reload, are found in Notes, export as
@@ -54,6 +55,7 @@ const finishedHeading = (page: Page) =>
  */
 async function goOfflineAfterOneVisit(page: Page): Promise<string[]> {
   await page.goto("/");
+  await skipIntro(page);
   await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.context().setOffline(true);

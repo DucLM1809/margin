@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artworkAnimation, expectDecorativeArtwork, holdSplash } from "./first-launch";
+import { artworkAnimation, expectDecorativeArtwork, holdSplash, skipIntro } from "./first-launch";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 
@@ -90,6 +90,7 @@ test("opens from the start page with the network off after one visit", async ({
 }) => {
   // The first launch shows the welcome; the next goes straight to the library.
   await page.goto("/");
+  await skipIntro(page);
   await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 

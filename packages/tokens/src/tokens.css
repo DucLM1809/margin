@@ -19,6 +19,7 @@
   --orange: #e8611c;
   --orange-ink: #a63d0b;
   --orange-tint: #f8d9c4;
+  --tint-butter: #f6e7c2;
 
   --forest: #1f3a2f;
   --forest-2: #2b4c3f;
@@ -63,6 +64,9 @@
 
   /* The chosen segment of a Segmented control, or a Stepper's button, raised off its track. */
   --raised-shadow: 0 1px 2px rgb(26 23 20 / 0.14), 0 1px 1px rgb(26 23 20 / 0.06);
+
+  /* A card or picker floating over a drawing (design canvas: the intro screens). */
+  --pop-shadow: 0 2px 4px rgb(26 23 20 / 0.12), 0 14px 34px rgb(26 23 20 / 0.22);
 
   --face-display: "Literata", Georgia, serif;
   --face-ui: "Figtree", system-ui, sans-serif;

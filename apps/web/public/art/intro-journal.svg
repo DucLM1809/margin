@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="620" viewBox="0 0 650 620" role="img" aria-labelledby="title desc">
+  <title id="title">Keep a reading journal</title>
+  <desc id="desc">A terracotta journal with colored tabs, an illustrated cover, and a green pen.</desc>
+  <defs>
+    <pattern id="grain" width="29" height="31" patternUnits="userSpaceOnUse">
+      <path d="M3 5h1m4 18v1m8-11h.6m11 10h.6m-6-17v1m-7 22h1m-13-16h.3" fill="none" stroke="#493320" stroke-linecap="round" opacity=".22"></path>
+      <path d="M5 15l1 .1m4-13 .7 .6m9 13h.9m3 13 .8-1m3-17h1m-16 9v1" fill="none" stroke="#fff5e4" stroke-linecap="round" opacity=".27"></path>
+    </pattern>
+  </defs>
+
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M101 332c-14-126 87-221 201-237 109-15 234 53 252 165 17 107-35 223-158 259-140 42-281-51-295-187Z" fill="#abb08b"></path>
+    <path d="M101 332c-14-126 87-221 201-237 109-15 234 53 252 165 17 107-35 223-158 259-140 42-281-51-295-187Z" fill="url(#grain)" opacity=".7"></path>
+    <path d="M93 300c0-77 32-127 85-158m351 62c28 33 44 71 46 99m-35 142c-18 28-39 48-61 58m-345-61c15 22 35 38 58 50" fill="none" stroke="#647351" stroke-width="1.8" stroke-dasharray="2 8"></path>
+    <path d="M151 521c43 17 87 22 135 24m63 2c61-4 105-16 136-28" fill="none" stroke="#a27058" stroke-width="2" opacity=".65"></path>
+    <path d="m147 134-15-11m25-3-6-16m365 52 13-11m-5 22 17-7m-419 208-16-3m19 18-14 6" fill="none" stroke="#da662d" stroke-width="3.6"></path>
+  </g>
+  <g transform="translate(146 161) rotate(-11)" stroke="#27251d" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M269 46h41v47h-35Z" fill="#f5b3ac" stroke-width="2.4"></path>
+    <path d="M278 107h40v41h-45Z" fill="#e7b261" stroke-width="2.4"></path>
+    <path d="M279 161h39v43h-39Z" fill="#789576" stroke-width="2.4"></path>
+    <path d="M277 221h35v44h-37Z" fill="#ef7e43" stroke-width="2.4"></path>
+    <path d="M5 315h279c13 1 18 12 10 21-5 6-11 7-21 7H22q-18 0-21-12Z" fill="#ce6b3e" stroke-width="3.2"></path>
+    <path d="M11 306h274l5 22q-2 9-17 9H21c-10 0-15-4-15-11Z" fill="#f9e8c8" stroke-width="2.4"></path>
+    <path d="M14 323h272m-267 8h249" fill="none" stroke="#a48366" stroke-width="1.4"></path>
+    <path id="journal-cover" d="M7 7q5-5 15-5h258q12 0 12 12v285q0 13-12 13H18q-11 0-15 12V17q0-7 4-10Z" fill="#e78554" stroke-width="3.35"></path>
+    <use href="#journal-cover" fill="url(#grain)" stroke="none"></use>
+    <path d="M29 4v306m11-292h236v279H40Z" fill="none" stroke="#a84d36" stroke-width="1.8"></path>
+    <path d="M45 43V23h23m182 0h20v19M46 274v17h21m181 0h22v-20" fill="none" stroke="#fbd190" stroke-width="1.7"></path>
+    <path d="M82 64c33-10 94-10 144 0 8 13 8 40 0 51-50 9-111 9-144-1-8-11-8-38 0-50Z" fill="#f5e5c4" stroke-width="2.65"></path>
+    <path d="M90 69c40-8 91-8 128 0l4 40c-45 7-93 7-133 0Z" fill="none" stroke="#a67456" stroke-width="1.35"></path>
+    <path d="M113 83h83m-69 13h56" fill="none" stroke="#725641" stroke-width="1.75"></path>
+    <path d="M77 215c21-23 48-31 75-22 18-16 50-24 79-11l-5 35c-30-4-52 3-70 14-27-13-50-12-76-6Z" fill="#644a38" stroke-width="2.4"></path>
+    <path d="M77 207c21-23 47-28 76-18 22-18 51-25 78-12l-7 34c-29-4-51 4-69 17-24-12-48-12-71-7Z" fill="#f6dfae" stroke-width="2.4"></path>
+    <path d="m153 189 2 37m-66-20c18-11 36-13 54-8m-50 15c19-9 31-8 48-6m25-13c17-11 34-13 52-11m-53 20c16-9 30-11 48-11" fill="none" stroke="#a97c53" stroke-width="1.35"></path>
+    <path d="M150 150c-8-17-24-8-18 2 4 7 14 14 22 17 9-8 16-19 14-24-3-7-13-5-18 5Z" fill="#e9ad74" stroke="#8c4839" stroke-width="2"></path>
+    <path d="M89 154v12m-6-6h12m124-9v11m-6-6h12M142 263h28m-40 7h51" fill="none" stroke="#fae0ab" stroke-width="2"></path>
+    <path d="m101 333 1 33 12-9 13 6-1-27" fill="#758b6e" stroke-width="1.8"></path>
+  </g>
+  <g transform="translate(521 194) rotate(16)" stroke="#27251d" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 21h22l-1 209-12 23-10-23Z" fill="#294b40" stroke-width="3"></path>
+    <path d="M9 21q0-17 10-17 11 0 11 17l-1 15H8Z" fill="#d1a367" stroke-width="2.65"></path>
+    <path d="M23 15c8 1 13 4 13 12v34c0 5-3 5-5 2" fill="none" stroke="#a56d43" stroke-width="3.25"></path>
+    <path d="M8 95h21v14H8Z" fill="#e4ad61" stroke-width="2"></path>
+    <path d="M7 230h22l-12 23Z" fill="#d9a877" stroke-width="2.55"></path>
+    <path d="m12 243 5 10 6-10Z" fill="#24251e" stroke="none"></path>
+    <path d="m13 114-.5 110m11-106 .2 71m-10-144v38" fill="none" stroke="#91a88e" stroke-width="1.6"></path>
+  </g>
+  <path d="M494 469q3 16 17 18-15 3-17 18-2-15-17-18 14-2 17-18Z" fill="#f2c573" stroke="#68523a" stroke-width="1.65"></path>
+</svg>

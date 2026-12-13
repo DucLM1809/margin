@@ -14,6 +14,7 @@ import {
 } from "./highlighting";
 import { NUMBERED } from "./library";
 import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
+import { skipIntro } from "./first-launch";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
 // Phases 1 to 3:
@@ -241,6 +242,7 @@ for (const width of WIDTHS) {
 
     test("welcome", async ({ page }) => {
       await page.goto("/");
+      await skipIntro(page);
       await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
       await expectPassesQualityChecks(page);
     });
