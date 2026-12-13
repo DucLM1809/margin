@@ -31,10 +31,6 @@ export async function holdSplash(page: Page) {
   });
 }
 
-/**
- * Below 768 px a first launch opens on the intro; skip it to the welcome. From
- * 768 px there is no intro, so this does nothing.
- */
 export async function skipIntro(page: Page) {
   if (isDesktop(page)) return;
   await expect(page).toHaveURL("/intro");

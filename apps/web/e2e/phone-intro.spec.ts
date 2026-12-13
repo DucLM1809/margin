@@ -28,7 +28,6 @@ const nextButton = (page: Page) => page.getByRole("button", { name: "Next" });
 const skipLink = (page: Page) => page.getByRole("link", { name: "Skip" });
 const getStarted = (page: Page) => page.getByRole("link", { name: "Get started" });
 
-/** The window scrolls sideways by this much; 0 when everything fits. */
 const sidewaysOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -56,7 +55,6 @@ test("a first launch walks the 3-step intro, then Get started opens the Welcome"
     await expect(page.getByText(step.body)).toBeVisible();
     await expect(page.locator("img")).toHaveAttribute("src", step.art);
     await expect(page.locator("img")).toHaveAttribute("alt", "");
-    // The action sits under the words, edge to edge of the text column.
     const action = last ? getStarted(page) : nextButton(page);
     const heading = await stepHeading(page, step.title).boundingBox();
     const actionBox = await action.boundingBox();
@@ -70,7 +68,6 @@ test("a first launch walks the 3-step intro, then Get started opens the Welcome"
 
     if (!last) {
       await nextButton(page).click();
-      // The new step is announced: focus moves to its heading.
       await expect(stepHeading(page, STEPS[i + 1]?.title ?? "")).toBeFocused();
     }
   }
@@ -116,7 +113,6 @@ test("the phone Welcome: covers over the words, Add your first book at the botto
   await skipLink(page).click();
   await expect(welcomeHeading(page)).toBeVisible();
 
-  // The fan of covers is decoration; the screen has no picture to describe.
   await expect(page.getByText("Pride and Prejudice")).toBeVisible();
   await expect(page.getByRole("img")).toHaveCount(0);
   await expect(page.getByText("with room in the margin")).toBeVisible();

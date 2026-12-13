@@ -23,8 +23,6 @@ const BODIES = {
 const MAIN_ACTION = buttonVariants({ size: "hand", className: "mt-7 w-full no-underline" });
 
 /**
- * The 3-step intro (IntroRead, IntroMark, IntroSync): shown below
- * DESKTOP_MIN_WIDTH on the first launch on this Device, before the welcome.
  * Skip and Get started both go on to the welcome, which records that it has
  * been shown, so the intro is owed exactly as long as the welcome is.
  */
@@ -89,7 +87,6 @@ export function IntroView() {
   );
 }
 
-/** Where the intro is: the current step's dot drawn long and orange. */
 function StepDots({ index }: { index: number }) {
   return (
     <div
@@ -110,7 +107,6 @@ function StepDots({ index }: { index: number }) {
   );
 }
 
-/** Each step's drawing, with a piece of the app over its corner. */
 function Picture({ step }: { step: Step }) {
   switch (step) {
     case "read":
@@ -168,7 +164,6 @@ function Drawing({
   src: string;
   width: number;
   height: number;
-  /** Room under the drawing for the part of the app that overlaps it. */
   below: number;
   children: ReactNode;
 }) {

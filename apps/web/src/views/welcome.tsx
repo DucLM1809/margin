@@ -9,9 +9,8 @@ import { Underline } from "./underline";
 import { WELCOME_HEADING, WelcomeLayout } from "./welcome-layout";
 
 /**
- * DesktopWelcome, or Welcome below DESKTOP_MIN_WIDTH: shown once, on the first
- * launch on this Device. "I already have a library" leads to sign-in, so a new
- * Device can join its Account. The body copy promises no file upload (ADR-0001).
+ * "I already have a library" leads to sign-in, so a new Device can join its
+ * Account. The body copy promises no file upload (ADR-0001).
  */
 export function WelcomeView() {
   const { markWelcomed } = useLibrary();
@@ -49,7 +48,6 @@ function DesktopWelcome() {
 
 type FannedCover = {
   book: "mobyDick" | "frankenstein" | "littleWomen" | "odyssey" | "pride";
-  /** Where it lies in the fan, its size and tilt, and its colours. */
   className: string;
 };
 

@@ -44,10 +44,8 @@ export function App() {
 }
 
 /**
- * Where a launch lands once the splash leaves: on the first on this Device the
- * welcome, after the intro below DESKTOP_MIN_WIDTH; else the library. A failed
- * open says so here, so a successful retry still goes to the welcome when it is
- * owed.
+ * A failed open says so here, so a successful retry still goes to the welcome
+ * when it is owed.
  */
 function Start() {
   const load = useLibraryLoad();
