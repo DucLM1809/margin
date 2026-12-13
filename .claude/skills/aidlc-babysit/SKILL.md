@@ -13,6 +13,14 @@ You own getting the PR merge-ready: up to date with `main`, CI green, every revi
 
 Run **one pass** per invocation, in this order, since a fix for one blocker can change the next.
 
+## 0. Watch
+
+Run the `pr-watcher` sub-agent (`.claude/agents/pr-watcher.md`, a cheap model, read-only) in the foreground, giving it the PR number and the thread ids `.scratch/<KEY>-babysit.md` already settled. Its report replaces the reads below: re-fetch only what a fix needs in full, such as a failing job's log or a thread's whole body.
+
+- `state: merged`: verdict `merged`, go to **Record**.
+- `action needed: no`: verdict `waiting: <CI, claude-review or owner review, from the report>`, go to **Record**. A `claude-review: stale` with none running: comment `@claude review` (_pre-approved_) first.
+- Otherwise: steps 1–3, on the report's items only.
+
 ## 1. State
 
 `gh pr view <n> --json state,mergeable,mergeStateStatus,reviewDecision,files`. Merged: verdict `merged`, go to **Record**. Closed unmerged: a stop.
