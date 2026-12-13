@@ -939,25 +939,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // passage isn't on the Screen showing.
   const noteInSheet = openNote && !inMargin(openNote.highlightId) ? openNote : null;
   const sheetHighlight = noteInSheet ? highlightById(noteInSheet.highlightId) : undefined;
+  const SheetForNote = phone ? PhoneNoteSheet : NoteSheet;
   const noteSheet =
     noteInSheet && sheetHighlight ? (
-      phone ? (
-        <PhoneNoteSheet
-          key={sheetHighlight.id}
-          highlight={sheetHighlight}
-          open={noteInSheet}
-          actions={noteActions(sheetHighlight)}
-          onClose={() => setOpenNote(null)}
-        />
-      ) : (
-        <NoteSheet
-          key={sheetHighlight.id}
-          highlight={sheetHighlight}
-          open={noteInSheet}
-          actions={noteActions(sheetHighlight)}
-          onClose={() => setOpenNote(null)}
-        />
-      )
+      <SheetForNote
+        key={sheetHighlight.id}
+        highlight={sheetHighlight}
+        open={noteInSheet}
+        actions={noteActions(sheetHighlight)}
+        onClose={() => setOpenNote(null)}
+      />
     ) : null;
 
   const markFinished = () => {
