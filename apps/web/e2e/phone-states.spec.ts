@@ -14,8 +14,6 @@ import {
 } from "./library-storage";
 import { newAddress } from "./mail-sink";
 
-// The phone artboards StateLibraryLoading, StateLibraryError, StateBookError and StateOffline.
-
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const tabBar = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const loadError = (page: Page) =>
@@ -61,7 +59,6 @@ test.describe("the library didn’t load", () => {
     await expect(alert).toContainText("couldn’t read its saved books on this phone");
     await expect(alert).toContainText("restart the app");
     await expect(page.getByRole("link", { name: "Open Settings" })).toBeVisible();
-    // Try again sits at the foot of the screen, above the tab bar.
     const tabBarTop = (await tabBar(page).boundingBox())?.y ?? 0;
     expect(tabBarTop - (await bottom(page, "Try again"))).toBeLessThan(120);
     await expectNoSeriousAxeIssues(page);

@@ -71,7 +71,7 @@ export function useNeedsNetwork(): () => boolean {
   };
 }
 
-/** StateOffline: what still works, over the tab bar. Retry asks the API whether it's reachable. */
+/** Retry asks the API, as the browser can call itself online with no route to it. */
 function OfflinePopUp() {
   const [checking, setChecking] = useState(false);
   const retry = () => {

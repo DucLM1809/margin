@@ -6,14 +6,7 @@ import { t } from "../i18n/t";
 const ICON = { back: "M15 5l-7 7 7 7", close: "M6 6l12 12M18 6L6 18" } as const;
 
 /** The way back to the library at the top of a forest band on a phone (BookDetail, BookFinished). */
-export function BandBackLink({
-  icon,
-  className,
-}: {
-  icon: keyof typeof ICON;
-  /** On paper rather than the band (StateBookError): ink colours. */
-  className?: string;
-}) {
+export function BandBackLink({ icon, className }: { icon: keyof typeof ICON; className?: string }) {
   return (
     <Link
       to="/library"

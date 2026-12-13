@@ -50,7 +50,8 @@ export async function holdBookReads(page: Page) {
   return { release: () => release(page) };
 }
 
-export const heal = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("heal-storage")));
+export const heal = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event("heal-storage")));
 
 export const release = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event("release-storage")));
@@ -81,7 +82,6 @@ export async function breakFileStorage(page: Page) {
         : getDirectory();
   });
 }
-
 
 /** Delete every Book's file from this Device's storage, as a browser clearing site data might. */
 export async function deleteBookFiles(page: Page) {

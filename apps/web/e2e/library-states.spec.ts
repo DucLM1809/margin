@@ -185,12 +185,10 @@ test.describe("errors", () => {
   });
 });
 
-
 const generalBookError = (page: Page) =>
   page.getByRole("heading", { level: 1, name: "Margin can’t open this book" });
 const removeFromLibrary = (page: Page) => page.getByRole("button", { name: "Remove from library" });
 
-// Phone forms: phone-states.spec.ts.
 test.describe("a Book that can’t be opened", { tag: "@desktop" }, () => {
   test("a Book whose file is missing is named, and Remove takes it off until it is imported again", async ({
     page,

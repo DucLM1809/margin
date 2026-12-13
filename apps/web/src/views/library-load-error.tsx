@@ -74,11 +74,6 @@ export function LibraryLoadError({
   );
 }
 
-/**
- * StateLibraryError: the Library's title over an empty shelf with the problem
- * marked, what went wrong (or Trying again while it runs), and what to do at
- * the foot of the screen.
- */
 export function PhoneLibraryError({ failure }: { failure: LoadFailure }) {
   const id = useId();
   return (
@@ -125,7 +120,6 @@ export function PhoneLibraryError({ failure }: { failure: LoadFailure }) {
 const PHONE_HEADING =
   "m-0 font-display text-[28px] leading-[1.1] font-extrabold tracking-[-0.02em]";
 
-/** Three empty cover slots on the shelf's rule, the middle one marked with the problem. */
 function EmptyShelf() {
   return (
     <div aria-hidden="true" className="grid grid-cols-3 gap-3.5 border-b-[3px] border-ink pb-3.5">

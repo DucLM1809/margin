@@ -116,10 +116,6 @@ function KnownBookError({ book, reason }: { book: Book; reason: MessageKey }) {
   );
 }
 
-/**
- * StateBookError: the way back at the top, the Book's cover over a dashed
- * outline, what went wrong, and Back to library with Remove at the foot.
- */
 function PhoneBookError({ problem }: { problem: BookProblem }) {
   return (
     <div className="flex min-h-dvh flex-col bg-paper text-ink">
@@ -159,7 +155,6 @@ function PhoneKnownBookError({ book, reason }: { book: Book; reason: MessageKey 
   const { removal, removed, remove, backLink } = useRemoval(book);
   return (
     <>
-      {/* The Book's cover over the dashed outline of the pages Margin couldn't open. */}
       <div aria-hidden="true" className="relative mt-4 w-[140px] self-center">
         <div className="absolute inset-0 translate-x-3.5 translate-y-2.5 rotate-4 rounded-[4px_8px_8px_4px] border-2 border-dashed border-line-drop" />
         <div
@@ -210,7 +205,6 @@ function PhoneAlert({ heading, reason }: { heading: string; reason: string }) {
   );
 }
 
-/** Remove from library for a Book that can't be opened; focus moves to the way out once it's gone. */
 function useRemoval(book: Book) {
   const { library } = useLibrary();
   const [removal, setRemoval] = useState<Removal>("idle");

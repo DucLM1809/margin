@@ -24,7 +24,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNo
 import { Link, useLocation, useNavigate } from "react-router";
 import type { MessageKey } from "../i18n/en";
 import { formatNumber, formatTimeAgo, t, tPlural } from "../i18n/t";
-import { useLibrary, type LoadFailure, type ShelfLoad } from "../library-context";
+import { useLibrary, type ShelfLoad } from "../library-context";
 import { signedInIn } from "../account-notice";
 import { removedTitleIn } from "../removed-book";
 import { FLOATING_TOAST, useToast } from "../use-toast";
@@ -107,11 +107,16 @@ function AccountToast() {
 }
 
 function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
+  const desktop = useDesktopLayout();
   switch (shelf.status) {
     case "loading":
       return <LibrarySkeleton />;
     case "failed":
-      return <ShelfLoadError failure={shelf.failure} />;
+      return desktop ? (
+        <LibraryLoadError failure={shelf.failure} level={1} />
+      ) : (
+        <PhoneLibraryError failure={shelf.failure} />
+      );
     case "loaded":
       return (
         <>
@@ -128,14 +133,6 @@ function ShelfContent({ shelf }: { shelf: ShelfLoad }) {
       return _exhaustive;
     }
   }
-}
-
-function ShelfLoadError({ failure }: { failure: LoadFailure }) {
-  return useDesktopLayout() ? (
-    <LibraryLoadError failure={failure} level={1} />
-  ) : (
-    <PhoneLibraryError failure={failure} />
-  );
 }
 
 function LoadedLibrary({ books, recent }: { books: Book[]; recent: Book[] }) {
