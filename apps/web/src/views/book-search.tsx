@@ -202,9 +202,10 @@ export function BookSearch({
             className={cn(
               "m-0 tabular-nums",
               phone
-                ? hits.length > 0
-                  ? "font-hand text-[22px] text-orange-ink"
-                  : "sr-only"
+                ? state.kind === "idle" || (state.kind === "found" && hits.length === 0)
+                  ? // The empty state says it instead.
+                    "sr-only"
+                  : "font-hand text-[22px] text-orange-ink"
                 : "min-h-5 px-1 text-sm text-ink-2",
             )}
           >
