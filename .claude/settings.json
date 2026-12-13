@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v rtk >/dev/null 2>&1 && rtk hook claude || true",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/rtk.sh",
             "timeout": 10
           }
         ]
