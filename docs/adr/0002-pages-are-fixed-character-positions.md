@@ -12,3 +12,7 @@ Every engine that numbers Pages (the web app now, the Expo app later) must count
 - Within the remaining text, each run of whitespace counts as one character, and whitespace at the start or end of a document counts nothing.
 
 Page _n_ starts at character (n − 1) × 1,024; a Book always has at least one Page. A chapter starts on the Page holding its first counted character. The reference implementation is `packages/epub/src/positions.ts`.
+
+## PDF Books
+
+A PDF already has fixed pages, so a PDF Book's Page is its own page, numbered from 1 in file order; printed page labels ("iv", "203") are ignored. Positions inside a PDF are PDF locations (a Page and a character offset in its text layer), not CFIs. The 1,024-character rule above applies to EPUB Books only.
