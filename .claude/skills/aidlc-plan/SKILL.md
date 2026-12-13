@@ -15,11 +15,13 @@ Write a failing test at the lowest seam that shows the bug, fed the reported ste
 
 ## Trace
 
-For each AC (investigate: each question), trace today's behaviour end to end as `path:line` hops: web route → view → component → hook → `packages/core` → API route → controller → service → database, as far as the AC reaches. Start from the graph (conventions **Graph**): `graphify query` on the AC to find its entry, then `graphify explain` on the nearest existing view, module or e2e spec for its callers and helpers; confirm every hop in code. An AC's last hop is the line its seam changes.
+For each AC (goal investigate: skip to **Findings**, which traces through how), trace today's behaviour end to end as `path:line` hops: web route → view → component → hook → `packages/core` → API route → controller → service → database, as far as the AC reaches. Start from the graph (conventions **Graph**): `graphify query` on the AC to find its entry, then `graphify explain` on the nearest existing view, module or e2e spec for its callers and helpers; confirm every hop in code. An AC's last hop is the line its seam changes.
 
 ## Findings (goal investigate)
 
-In chat, per question: the `path:line` hops, the answer, and the evidence each claim rests on (a line, a test run, a command's output). Nothing is written, and the run ends here.
+Sort each question before tracing it: **how** (runtime flow, where something lives, which layer owns it) follows `.claude/skills/how/SKILL.md`; **why** (rationale, a past choice, a regression) follows `.claude/skills/why/SKILL.md`; one that asks both runs both, how first. Tell how's subagent to run `graphify query` first and to answer as `path:line` hops; why cites the commits, PRs and ADRs it read.
+
+In chat, per question: its kind, the `path:line` hops, the answer, and the evidence each claim rests on (a line, a commit or PR, a test run, a command's output). Nothing is written, and the run ends here.
 
 **Done when** (investigate) every question has its answer with evidence, or names what blocks it.
 
