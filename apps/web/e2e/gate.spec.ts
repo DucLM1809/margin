@@ -1,9 +1,9 @@
-import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton } from "./app-layout";
+import { skipIntro } from "./first-launch";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 

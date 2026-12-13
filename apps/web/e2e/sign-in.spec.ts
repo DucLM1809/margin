@@ -1,8 +1,8 @@
-import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { lastLink, newAddress } from "./mail-sink";
 import { bookCards, importBooks, NO_COVER } from "./library";
+import { skipIntro } from "./first-launch";
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const emailField = (page: Page) => page.getByRole("textbox", { name: "Email" });

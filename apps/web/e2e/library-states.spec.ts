@@ -1,9 +1,9 @@
-import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton } from "./app-layout";
 import { importAndOpen, TIME_MACHINE } from "./library";
+import { skipIntro } from "./first-launch";
 
 const libraryHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Library" });
 const books = (page: Page) => page.getByRole("list", { name: "Books" });

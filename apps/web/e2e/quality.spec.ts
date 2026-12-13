@@ -1,4 +1,3 @@
-import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
@@ -15,6 +14,7 @@ import {
 } from "./highlighting";
 import { NUMBERED } from "./library";
 import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
+import { skipIntro } from "./first-launch";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
 // Phases 1 to 3:

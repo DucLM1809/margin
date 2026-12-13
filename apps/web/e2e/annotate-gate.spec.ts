@@ -1,4 +1,3 @@
-import { skipIntro } from "./first-launch";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { chooseFilesButton, notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
@@ -14,6 +13,7 @@ import {
   swatch,
 } from "./highlighting";
 import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
+import { skipIntro } from "./first-launch";
 
 // The Phase 2 gate, "Annotate complete": on a real Book with the network off,
 // a Highlight and its Note survive a reload, are found in Notes, export as

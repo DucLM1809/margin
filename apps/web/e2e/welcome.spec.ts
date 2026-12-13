@@ -76,24 +76,29 @@ test(
   },
 );
 
-test(
-  "the welcome sets its illustration beside the text on wide windows, above it on narrow",
-  { tag: "@desktop" },
-  async ({ page, viewport }) => {
-    await page.goto("/");
-    await expect(welcomeHeading(page)).toBeVisible();
-    await expectDecorativeArtwork(page);
+// A desktop window narrower than both columns stacks them.
+for (const width of [800, 1440]) {
+  test.describe(`at ${width} px`, { tag: "@desktop" }, () => {
+    test.use({ viewport: { width, height: 900 } });
 
-    const artwork = await page.locator("img").boundingBox();
-    const heading = await welcomeHeading(page).boundingBox();
-    if (!artwork || !heading || !viewport) throw new Error("Welcome not laid out");
-    if (viewport.width >= WELCOME_COLUMNS_MIN_WIDTH) {
-      expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
-    } else {
-      expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);
-    }
-  },
-);
+    test("the welcome sets its illustration beside the text on wide windows, above it on narrow", async ({
+      page,
+    }) => {
+      await page.goto("/");
+      await expect(welcomeHeading(page)).toBeVisible();
+      await expectDecorativeArtwork(page);
+
+      const artwork = await page.locator("img").boundingBox();
+      const heading = await welcomeHeading(page).boundingBox();
+      if (!artwork || !heading) throw new Error("Welcome not laid out");
+      if (width >= WELCOME_COLUMNS_MIN_WIDTH) {
+        expect(artwork.x + artwork.width).toBeLessThanOrEqual(heading.x);
+      } else {
+        expect(artwork.y + artwork.height).toBeLessThanOrEqual(heading.y);
+      }
+    });
+  });
+}
 
 test(
   "the welcome and splash artwork show with the network off after one visit",
