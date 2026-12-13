@@ -29,7 +29,7 @@ In chat, per question: its kind, the `path:line` hops, the answer, and the evide
 
 Header lines:
 
-- **Reuses**: the helpers, components and modules the change builds on (codebase map, `CONTEXT.md` terms).
+- **Reuses**: the helpers, components and modules the change builds on (the trace's `graphify explain` results, `CONTEXT.md` terms).
 - **Touches**: apps and packages (`@margin/web`, `@margin/api`, `@margin/core`), and each contract the change moves (an API type in `packages/core/src/api/`, a Prisma migration, a sync payload) with its consumers.
 - **ADRs**: each one the change leans on, and any it contradicts (say so; a contradiction is a gate item).
 - **Artboards**: for UI ACs, the artboard(s) and widths they must match.

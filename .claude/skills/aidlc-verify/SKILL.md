@@ -15,7 +15,7 @@ Run `/deslop` (code mode) on **the diff**, then commit its edits as one `refacto
 
 ## Batch
 
-Start every member at once, the background ones first:
+Start every member at once, the background ones first. Each review's prompt tells it to read callers and connected code through the graph first (conventions **Graph**).
 
 - the **full checks** (conventions **Checks**), as background commands;
 - `/ponytail:ponytail-review` on **the diff**, in a background sub-agent, findings only;
