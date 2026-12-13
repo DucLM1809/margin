@@ -199,6 +199,8 @@ export const en = {
   "search.placeholder": "Search this book",
   "search.empty": "Find a word or a name",
   "search.noMatch": "Check the spelling, or try a single word.",
+  "search.emptyLine": "Results show the sentence around each match.",
+  "search.nothing": "Nothing in this book",
   "search.noResults": "No results for “{query}”",
   "search.searching": "Searching…",
   "search.failed": "This book couldn’t be searched.",

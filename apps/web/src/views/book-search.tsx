@@ -23,16 +23,20 @@ type Settled = { kind: "found"; results: SearchResults } | { kind: "failed" };
 /**
  * DesktopReaderSearch (`/read/:id/search`): a field to search the open Book,
  * and its results, each with its chapter, Page and context. Choosing one, by
- * pointer or by arrow keys and Enter, jumps the reader to it.
+ * pointer or by arrow keys and Enter, jumps the reader to it. On phones it is
+ * ReaderSearch: the field beside back on the page colour, results in rows.
  */
 export function BookSearch({
   reading,
+  phone,
   initialQuery,
   onQueryChange,
   onPick,
   onClose,
 }: {
   reading: ReadingBook;
+  /** The phone layout (ReaderSearch). */
+  phone: boolean;
   /** The query search opens with, from the address. */
   initialQuery: string;
   onQueryChange: (query: string) => void;
@@ -119,14 +123,43 @@ export function BookSearch({
     event.preventDefault();
   };
 
+  const field = (
+    <SearchField
+      aria-label={t("search.field", { title: reading.book.title })}
+      placeholder={t("search.placeholder")}
+      role="combobox"
+      aria-expanded={hits.length > 0}
+      aria-controls={listId}
+      aria-autocomplete="list"
+      aria-activedescendant={active === null ? undefined : optionId(active)}
+      // Search opens to type a query in.
+      autoFocus
+      value={query}
+      onChange={(event) => changeQuery(event.target.value)}
+      onKeyDown={onKeyDown}
+    />
+  );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="absolute inset-0 z-40 flex flex-col bg-reader-backdrop text-ink"
+      className={cn(
+        "absolute inset-0 z-40 flex flex-col text-ink",
+        // On phones the whole view scrolls under a sticky header, so the region
+        // that scrolls holds the field and keyboards can reach it.
+        phone ? "overflow-y-auto bg-reader-page" : "bg-reader-backdrop",
+      )}
     >
-      <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-reader-chrome px-[clamp(8px,2vw,16px)]">
+      <header
+        className={cn(
+          "flex shrink-0 items-center gap-2 border-b border-line",
+          phone
+            ? "sticky top-0 z-[1] gap-1.5 bg-reader-page pt-[max(12px,env(safe-area-inset-top))] pr-4 pb-3 pl-1.5"
+            : "h-16 bg-reader-chrome px-[clamp(8px,2vw,16px)]",
+        )}
+      >
         <button
           type="button"
           aria-label={t("search.back")}
@@ -147,37 +180,46 @@ export function BookSearch({
             <path d="M15 5l-7 7 7 7" />
           </svg>
         </button>
-        <h1 id={titleId} className="m-0 min-w-0 truncate font-display text-lg font-extrabold">
+        <h1
+          id={titleId}
+          className={cn(
+            "m-0 min-w-0 truncate font-display text-lg font-extrabold",
+            phone && "sr-only",
+          )}
+        >
           {t("search.title")}
         </h1>
+        {phone ? <div className="min-w-0 flex-1">{field}</div> : null}
       </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-5 pb-8">
+      <div
+        className={cn(
+          "flex flex-1 flex-col items-center pb-8",
+          phone ? "px-5 pt-[18px]" : "min-h-0 overflow-y-auto px-4 pt-5",
+        )}
+      >
         <div className="flex w-full max-w-[680px] flex-col gap-3">
-          <SearchField
-            aria-label={t("search.field", { title: reading.book.title })}
-            placeholder={t("search.placeholder")}
-            role="combobox"
-            aria-expanded={hits.length > 0}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={active === null ? undefined : optionId(active)}
-            // Search opens to type a query in.
-            autoFocus
-            value={query}
-            onChange={(event) => changeQuery(event.target.value)}
-            onKeyDown={onKeyDown}
-          />
-          <p role="status" className="m-0 min-h-5 px-1 text-sm text-ink-2 tabular-nums">
+          {phone ? null : field}
+          <p
+            role="status"
+            className={cn(
+              "m-0 tabular-nums",
+              phone
+                ? hits.length > 0
+                  ? "font-hand text-[22px] text-orange-ink"
+                  : "sr-only"
+                : "min-h-5 px-1 text-sm text-ink-2",
+            )}
+          >
             {statusOf({ state, query })}
           </p>
-          <Empty state={state} />
+          <Empty state={state} phone={phone} />
           <ul
             ref={list}
             id={listId}
             role="listbox"
             aria-label={t("search.results")}
             hidden={hits.length === 0}
-            className="m-0 flex list-none flex-col gap-1 p-0"
+            className={cn("m-0 flex list-none flex-col p-0", !phone && "gap-1")}
           >
             {hits.map((hit, index) => (
               <li
@@ -186,8 +228,11 @@ export function BookSearch({
                 role="option"
                 aria-selected={index === active}
                 className={cn(
-                  "flex cursor-pointer flex-col gap-1 rounded-lg border-[1.5px] border-transparent bg-reader-chrome px-4 py-3 hover:bg-hover",
-                  index === active && "border-ink",
+                  "flex cursor-pointer flex-col gap-1 hover:bg-hover",
+                  phone
+                    ? "-mx-2 rounded-[10px] border-b border-line px-2 py-3"
+                    : "rounded-lg border-[1.5px] border-transparent bg-reader-chrome px-4 py-3",
+                  index === active && (phone ? "outline-2 outline-ink" : "border-ink"),
                 )}
                 onClick={() => onPick(hit)}
               >
@@ -196,9 +241,20 @@ export function BookSearch({
                     ? t("search.place", { chapter: hit.chapter, page: hit.page })
                     : t("search.page", { page: hit.page })}
                 </span>
-                <span className="text-[15px] leading-6">
+                <span
+                  className={
+                    phone ? "font-display text-base leading-normal" : "text-[15px] leading-6"
+                  }
+                >
                   {hit.before}
-                  <mark className="rounded-[2px] bg-[var(--reader-selection)] text-ink outline outline-[1.5px] outline-[var(--reader-selection-line)]">
+                  <mark
+                    className={cn(
+                      "rounded-[2px] text-ink",
+                      phone
+                        ? "bg-[var(--reader-selection)] px-px font-semibold"
+                        : "bg-[var(--reader-selection)] outline outline-[1.5px] outline-[var(--reader-selection-line)]",
+                    )}
+                  >
                     {hit.match}
                   </mark>
                   {hit.after}
@@ -235,7 +291,22 @@ function statusOf({ state, query }: { state: SearchState; query: string }): stri
 }
 
 /** The empty state before a query, and the hint when nothing matches. */
-function Empty({ state }: { state: SearchState }) {
+function Empty({ state, phone }: { state: SearchState; phone: boolean }) {
+  if (phone) {
+    const copy =
+      state.kind === "idle"
+        ? { heading: t("search.empty"), line: t("search.emptyLine") }
+        : state.kind === "found" && state.results.hits.length === 0
+          ? { heading: t("search.nothing"), line: t("search.noMatch") }
+          : null;
+    if (copy === null) return null;
+    return (
+      <div className="flex flex-col items-center gap-2 px-4 py-[60px] text-center">
+        <p className="m-0 font-hand text-[26px] text-ink">{copy.heading}</p>
+        <p className="m-0 text-[15px] leading-[1.45] text-ink-2">{copy.line}</p>
+      </div>
+    );
+  }
   const message =
     state.kind === "idle"
       ? t("search.empty")
