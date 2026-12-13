@@ -20,7 +20,7 @@ How far the run goes, from my wording. Bug, feature and chore all run the same s
 
 | Goal            | I get                               | My wording                                                       | Ends at                                 |
 | --------------- | ----------------------------------- | ---------------------------------------------------------------- | --------------------------------------- |
-| **investigate** | an answer in chat, with `path:line` | "why", "investigate", "look into"                                | plan's **Findings**; writes nothing     |
+| **investigate** | an answer in chat, with `path:line` | "how", "why", "investigate", "look into"                         | plan's **Findings**; writes nothing     |
 | **spec**        | a confirmed issue and the plan      | "plan", "spec", "write the ticket"; a request that names no goal | plan's gate; print `Next: /aidlc <KEY>` |
 | **merge**       | a merged PR                         | "fix", "build", "add", "change"; a bare issue; a resumed run     | babysit sees it merged                  |
 
