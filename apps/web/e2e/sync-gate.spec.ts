@@ -22,6 +22,7 @@ import {
   openDetail,
 } from "./library";
 import { distance, fromHex } from "./pixels";
+import { firstVisibleLine, visibleLines } from "./visible-lines";
 
 const TITLE = "Numbered Lines";
 
@@ -47,27 +48,6 @@ async function turnPage(page: Page) {
     await page.keyboard.press("ArrowRight");
     await expect(footer(page)).not.toHaveText(before, { timeout: 1_000 });
   }).toPass();
-}
-
-async function linesOnScreen(page: Page): Promise<number[]> {
-  try {
-    const area = await page.getByRole("main").boundingBox();
-    const frame = page.frames().findLast((candidate) => candidate.url().startsWith("blob:"));
-    const frameBox = await (await frame?.frameElement())?.boundingBox();
-    if (!area || !frame || !frameBox) return [];
-    const lines = await frame.evaluate(() =>
-      [...document.querySelectorAll("p[id^=line-]")].map((line) => ({
-        line: Number(line.id.slice("line-".length)),
-        // A line split across Screens has a box in each column it fills.
-        centres: [...line.getClientRects()].map((rect) => (rect.left + rect.right) / 2),
-      })),
-    );
-    const onScreen = (x: number) => frameBox.x + x > area.x && frameBox.x + x < area.x + area.width;
-    return lines.filter(({ centres }) => centres.some(onScreen)).map(({ line }) => line);
-  } catch {
-    // Empty while a section is swapped in.
-    return [];
-  }
 }
 
 async function bookmarkButton(page: Page) {
@@ -124,12 +104,17 @@ test(
     }
     const reached = await footerPage(desktop);
     expect(reached).toBeGreaterThanOrEqual(4);
-    const [first] = await linesOnScreen(desktop);
+    const first = await firstVisibleLine(desktop);
     // The phone's smaller Screen holding that place may start on the Page
     // before, which its footer then names (ADR-0002).
-    await expect.poll(() => linesOnScreen(phone), { timeout: 10_000 }).toContain(first);
-    const phonePage = await footerPage(phone);
-    expect([reached - 1, reached]).toContain(phonePage);
+    await expect
+      .poll(async () => (await visibleLines(phone)).map(({ n }) => n), { timeout: 10_000 })
+      .toContain(first);
+    let phonePage = 0;
+    await expect
+      .poll(async () => [reached - 1, reached].includes((phonePage = await footerPage(phone))))
+      .toBe(true);
+    await expectNoSeriousAxeIssues(phone);
 
     await phone.context().setOffline(true);
     const bookmark = await bookmarkButton(phone);
@@ -195,5 +180,6 @@ test(
       .toBeLessThan(3);
     await phone.goto("/notes");
     await expect(phone.getByRole("blockquote").filter({ hasText: "quick brown" })).toBeVisible();
+    await expectNoSeriousAxeIssues(phone);
   },
 );
