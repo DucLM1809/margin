@@ -44,8 +44,7 @@ const ACTION =
  * DesktopReaderSelect's popover over selected text or a tapped Highlight: the
  * Yellow, Green and Pink swatches, then Note (Edit note on a Highlight with
  * one), Copy and, for a Highlight, Delete. It sits above the text, or below
- * when there is no room above, kept inside the page frame. On phones it is
- * ReaderSelect's: an ink bar across the page frame.
+ * when there is no room above, kept inside the page frame.
  */
 export function HighlightPopover({
   frame,
@@ -60,7 +59,6 @@ export function HighlightPopover({
   /** The page frame the popover is placed in. */
   frame: RefObject<HTMLElement | null>;
   target: PopoverTarget;
-  /** The phone layout: ReaderSelect's ink bar instead of DesktopReaderSelect's card. */
   phone: boolean;
   /** Focus the first swatch: the text was selected with the keyboard. */
   takeFocus: boolean;
@@ -76,7 +74,6 @@ export function HighlightPopover({
   const [place, setPlace] = useState<{ left: number; right?: number; top: number } | null>(null);
   const { box, colour } = aboutTarget(target);
   const hasNote = target.kind === "highlight" && target.highlight.note !== null;
-  // On phones the actions share what the swatches leave.
   const action = cn(
     ACTION,
     phone ? "min-w-0 flex-1 px-1 text-on-ink hover:bg-ink-hover" : "text-ink hover:bg-hover",

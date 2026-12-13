@@ -23,8 +23,7 @@ type Settled = { kind: "found"; results: SearchResults } | { kind: "failed" };
 /**
  * DesktopReaderSearch (`/read/:id/search`): a field to search the open Book,
  * and its results, each with its chapter, Page and context. Choosing one, by
- * pointer or by arrow keys and Enter, jumps the reader to it. On phones it is
- * ReaderSearch: the field beside back on the page colour, results in rows.
+ * pointer or by arrow keys and Enter, jumps the reader to it.
  */
 export function BookSearch({
   reading,
@@ -35,7 +34,6 @@ export function BookSearch({
   onClose,
 }: {
   reading: ReadingBook;
-  /** The phone layout (ReaderSearch). */
   phone: boolean;
   /** The query search opens with, from the address. */
   initialQuery: string;

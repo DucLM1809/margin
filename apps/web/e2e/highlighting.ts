@@ -7,7 +7,7 @@ export const noteField = (page: Page, passage: string) =>
 /** The marker in the text that opens a passage's Note, below the margin columns' width. */
 export const noteMarker = (page: Page, passage: string) =>
   page.getByRole("button", { name: `Note on “${passage}”` });
-/** The sheet a Note is written and shown in, below the margin columns' width ("Note in the margin" on phones). */
+/** The sheet a Note is written and shown in, below the margin columns' width */
 export const noteSheet = (page: Page) =>
   page.getByRole("dialog", { name: /^Note( in the margin)?$/ });
 
@@ -135,10 +135,8 @@ export async function fillOver(page: Page, target: { line: number; words: string
 }
 
 /**
- * Hold a touch on a word of a numbered line long enough to select it, then,
- * with `to`, drag it on to other words before lifting. Playwright's
- * touchscreen only taps, so the pointer events are sent to the overlay over
- * the Book, where the reader takes its input (ADR-0003).
+ * Playwright's touchscreen only taps, so the pointer events are sent to the
+ * overlay over the Book, where the reader takes its input (ADR-0003).
  */
 export async function longPress(
   page: Page,

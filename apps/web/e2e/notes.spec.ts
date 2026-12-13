@@ -25,7 +25,6 @@ const noteField = (page: Page, passage: string) =>
   page.getByRole("textbox", { name: `Note on “${passage}”` });
 const noteMarker = (page: Page, passage: string) =>
   page.getByRole("button", { name: `Note on “${passage}”` });
-// The phone's is headed "Note in the margin" (ReaderSelect).
 const noteSheet = (page: Page) => page.getByRole("dialog", { name: /^Note( in the margin)?$/ });
 const toast = (page: Page) => page.getByRole("status").filter({ hasText: "Note saved to Notes" });
 
@@ -121,10 +120,7 @@ async function writeNote(
   await expect(noteField(page, words)).toBeHidden();
 }
 
-/**
- * Show a just saved Note with Edit note. On phones saving closes the sheet
- * (ReaderSelect), so its marker opens it again; elsewhere it stays shown.
- */
+/** On phones saving closes the sheet (ReaderSelect), so its marker opens it again. */
 async function showSavedNote(page: Page, passage: string) {
   if (!isDesktop(page)) await noteMarker(page, passage).click();
   await expect(page.getByRole("button", { name: "Edit note" })).toBeFocused();
@@ -305,7 +301,6 @@ test.describe("below the margin columns' width", () => {
   }) => {
     const lines = await linesOnScreen(page);
     await writeNote(page, { line: 3, words: "quick brown fox", note: "Marked in the text." });
-    // Writing it opened the sheet; it shows the Note once saved (on phones it closes).
     if (isDesktop(page)) {
       await expect(noteSheet(page)).toContainText("Marked in the text.");
       await noteSheet(page).getByRole("button", { name: "Close note" }).click();

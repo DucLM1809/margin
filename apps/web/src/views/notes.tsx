@@ -50,10 +50,6 @@ function passageOf(highlight: Highlight): string {
   return text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
 }
 
-/**
- * Where a note field is: a margin column (narrower, smaller text), the note
- * sheet, or the phone's note sheet (ReaderSelect: "Your note" in hand).
- */
 type NoteFieldForm = "margin" | "sheet" | "phone";
 
 /** The field a Note is written in, with Save (disabled while it is blank) and Cancel. */
@@ -394,11 +390,6 @@ export function NoteSheet({
   );
 }
 
-/**
- * ReaderSelect's note sheet, on phones: a modal sheet headed "Note in the
- * margin", the passage in its Highlight's colour, then the note field or the
- * Note with Edit note.
- */
 export function PhoneNoteSheet({
   highlight,
   open,

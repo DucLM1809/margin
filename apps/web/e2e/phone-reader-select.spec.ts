@@ -13,9 +13,6 @@ import {
 import { importAndOpen } from "./library";
 import { choose } from "./reading-controls";
 
-// The phone artboard ReaderSelect, below 768 px: the selection popover, the
-// note sheet and Note markers.
-
 const THEMES = ["Day", "Paper", "Night"] as const;
 const PASSAGE = { line: 3, words: "quick brown fox" };
 
@@ -28,7 +25,6 @@ async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
   await page.getByRole("button", { name: "Close text and theme" }).click();
 }
 
-/** Open the note sheet on a passage from the selection popover. */
 async function openNoteSheet(page: Page) {
   await dragOver(page, PASSAGE);
   await selectionBar(page).getByRole("button", { name: "Note", exact: true }).click();
@@ -58,7 +54,6 @@ test("the selection popover is an ink bar across the page frame: three swatches,
   }
   await expect(bar.getByRole("button", { name: "Note", exact: true })).toBeVisible();
   await expect(bar.getByRole("button", { name: "Copy" })).toBeVisible();
-  // The ink bar: light words on the ink.
   const colours = await bar.evaluate((element) => {
     const style = getComputedStyle(element);
     return { background: style.backgroundColor, ink: style.color };

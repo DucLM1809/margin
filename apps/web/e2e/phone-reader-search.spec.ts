@@ -3,9 +3,6 @@ import { expectNoSeriousAxeIssues } from "./axe";
 import { importAndOpen } from "./library";
 import { choose } from "./reading-controls";
 
-// The phone artboard ReaderSearch, below 768 px: Search in book as a
-// full-screen view, its empty and no-match states, and results in rows.
-
 const THEMES = ["Day", "Paper", "Night"] as const;
 
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search in book" });
@@ -36,7 +33,6 @@ test("search fills the screen, with the field beside back and the empty state un
   const box = await dialog.boundingBox();
   expect(box?.width).toBe(page.viewportSize()?.width);
   expect(box?.height).toBe(page.viewportSize()?.height);
-  // Back and the field share the top row.
   const back = await dialog.getByRole("button", { name: "Back to book" }).boundingBox();
   const fieldBox = await field(page).boundingBox();
   if (!back || !fieldBox) throw new Error("No back or field");
