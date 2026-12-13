@@ -1,3 +1,4 @@
+import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
@@ -232,6 +233,7 @@ test.describe("errors", () => {
 
     await heal(page);
     await page.getByRole("button", { name: "Try again" }).click();
+    await skipIntro(page);
 
     await expect(page).toHaveURL("/welcome");
     await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();

@@ -1,3 +1,4 @@
+import { skipIntro } from "./first-launch";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { chooseFilesButton, notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
@@ -54,6 +55,7 @@ const finishedHeading = (page: Page) =>
  */
 async function goOfflineAfterOneVisit(page: Page): Promise<string[]> {
   await page.goto("/");
+  await skipIntro(page);
   await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.context().setOffline(true);

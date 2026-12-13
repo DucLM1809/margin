@@ -1,3 +1,4 @@
+import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
@@ -241,6 +242,7 @@ for (const width of WIDTHS) {
 
     test("welcome", async ({ page }) => {
       await page.goto("/");
+      await skipIntro(page);
       await expect(page.getByRole("heading", { name: "Your books, read your way" })).toBeVisible();
       await expectPassesQualityChecks(page);
     });

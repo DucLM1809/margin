@@ -1,3 +1,4 @@
+import { skipIntro } from "./first-launch";
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { choose } from "./reading-controls";
@@ -70,6 +71,7 @@ test("after one online visit, the app imports and reads a Book with the network 
 }) => {
   // One online visit installs the app shell.
   await page.goto("/");
+  await skipIntro(page);
   await expect(page).toHaveURL("/welcome");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
