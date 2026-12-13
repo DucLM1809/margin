@@ -14,6 +14,7 @@ import {
 } from "../sync-display";
 import { FLOATING_TOAST, useToast } from "../use-toast";
 import { DeviceIcon } from "./device-icon";
+import { useNeedsNetwork } from "./offline-banner";
 
 /**
  * Settings' Sync section. Signed out, a way to sign in. Signed in, the
@@ -34,6 +35,7 @@ export function SyncSection({
 }) {
   // Outside the section, so its only status region is the Sync status.
   const [toast, setToast] = useToast();
+  const needsNetwork = useNeedsNetwork();
   return (
     <>
       <section aria-labelledby="sync" className="flex max-w-[460px] flex-col gap-4">
@@ -47,6 +49,9 @@ export function SyncSection({
             <p className="m-0 text-[15px] text-ink-2">{t("sync.signedOut")}</p>
             <Link
               to="/sign-in"
+              onClick={(event) => {
+                if (!needsNetwork()) event.preventDefault();
+              }}
               className={buttonVariants({ className: "self-start no-underline" })}
             >
               {t("sync.signIn")}
@@ -75,8 +80,10 @@ function SyncControls({
   const now = useNow();
   const [syncing, setSyncing] = useState(false);
   const text = syncStatusText({ status, now });
+  const needsNetwork = useNeedsNetwork();
 
   const syncNow = () => {
+    if (!needsNetwork()) return;
     setSyncing(true);
     // How it went shows in the status.
     void library
@@ -138,7 +145,10 @@ function DevicesList({
   const { load, reload, signOut } = useDevices(library);
   const [signingOut, setSigningOut] = useState<DeviceId | null>(null);
 
+  const needsNetwork = useNeedsNetwork();
+
   const signOutDevice = (device: AccountDevice) => {
+    if (!needsNetwork()) return;
     setSigningOut(device.id);
     void signOut(device)
       .then((outcome) =>

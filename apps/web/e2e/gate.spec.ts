@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
+import { chooseFilesButton, isDesktop } from "./app-layout";
 import { skipIntro } from "./first-launch";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
@@ -84,7 +84,13 @@ test("after one online visit, the app imports and reads a Book with the network 
 
   // Starting the installed app again, offline.
   await page.goto("/library");
-  await expect(offlineBanner(page)).toBeVisible();
+  // A phone raises the offline pop-up only for what needs the network.
+  if (isDesktop(page)) {
+    await expect(offlineBanner(page)).toBeVisible();
+  } else {
+    await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+    await expect(offlineBanner(page)).toHaveCount(0);
+  }
 
   // Import a fixture.
   const chooser = page.waitForEvent("filechooser");

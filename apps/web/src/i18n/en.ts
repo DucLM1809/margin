@@ -410,6 +410,8 @@ export const en = {
   "libraryError.title": "Your library didn’t load",
   "libraryError.body":
     "Margin couldn’t read your books from this device’s storage. Try again, or check Settings.",
+  "libraryError.phoneBody":
+    "Margin couldn’t read its saved books on this phone. Try again; if it keeps happening, restart the app.",
   "libraryError.tryAgain": "Try again",
   "libraryError.retrying": "Trying again",
   "libraryError.openSettings": "Open Settings",
@@ -417,6 +419,12 @@ export const en = {
   "offline.body": "Everything still works: your books and reading stay on this device.",
   "offline.stillOffline": "Still offline.",
   "offline.checkAgain": "Check again",
+  "offline.popUpTitle": "You’re offline",
+  "offline.popUpBody":
+    "Your books, highlights and notes still work. They sync when you’re back online.",
+  "offline.retry": "Retry",
+  "offline.checking": "Checking the connection",
+  "offline.checkingButton": "Checking",
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",

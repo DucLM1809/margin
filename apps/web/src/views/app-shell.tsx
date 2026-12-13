@@ -84,12 +84,15 @@ export function AppShell({
         className={cn(
           "min-w-0 pb-14",
           // The phone artboards' 20 px gutter.
-          desktop ? "flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)] pt-10" : "flex-1 px-5",
+          desktop
+            ? "flex-[999_1_560px] px-[clamp(16px,3.5vw,56px)] pt-10"
+            : "flex flex-1 flex-col px-5",
           !desktop && (band ? "pt-0" : "pt-10"),
         )}
       >
         {desktop || !band ? null : <div className="-mx-5 mb-6">{band}</div>}
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-8">
+        {/* Grows on a phone, so a screen can keep its main action at the foot. */}
+        <div className="mx-auto flex w-full max-w-[1180px] flex-1 flex-col gap-8">
           <OfflineBanner />
           <SignedOutNotice />
           {desktop ? band : null}

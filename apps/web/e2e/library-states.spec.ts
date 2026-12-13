@@ -1,95 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
-import { chooseFilesButton } from "./app-layout";
-import { importAndOpen, TIME_MACHINE } from "./library";
+import { chooseFilesButton, isDesktop } from "./app-layout";
+import { TIME_MACHINE } from "./library";
+import {
+  breakBookReads,
+  breakFileStorage,
+  continueCard,
+  deleteBookFiles,
+  heal,
+  holdBookReads,
+  lockReadingPositions,
+  release,
+  startReading,
+} from "./library-storage";
 import { skipIntro } from "./first-launch";
 
 const libraryHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Library" });
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
-const continueCard = (page: Page) => page.getByRole("region", { name: "Continue reading" });
 const loading = (page: Page) =>
   page.getByRole("status").filter({ hasText: "Loading your library" });
 const loadError = (page: Page) => page.getByRole("heading", { name: "Your library didn’t load" });
 const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText: "offline" });
-
-/** Import a Book, open it, and come back, so it shows as Continue reading. */
-async function startReading(page: Page) {
-  await importAndOpen(page, TIME_MACHINE);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
-  await expect(continueCard(page)).toBeVisible();
-}
-
-/**
- * Hold every read of the Books' Reading positions until the page gets a
- * "release-storage" event: an open read-write transaction on that store makes
- * the library's reads of it wait, as slow storage would. Runs in the page;
- * resolves once the hold is in place.
- */
-function lockReadingPositions() {
-  return new Promise<void>((resolve) => {
-    const request = indexedDB.open("margin");
-    request.onsuccess = () => {
-      let released = false;
-      window.addEventListener("release-storage", () => (released = true), { once: true });
-      const store = request.result
-        .transaction("readingPositions", "readwrite")
-        .objectStore("readingPositions");
-      // Keep the transaction alive with one request after another.
-      const keepAlive = () => {
-        if (!released) store.count().onsuccess = keepAlive;
-      };
-      keepAlive();
-      resolve();
-    };
-  });
-}
-
-/** From the next page load on, hold the library's reads of the Books until `release()`. */
-async function holdBookReads(page: Page) {
-  await page.addInitScript(`{
-      const held = (${lockReadingPositions.toString()})();
-      const getDirectory = navigator.storage.getDirectory.bind(navigator.storage);
-      // The library opens only once the hold is in place.
-      navigator.storage.getDirectory = async () => {
-        await held;
-        return getDirectory();
-      };
-    }`);
-  return { release: () => release(page) };
-}
-
-const heal = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("heal-storage")));
-
-const release = (page: Page) =>
-  page.evaluate(() => window.dispatchEvent(new Event("release-storage")));
-
-/** From the next page load on, every read of many records fails until the test heals storage. */
-async function breakBookReads(page: Page) {
-  await page.addInitScript(() => {
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- put back on the prototype below, so `this` stays a store.
-    const getAll = IDBObjectStore.prototype.getAll;
-    let broken = true;
-    window.addEventListener("heal-storage", () => (broken = false), { once: true });
-    IDBObjectStore.prototype.getAll = function (...args) {
-      if (broken) throw new DOMException("Storage failed (test)", "UnknownError");
-      return getAll.apply(this, args);
-    };
-  });
-}
-
-/** From the next page load on, the library's file storage fails to open until the test heals it. */
-async function breakFileStorage(page: Page) {
-  await page.addInitScript(() => {
-    const getDirectory = navigator.storage.getDirectory.bind(navigator.storage);
-    let broken = true;
-    window.addEventListener("heal-storage", () => (broken = false), { once: true });
-    navigator.storage.getDirectory = () =>
-      broken
-        ? Promise.reject(new DOMException("Storage failed (test)", "UnknownError"))
-        : getDirectory();
-  });
-}
 
 test.describe("loading", () => {
   test("skeletons in the library’s shape hold the layout until the Books appear", async ({
@@ -109,7 +41,9 @@ test.describe("loading", () => {
     const skeleton = page.getByTestId("continue-skeleton");
     await expect(skeleton).toBeVisible();
     await expect(skeleton.locator("[data-skeleton]").first()).toBeVisible();
-    await expect(page.getByTestId("chips-skeleton").locator("[data-skeleton]")).toHaveCount(5);
+    await expect(page.getByTestId("chips-skeleton").locator("[data-skeleton]")).toHaveCount(
+      isDesktop(page) ? 5 : 4,
+    );
     await expect(page.getByTestId("grid-skeleton")).toBeVisible();
     expect((await libraryHeading(page).boundingBox())?.y).toBe(loaded.headingTop);
     expect(await skeleton.boundingBox()).toEqual(loaded.band);
@@ -251,24 +185,11 @@ test.describe("errors", () => {
   });
 });
 
-/** Delete every Book's file from this Device's storage, as a browser clearing site data might. */
-async function deleteBookFiles(page: Page) {
-  await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    for await (const dir of root.values()) {
-      if (dir.kind !== "directory") continue;
-      for await (const file of dir.values()) {
-        if (file.kind === "file" && file.name.endsWith(".epub")) await dir.removeEntry(file.name);
-      }
-    }
-  });
-}
-
 const generalBookError = (page: Page) =>
   page.getByRole("heading", { level: 1, name: "Margin can’t open this book" });
 const removeFromLibrary = (page: Page) => page.getByRole("button", { name: "Remove from library" });
 
-test.describe("a Book that can’t be opened", () => {
+test.describe("a Book that can’t be opened", { tag: "@desktop" }, () => {
   test("a Book whose file is missing is named, and Remove takes it off until it is imported again", async ({
     page,
   }) => {
@@ -342,7 +263,7 @@ test.describe("a Book that can’t be opened", () => {
   });
 });
 
-test.describe("offline", () => {
+test.describe("offline", { tag: "@desktop" }, () => {
   test("going offline shows the banner, and coming back hides it", async ({ page, context }) => {
     await page.goto("/library");
     await expect(libraryHeading(page)).toBeVisible();

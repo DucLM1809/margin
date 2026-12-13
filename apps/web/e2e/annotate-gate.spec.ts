@@ -65,7 +65,13 @@ async function goOfflineAfterOneVisit(page: Page): Promise<string[]> {
   });
   // Starting the installed app again, offline.
   await page.goto("/library");
-  await expect(offlineBanner(page)).toBeVisible();
+  // A phone raises the offline pop-up only for what needs the network.
+  if (isDesktop(page)) {
+    await expect(offlineBanner(page)).toBeVisible();
+  } else {
+    await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
+    await expect(offlineBanner(page)).toHaveCount(0);
+  }
   return reachedForNetwork;
 }
 

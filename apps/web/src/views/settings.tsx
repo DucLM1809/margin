@@ -14,6 +14,7 @@ import {
   ReadingSampleLine,
   ReadingSettingsControls,
 } from "./reading-settings-controls";
+import { useNeedsNetwork } from "./offline-banner";
 import { SyncSection } from "./sync-section";
 
 /** Each Settings section's heading. */
@@ -140,6 +141,7 @@ function AccountSection({
 }) {
   const [toast, setToast] = useToast();
   const [signingOut, setSigningOut] = useState(false);
+  const needsNetwork = useNeedsNetwork();
 
   const signOut = () => {
     setSigningOut(true);
@@ -170,7 +172,13 @@ function AccountSection({
       ) : (
         <>
           <p className="m-0 text-[15px] text-ink-2">{t("settings.account.signedOutBody")}</p>
-          <Link to="/sign-in" className={buttonVariants({ className: "self-start no-underline" })}>
+          <Link
+            to="/sign-in"
+            onClick={(event) => {
+              if (!needsNetwork()) event.preventDefault();
+            }}
+            className={buttonVariants({ className: "self-start no-underline" })}
+          >
             {t("settings.account.signIn")}
           </Link>
         </>
@@ -229,7 +237,9 @@ function DeleteAccount({ library, onDeleted }: { library: Library; onDeleted: ()
     }
   };
 
+  const needsNetwork = useNeedsNetwork();
   const confirmDelete = () => {
+    if (!needsNetwork()) return;
     setDeletion("deleting");
     library
       .deleteAccount()

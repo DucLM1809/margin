@@ -2,6 +2,7 @@ import { buttonVariants } from "@margin/ui";
 import { Link } from "react-router";
 import { t } from "../i18n/t";
 import { useLibraryLoad } from "../library-context";
+import { useNeedsNetwork } from "./offline-banner";
 
 /**
  * Says so when this Device learned it was signed out from another Device:
@@ -10,6 +11,7 @@ import { useLibraryLoad } from "../library-context";
  */
 export function SignedOutNotice() {
   const load = useLibraryLoad();
+  const needsNetwork = useNeedsNetwork();
   const signedOutElsewhere =
     load.status === "open" && load.state.account.status === "signed-out-elsewhere";
   return (
@@ -20,6 +22,9 @@ export function SignedOutNotice() {
           <p className="m-0">{t("account.signedOutElsewhere")}</p>
           <Link
             to="/sign-in"
+            onClick={(event) => {
+              if (!needsNetwork()) event.preventDefault();
+            }}
             className={buttonVariants({ variant: "text", className: "h-9 no-underline" })}
           >
             {t("account.signInAgain")}

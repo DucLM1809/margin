@@ -530,7 +530,22 @@ for (const width of WIDTHS) {
       await importBooks(page, [TIME_MACHINE]);
       await page.getByRole("link", { name: "Go to library" }).click();
       await context.setOffline(true);
-      await expect(page.getByRole("status").filter({ hasText: "offline" })).toBeVisible();
+      if (!isDesktop(page)) {
+        // A phone shows the offline pop-up once something needs the network.
+        await page
+          .getByRole("navigation", { name: "Main" })
+          .getByRole("link", { name: "Settings" })
+          .click();
+        await page
+          .getByRole("region", { name: "Sync" })
+          .getByRole("link", { name: "Sign in" })
+          .click();
+      }
+      const offline = page.getByRole("status").filter({ hasText: "offline" });
+      await expect(offline).toBeVisible();
+      await offline.evaluate((element) =>
+        Promise.all(element.getAnimations().map((animation) => animation.finished)),
+      );
       await expectPassesQualityChecks(page);
     });
   });
