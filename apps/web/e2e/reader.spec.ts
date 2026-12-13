@@ -295,7 +295,7 @@ test("a Book whose file is gone shows why and offers Back to library", async ({ 
   ).toBeVisible();
   await expect(page.getByText("Its file is no longer on this device")).toBeVisible();
   await expectNoSeriousAxeIssues(page);
-  await page.getByRole("link", { name: "Back to library" }).click();
+  await page.getByRole("link", { name: "Back to library" }).last().click();
   await expect(page).toHaveURL("/library");
 });
 
@@ -323,7 +323,7 @@ test("a Book whose file won't render shows it is damaged", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText("Its file is damaged")).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove from library" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to library" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to library" }).last()).toBeVisible();
 });
 
 test("an unknown Book shows the book-error state", async ({ page }) => {
@@ -331,7 +331,7 @@ test("an unknown Book shows the book-error state", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "Margin can’t open this book" })).toBeVisible();
   await expect(page.getByText("It isn’t in your library")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to library" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to library" }).last()).toBeVisible();
 });
 
 // NFR-02 over the whole real fixture set, the 1 MB Conrad included.
