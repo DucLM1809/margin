@@ -47,6 +47,7 @@ import {
   MarginNote,
   NoteMarker,
   NoteSheet,
+  PhoneNoteSheet,
   type MarginSide,
   type NoteActions,
   type OpenNote,
@@ -619,6 +620,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             // The column shows the Note anyway; Edit note takes the focus.
             setOpenNote(null);
             setFocusNote(highlight.id);
+          } else if (phone) {
+            // ReaderSelect: the sheet goes, leaving its marker (which takes the focus) and the toast.
+            setOpenNote(null);
+            setFocusNote(highlight.id);
           } else {
             setOpenNote({ mode: "reading", highlightId: highlight.id });
           }
@@ -924,6 +929,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             key={highlight.id}
             highlight={highlight}
             at={marker}
+            focus={focusNote === highlight.id}
             onOpen={() => showNote({ mode: "reading", highlightId: highlight.id })}
           />,
         ],
@@ -933,9 +939,10 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // passage isn't on the Screen showing.
   const noteInSheet = openNote && !inMargin(openNote.highlightId) ? openNote : null;
   const sheetHighlight = noteInSheet ? highlightById(noteInSheet.highlightId) : undefined;
+  const SheetForNote = phone ? PhoneNoteSheet : NoteSheet;
   const noteSheet =
     noteInSheet && sheetHighlight ? (
-      <NoteSheet
+      <SheetForNote
         key={sheetHighlight.id}
         highlight={sheetHighlight}
         open={noteInSheet}
@@ -1083,6 +1090,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <HighlightPopover
           frame={pageFrame}
           target={popover}
+          phone={phone}
           takeFocus={popoverFocus}
           onPick={(colour) => void pickColour(colour)}
           onNote={() => void noteFromPopover()}
@@ -1137,6 +1145,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       {searching ? (
         <BookSearch
           reading={reading}
+          phone={phone}
           initialQuery={searchParams.get(QUERY_PARAM) ?? ""}
           onQueryChange={changeQuery}
           onPick={pickResult}

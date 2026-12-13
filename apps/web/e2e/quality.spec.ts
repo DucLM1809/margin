@@ -8,12 +8,13 @@ import {
   highlight,
   highlightBar,
   noteField,
+  noteMarker,
   selectionBar,
   swatch,
   tap,
 } from "./highlighting";
 import { NUMBERED } from "./library";
-import { chooseFilesButton, DESKTOP_MIN_WIDTH } from "./app-layout";
+import { chooseFilesButton, DESKTOP_MIN_WIDTH, isDesktop } from "./app-layout";
 import { skipIntro } from "./first-launch";
 
 // The cross-cutting quality checks over every screen, sheet and popover in
@@ -421,6 +422,8 @@ for (const width of WIDTHS) {
 
       await noteField(page, "quick brown fox").fill("Every letter, once.");
       await page.getByRole("button", { name: "Save" }).click();
+      // On phones saving closes the sheet; the marker opens it again.
+      if (!isDesktop(page)) await noteMarker(page, "quick brown fox").click();
       await expect(page.getByRole("button", { name: "Edit note" })).toBeVisible();
       await expectPassesQualityChecks(page);
     });

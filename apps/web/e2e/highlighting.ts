@@ -7,8 +7,9 @@ export const noteField = (page: Page, passage: string) =>
 /** The marker in the text that opens a passage's Note, below the margin columns' width. */
 export const noteMarker = (page: Page, passage: string) =>
   page.getByRole("button", { name: `Note on “${passage}”` });
-/** The sheet a Note is written and shown in, below the margin columns' width. */
-export const noteSheet = (page: Page) => page.getByRole("dialog", { name: "Note" });
+/** The sheet a Note is written and shown in, below the margin columns' width */
+export const noteSheet = (page: Page) =>
+  page.getByRole("dialog", { name: /^Note( in the margin)?$/ });
 
 export const selectionBar = (page: Page) => page.getByRole("toolbar", { name: "Selected text" });
 export const highlightBar = (page: Page) => page.getByRole("toolbar", { name: "Highlight" });
@@ -131,4 +132,28 @@ export async function fillOver(page: Page, target: { line: number; words: string
   const ink = fromHex(await token(page, "--reader-ink"));
   const pixels = await pixelsIn(page, await wordsBox(page, target));
   return dominant(pixels.filter((pixel) => distance(pixel, ink) > 60));
+}
+
+/**
+ * Playwright's touchscreen only taps, so the pointer events are sent to the
+ * overlay over the Book, where the reader takes its input (ADR-0003).
+ */
+export async function longPress(
+  page: Page,
+  { line, words, to }: { line: number; words: string; to?: string },
+) {
+  const centre = async (target: string) => {
+    const box = await wordsBox(page, { line, words: target });
+    return { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+  };
+  const overlay = page.getByRole("button", { name: "Hide reader controls" });
+  const touch = { pointerType: "touch", pointerId: 7, isPrimary: true, bubbles: true };
+  const start = await centre(words);
+  const end = to === undefined ? start : await centre(to);
+
+  await overlay.dispatchEvent("pointerdown", { ...touch, ...start });
+  await page.waitForTimeout(700);
+  if (to !== undefined) await overlay.dispatchEvent("pointermove", { ...touch, ...end });
+  await overlay.dispatchEvent("pointerup", { ...touch, ...end });
+  await overlay.dispatchEvent("click", { ...end, detail: 1, bubbles: true });
 }

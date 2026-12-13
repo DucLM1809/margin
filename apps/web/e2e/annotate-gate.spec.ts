@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { chooseFilesButton, notesLink } from "./app-layout";
+import { chooseFilesButton, isDesktop, notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -153,9 +153,12 @@ test("with the pointer: highlight, write a Note, find, export, search and finish
   await noteField(page, PASSAGE).fill(NOTE);
   await page.getByRole("button", { name: "Save" }).click();
   await expect(noteSaved(page)).toBeVisible();
-  // Below the margin columns' width, the sheet the Note was written in shows it.
-  await expect(noteSheet(page)).toContainText(NOTE);
-  await noteSheet(page).getByRole("button", { name: "Close note" }).click();
+  // Below the margin columns' width, the sheet the Note was written in shows
+  // it; on phones saving closes it (ReaderSelect).
+  if (isDesktop(page)) {
+    await expect(noteSheet(page)).toContainText(NOTE);
+    await noteSheet(page).getByRole("button", { name: "Close note" }).click();
+  }
   await expect(noteSheet(page)).toBeHidden();
 
   // Reload: the Highlight is drawn at its text, and its Note opens from its marker.
@@ -249,8 +252,10 @@ test("keyboard only: highlight, write a Note, find, export, search and finish, o
   await page.keyboard.type(NOTE);
   await tabToAndEnter(page.getByRole("button", { name: "Save" }));
   await expect(noteSaved(page)).toBeVisible();
-  await expect(noteSheet(page)).toContainText(NOTE);
-  await page.keyboard.press("Escape");
+  if (isDesktop(page)) {
+    await expect(noteSheet(page)).toContainText(NOTE);
+    await page.keyboard.press("Escape");
+  }
   await expect(noteSheet(page)).toBeHidden();
 
   // Reload: the Highlight is drawn at its text, and its Note opens from its marker.
