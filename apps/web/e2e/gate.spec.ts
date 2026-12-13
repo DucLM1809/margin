@@ -4,21 +4,16 @@ import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { skipIntro } from "./first-launch";
+import { footer, footerPage } from "./reader-page";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 
-const footer = (page: Page) => page.getByRole("contentinfo");
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText: "offline" });
 const textAndTheme = (page: Page) => page.getByRole("dialog", { name: "Text and theme" });
-
-/** The Page number the footer shows. */
-async function footerPage(page: Page): Promise<number> {
-  return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
-}
 
 /** What the reader announces for the Screen showing: it changes with every Page turn. */
 const announcement = (page: Page) => page.getByRole("status").filter({ hasText: /^Page \d+ of/ });

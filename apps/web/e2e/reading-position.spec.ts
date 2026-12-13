@@ -1,22 +1,17 @@
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { NUMBERED, TIME_MACHINE, NO_COVER, importBooks, openBook } from "./library";
+import { footer, footerPage } from "./reader-page";
 
 async function backToLibrary(page: Page) {
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(page).toHaveURL("/library");
 }
 
-const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");
 const continueCard = (page: Page) => page.getByRole("region", { name: "Continue reading" });
 const bookCard = (page: Page, title: string) =>
   page.getByRole("list", { name: "Books" }).getByRole("listitem").filter({ hasText: title });
-
-/** The Page number the footer shows. */
-async function footerPage(page: Page): Promise<number> {
-  return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
-}
 
 /** The iframe holding the Book's current section. */
 async function bookFrame(page: Page): Promise<Frame> {

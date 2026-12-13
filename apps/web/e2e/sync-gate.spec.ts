@@ -1,7 +1,7 @@
-import { devices, expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle } from "./book-detail-page";
-import { newDevice, signIn } from "./devices";
+import { phoneAndDesktop } from "./devices";
 import {
   dragOver,
   fillOver,
@@ -11,7 +11,6 @@ import {
   selectionBar,
   token,
 } from "./highlighting";
-import { newAddress } from "./mail-sink";
 import {
   bookCards,
   importAndOpen,
@@ -23,32 +22,11 @@ import {
 } from "./library";
 import { distance, fromHex } from "./pixels";
 import { firstVisibleLine, visibleLines } from "./visible-lines";
+import { footer, footerPage, turnPage } from "./reader-page";
 
 const TITLE = "Numbered Lines";
 
-const footer = (page: Page) => page.getByRole("contentinfo");
 const otherDevices = (page: Page) => page.getByRole("region", { name: "On your other devices" });
-
-async function newPhone(browser: Browser, baseURL: string) {
-  const context = await browser.newContext({
-    ...devices["Pixel 7"],
-    viewport: { width: 390, height: 844 },
-    baseURL,
-  });
-  return context.newPage();
-}
-
-async function footerPage(page: Page): Promise<number> {
-  return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
-}
-
-async function turnPage(page: Page) {
-  const before = (await footer(page).textContent()) ?? "";
-  await expect(async () => {
-    await page.keyboard.press("ArrowRight");
-    await expect(footer(page)).not.toHaveText(before, { timeout: 1_000 });
-  }).toPass();
-}
 
 async function bookmarkButton(page: Page) {
   const show = page.getByRole("button", { name: "Show reader controls" });
@@ -62,11 +40,7 @@ test(
   async ({ browser, baseURL }) => {
     // Both Devices are made here; the phone project has nothing more to add.
     if (!baseURL) throw new Error("No baseURL");
-    const email = newAddress();
-    const phone = await newPhone(browser, baseURL);
-    const desktop = await newDevice({ browser, baseURL });
-    await signIn(phone, email);
-    await signIn(desktop, email);
+    const { phone, desktop } = await phoneAndDesktop({ browser, baseURL });
     await importAndOpen(desktop);
     await importAndOpen(phone);
     await expect(footer(desktop)).toContainText("Page 1 of 24");
@@ -120,7 +94,7 @@ test(
     const bookmark = await bookmarkButton(phone);
     await bookmark.click();
     await expect(bookmark).toHaveAttribute("aria-pressed", "true");
-    await phone.goto("/library");
+    await phone.getByRole("banner").getByRole("link", { name: "Library", exact: true }).click();
     await openDetail(phone, TITLE);
     await favoriteToggle(phone, { title: TITLE, favorite: false }).click();
     await expect(favoriteToggle(phone, { title: TITLE, favorite: true })).toBeVisible();
@@ -140,6 +114,8 @@ test(
     await expect(bookmarks).toHaveCount(1, { timeout: 15_000 });
     await expect(bookmarks).toContainText(`Page ${phonePage}`);
     await expectNoSeriousAxeIssues(desktop);
+    await phone.context().close();
+    await desktop.context().close();
   },
 );
 
@@ -148,11 +124,7 @@ test(
   { tag: "@desktop" },
   async ({ browser, baseURL }) => {
     if (!baseURL) throw new Error("No baseURL");
-    const email = newAddress();
-    const phone = await newPhone(browser, baseURL);
-    const desktop = await newDevice({ browser, baseURL });
-    await signIn(phone, email);
-    await signIn(desktop, email);
+    const { phone, desktop } = await phoneAndDesktop({ browser, baseURL });
     await importBooks(phone, NO_COVER);
     await importAndOpen(desktop);
     await highlight(desktop, { line: 2, words: "quick brown", colour: "Green" });
@@ -181,5 +153,7 @@ test(
     await phone.goto("/notes");
     await expect(phone.getByRole("blockquote").filter({ hasText: "quick brown" })).toBeVisible();
     await expectNoSeriousAxeIssues(phone);
+    await phone.context().close();
+    await desktop.context().close();
   },
 );

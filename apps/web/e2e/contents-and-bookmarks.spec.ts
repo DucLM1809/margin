@@ -3,8 +3,8 @@ import { expect, test, type Frame, type Page } from "@playwright/test";
 import { isWide, settled } from "./reader-layout";
 import { isDesktop } from "./app-layout";
 import { importAndOpen } from "./library";
+import { footer, footerPage } from "./reader-page";
 
-const footer = (page: Page) => page.getByRole("contentinfo");
 const readerArea = (page: Page) => page.getByRole("main");
 const contents = (page: Page) => page.getByRole("dialog", { name: "Contents" });
 const chapters = (page: Page) =>
@@ -25,11 +25,6 @@ async function openBookmarks(page: Page) {
     .getByRole("group", { name: "Show" })
     .getByRole("button", { name: "Bookmarks" })
     .click();
-}
-
-/** The Page number the footer shows. */
-async function footerPage(page: Page): Promise<number> {
-  return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
 }
 
 /** The Page of each saved Reading position, read straight from the library's storage. */
