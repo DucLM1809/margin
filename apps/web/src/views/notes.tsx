@@ -311,14 +311,22 @@ const MARKER_SIZE = 24;
 export function NoteMarker({
   highlight,
   at,
+  focus,
   onOpen,
 }: {
   highlight: Highlight;
   at: Point;
+  /** Take the focus: its Note was just saved from the phone's note sheet, which closed. */
+  focus: boolean;
   onOpen: () => void;
 }) {
+  const marker = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focus) marker.current?.focus();
+  }, [focus]);
   return (
     <button
+      ref={marker}
       type="button"
       aria-label={t("note.on", { passage: passageOf(highlight) })}
       style={{

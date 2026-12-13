@@ -117,6 +117,7 @@ test("saving a Note closes the sheet with a toast, and its marker opens it again
 
   await expect(noteSheet(page)).toBeHidden();
   await expect(page.getByText("Note saved to Notes")).toBeVisible();
+  await expect(noteMarker(page, "quick brown fox")).toBeFocused();
 
   await noteMarker(page, "quick brown fox").click();
   await expect(noteSheet(page)).toContainText("Gossip as a law of nature.");

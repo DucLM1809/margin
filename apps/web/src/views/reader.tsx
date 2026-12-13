@@ -621,8 +621,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             setOpenNote(null);
             setFocusNote(highlight.id);
           } else if (phone) {
-            // ReaderSelect: the sheet goes, leaving its marker and the toast.
+            // ReaderSelect: the sheet goes, leaving its marker (which takes the focus) and the toast.
             setOpenNote(null);
+            setFocusNote(highlight.id);
           } else {
             setOpenNote({ mode: "reading", highlightId: highlight.id });
           }
@@ -928,6 +929,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             key={highlight.id}
             highlight={highlight}
             at={marker}
+            focus={focusNote === highlight.id}
             onOpen={() => showNote({ mode: "reading", highlightId: highlight.id })}
           />,
         ],

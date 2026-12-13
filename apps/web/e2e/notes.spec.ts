@@ -261,8 +261,11 @@ test.describe("at any width", () => {
     await page.keyboard.press("Enter");
 
     await expect(toast(page)).toBeVisible();
-    if (isDesktop(page))
-      await expect(page.getByRole("button", { name: "Edit note" })).toBeFocused();
+    await expect(
+      isDesktop(page)
+        ? page.getByRole("button", { name: "Edit note" })
+        : noteMarker(page, "quick brown fox"),
+    ).toBeFocused();
     await expect
       .poll(async () => (await savedHighlights(page)).map(({ note }) => note))
       .toEqual(["Typed, not tapped."]);
