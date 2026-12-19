@@ -491,6 +491,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           const now = Date.now();
           const restored: BookRecord = {
             ...record,
+            // Its file, imported here, is an EPUB, whatever kind another Device said.
+            kind: "epub",
             cover: facts.cover ? { kind: "image" } : generatedCover(facts.contentHash),
             coverType: facts.cover?.type ?? null,
             presence: { kind: "here" },
