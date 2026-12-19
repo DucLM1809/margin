@@ -351,16 +351,20 @@ export async function startSync({
     const response = await readAnswer({ answer, schema: PushResponse });
     if (response.status !== "read") return response.outcome;
     const changes = await write(() =>
-      db.transaction("rw", [db.settings, ...tablesNamingBooks(db)], async () => {
-        const applied = await applyFromServer({
-          db,
-          deviceId,
-          bookIds: response.value.bookIds,
-          records: response.value,
-        });
-        await db.outbox.bulkDelete(units.map(({ seq }) => seq));
-        return applied;
-      }),
+      db.transaction(
+        "rw",
+        [db.settings, db.unreadLocations, ...tablesNamingBooks(db)],
+        async () => {
+          const applied = await applyFromServer({
+            db,
+            deviceId,
+            bookIds: response.value.bookIds,
+            records: response.value,
+          });
+          await db.outbox.bulkDelete(units.map(({ seq }) => seq));
+          return applied;
+        },
+      ),
     );
     notify(changes);
     return { status: "synced" };
@@ -379,27 +383,31 @@ export async function startSync({
       const page = await readAnswer({ answer, schema: PullResponse });
       if (page.status !== "read") return page.outcome;
       const changes = await write(() =>
-        db.transaction("rw", [db.settings, ...tablesNamingBooks(db)], async () => {
-          // Signed in again while this page was on its way: it is the old Device's.
-          const stored = await storedSyncState(db);
-          if (stored?.deviceId !== deviceId) return null;
-          const applied = await applyFromServer({
-            db,
-            deviceId,
-            bookIds: [],
-            records: page.value,
-          });
-          await db.settings.put({
-            key: "sync",
-            value: {
-              ...stored,
-              cursor: page.value.cursor,
-              highlightsAndBookmarksSent: true,
-              booksOnDeviceSent: true,
-            } satisfies SyncState,
-          });
-          return applied;
-        }),
+        db.transaction(
+          "rw",
+          [db.settings, db.unreadLocations, ...tablesNamingBooks(db)],
+          async () => {
+            // Signed in again while this page was on its way: it is the old Device's.
+            const stored = await storedSyncState(db);
+            if (stored?.deviceId !== deviceId) return null;
+            const applied = await applyFromServer({
+              db,
+              deviceId,
+              bookIds: [],
+              records: page.value,
+            });
+            await db.settings.put({
+              key: "sync",
+              value: {
+                ...stored,
+                cursor: page.value.cursor,
+                highlightsAndBookmarksSent: true,
+                booksOnDeviceSent: true,
+              } satisfies SyncState,
+            });
+            return applied;
+          },
+        ),
       );
       if (changes === null) return { status: "signed-out" };
       notify(changes);
@@ -1287,13 +1295,8 @@ async function applyPosition({
   return [{ kind: "reading-position", bookId, cfi }];
 }
 
-/** A location this version of Margin reads: one in an EPUB. */
 const EpubLocation = z.object({ kind: z.literal("epub"), cfi: z.string() });
 
-/**
- * The CFI of a pulled location, or null for a kind this version can't read
- * (a PDF location, say), which is kept as received instead.
- */
 function cfiOf(location: SyncedReadingPosition["location"]): string | null {
   const epub = EpubLocation.safeParse(location);
   return epub.success ? epub.data.cfi : null;
@@ -1372,7 +1375,6 @@ function newHighlightRecord({
   deviceId,
 }: {
   highlight: SyncedHighlight;
-  /** Its EPUB location's CFI. */
   cfi: string;
   deviceId: DeviceId;
 }): HighlightRecord | null {

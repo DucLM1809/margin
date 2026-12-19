@@ -25,6 +25,7 @@ import {
   type SyncedReadingPosition,
   SyncedReadingSetting,
 } from "@margin/core/api";
+import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import { z } from "zod";
 import type { AccessClaims } from "../auth/access-token";
@@ -511,17 +512,14 @@ async function withDeviceKinds({
  */
 type WithBareCfi<Synced> = Synced & { cfi?: string };
 
-/** A location as it is stored: an EPUB one's CFI in `cfi`, any other kind whole in `location`. */
 function locationColumns(location: SyncedLocation | SyncedRange) {
   return location.kind === "epub"
     ? { cfi: location.cfi, location: Prisma.DbNull }
     : { cfi: null, location };
 }
 
-/** Any location the API takes (each was checked when pushed). */
 const StoredLocation = z.union([SyncedLocation, SyncedRange]);
 
-/** A stored location as it syncs, with an EPUB one's CFI bare beside it. */
 function syncedLocation(stored: { cfi: string | null; location: Prisma.JsonValue }): {
   location: SyncedLocation | SyncedRange;
   cfi?: string;
@@ -562,8 +560,7 @@ function isStored({
   return (
     position.updatedAt === as.updatedAt.getTime() &&
     position.deviceId === as.deviceId &&
-    // Both parsed by one schema, so their keys come in one order.
-    JSON.stringify(position.location) === JSON.stringify(syncedLocation(as).location)
+    isDeepStrictEqual(position.location, syncedLocation(as).location)
   );
 }
 

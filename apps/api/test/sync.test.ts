@@ -1187,7 +1187,6 @@ describe("a location", () => {
     end: { page: 8, offset: 40 },
   } as const;
 
-  /** A Book with a Reading position, a Highlight and a Bookmark in a PDF, as a Device pushes them. */
   function inPdf() {
     const pdf = book();
     return {

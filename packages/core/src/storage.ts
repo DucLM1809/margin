@@ -162,10 +162,8 @@ export type SettingRecord =
   | { key: "syncSwitch"; value: unknown };
 
 /**
- * A Reading position, Highlight or Bookmark pulled with a location this
- * version of Margin can't read (a PDF location, say), kept as received so a
- * later version can show it. Never shown, never pushed. `id` is the
- * Highlight's or Bookmark's, or the Book's for a Reading position.
+ * A record pulled with a location this version can't read, kept so a later
+ * version can show it. `id` is the Book's for a Reading position.
  */
 export type UnreadLocationRecord =
   | { entity: "readingPosition"; id: string; record: SyncedReadingPosition }
@@ -434,15 +432,7 @@ export async function changeBookId({
 
 /** The tables `changeBookId` writes. */
 export function tablesNamingBooks(db: MarginDatabase) {
-  return [
-    db.books,
-    db.bookTexts,
-    db.readingPositions,
-    db.bookmarks,
-    db.highlights,
-    db.unreadLocations,
-    db.outbox,
-  ];
+  return [db.books, db.bookTexts, db.readingPositions, db.bookmarks, db.highlights, db.outbox];
 }
 
 /** Give each chapter of a stored BookTextRecord without a start the CFI of its start Page. */

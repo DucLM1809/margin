@@ -106,7 +106,6 @@ export const PushedBookChange = z.discriminatedUnion("field", [
 ]);
 export type PushedBookChange = z.infer<typeof PushedBookChange>;
 
-/** The longest CFI a Reading position, Highlight or Bookmark syncs with. */
 const CFI_LIMIT = 10_000;
 
 /** A Page and a character offset in that Page's text (CONTEXT.md, PDF location). */
@@ -139,16 +138,10 @@ export const SyncedRange = z.discriminatedUnion("kind", [
 ]);
 export type SyncedRange = z.infer<typeof SyncedRange>;
 
-/**
- * A location as a pull hands it over: any kind, kept whole. A Device keeps
- * the kinds it can't read as received, and never shows or pushes them.
- */
+/** Any kind, kept whole, so a Device keeps the kinds it can't read as received. */
 const PulledLocation = z.looseObject({ kind: z.string() });
 
-/**
- * `schema`, also taking a record as Devices before locations send it: a bare
- * `cfi` and no `location`, which is a place in an EPUB.
- */
+/** Also takes a record as Devices before locations send it: a bare EPUB `cfi`, no `location`. */
 function withBareCfi<Schema extends z.ZodType>(schema: Schema) {
   return z.preprocess(
     (record) =>
@@ -159,10 +152,6 @@ function withBareCfi<Schema extends z.ZodType>(schema: Schema) {
   );
 }
 
-/**
- * A Reading position as a Device pushes it: one per Book, the newest wins
- * (ties go to the larger Device id). `updatedAt` is when it was recorded.
- */
 const ReadingPositionFields = z.object({
   bookId: z.uuid(),
   /** Where the first character on the Screen is. */
@@ -173,6 +162,10 @@ const ReadingPositionFields = z.object({
   fraction: z.number().min(0).max(1),
   updatedAt: Time,
 });
+/**
+ * A Reading position as a Device pushes it: one per Book, the newest wins
+ * (ties go to the larger Device id). `updatedAt` is when it was recorded.
+ */
 export const PushedReadingPosition = withBareCfi(ReadingPositionFields);
 export type PushedReadingPosition = z.infer<typeof PushedReadingPosition>;
 
@@ -205,15 +198,6 @@ export const SyncedHighlightPlace = z.object({
   chapter: z.number().int().positive().nullable(),
 });
 
-/**
- * A Highlight as a Device pushes it: its id (made on the Device that made
- * it), its Book, its text range, and where it is in the Book when the Device
- * placed it, so Devices without the Book's text can show its Page and
- * chapter. Its colour and Note as they are now are kept only by an Account
- * that doesn't know the Highlight yet, as changed on no Device; changes to
- * them travel as `PushedHighlightChange`s. A deleted one carries when it was
- * deleted: a deletion wins over any change, whatever the times.
- */
 const HighlightFields = z.object({
   id: z.uuid(),
   bookId: z.uuid(),
@@ -225,6 +209,15 @@ const HighlightFields = z.object({
   place: SyncedHighlightPlace.nullable(),
   deletedAt: Time.nullable(),
 });
+/**
+ * A Highlight as a Device pushes it: its id (made on the Device that made
+ * it), its Book, its text range, and where it is in the Book when the Device
+ * placed it, so Devices without the Book's text can show its Page and
+ * chapter. Its colour and Note as they are now are kept only by an Account
+ * that doesn't know the Highlight yet, as changed on no Device; changes to
+ * them travel as `PushedHighlightChange`s. A deleted one carries when it was
+ * deleted: a deletion wins over any change, whatever the times.
+ */
 export const PushedHighlight = withBareCfi(HighlightFields);
 export type PushedHighlight = z.infer<typeof PushedHighlight>;
 
@@ -257,10 +250,6 @@ export const PushedHighlightChange = z.discriminatedUnion("field", [
 ]);
 export type PushedHighlightChange = z.infer<typeof PushedHighlightChange>;
 
-/**
- * A Bookmark as a Device pushes it: nothing about it changes once made, but
- * deleting it, which carries when it was deleted and wins whatever the times.
- */
 const BookmarkFields = z.object({
   id: z.uuid(),
   bookId: z.uuid(),
@@ -270,6 +259,10 @@ const BookmarkFields = z.object({
   createdAt: Time,
   deletedAt: Time.nullable(),
 });
+/**
+ * A Bookmark as a Device pushes it: nothing about it changes once made, but
+ * deleting it, which carries when it was deleted and wins whatever the times.
+ */
 export const PushedBookmark = withBareCfi(BookmarkFields);
 export type PushedBookmark = z.infer<typeof PushedBookmark>;
 
