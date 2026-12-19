@@ -38,8 +38,23 @@ export type ReadOn =
    */
   | { kind: "other-device"; deviceKind: DeviceKind | null };
 
-/** A Book in the user's library (see CONTEXT.md). */
-export interface Book {
+/**
+ * A Book in the user's library (see CONTEXT.md): an EPUB this version reads,
+ * or one of a kind it can't open.
+ */
+export type Book = EpubBook | UnsupportedBook;
+
+/** An EPUB Book: the one kind of Book this version of Margin opens. */
+export type EpubBook = BookFacts & { kind: "epub" };
+
+/**
+ * A Book of a kind this version of Margin can't open (a PDF, or a later
+ * version's kind), known from Sync: listed, but never handed to the reader.
+ */
+export type UnsupportedBook = BookFacts & { kind: "unsupported" };
+
+/** What every Book has, whatever its kind. */
+interface BookFacts {
   id: string;
   /** SHA-256 of the EPUB file, lowercase hex: the Book's identity across Devices. */
   contentHash: string;

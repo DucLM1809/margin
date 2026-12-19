@@ -436,6 +436,7 @@ export const en = {
     "Its file is no longer on this device. Import the EPUB again to keep reading.",
   "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
   "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
+  "book.unsupported": "Update Margin to open this Book.",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1302,6 +1302,88 @@ describe("A Book's kind", () => {
   });
 });
 
+describe("A Book of a kind this version can't open", () => {
+  /** A phone on an Account where a later version of Margin pushed a PDF it holds. */
+  async function pdfFromLaterVersion() {
+    const email = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, email);
+    const later = await laterDevice(email);
+    const pdf = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse("f".repeat(64)),
+      kind: "pdf" as const,
+      title: "A PDF",
+      author: "Ann Author",
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    await later.push({ books: [pdf], booksOnDevice: [{ bookId: pdf.id, held: true }] });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    return { phone, later, pdf };
+  }
+
+  it("is listed in the library with its title, author and Generated cover, not among the Books on other Devices", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+
+    const [listed, ...others] = await phone.library.books();
+
+    expect(others).toEqual([]);
+    expect(listed).toMatchObject({
+      id: pdf.id,
+      kind: "unsupported",
+      title: "A PDF",
+      author: "Ann Author",
+      cover: { kind: "generated" },
+    });
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("can be made a Favorite and marked Finished, and the API keeps its kind", async () => {
+    const { phone, later, pdf } = await pdfFromLaterVersion();
+
+    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
+    await phone.library.markFinished(pdf.id);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await onlyBook(phone.library)).toMatchObject({ favorite: true, status: "FINISHED" });
+    expect((await later.pull()).books).toMatchObject([
+      {
+        id: pdf.id,
+        kind: "pdf",
+        favorite: { value: true },
+        status: { value: { status: "FINISHED" } },
+      },
+    ]);
+  });
+
+  it("can be Removed here, leaving it as it was on the API", async () => {
+    const { phone, later, pdf } = await pdfFromLaterVersion();
+    const before = await later.pull();
+
+    await phone.library.remove(pdf.id);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await phone.library.books()).toEqual([]);
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+    expect((await later.pull()).books).toEqual(before.books);
+  });
+
+  it("won't open, saying Margin needs updating, and shows on its Book detail page", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    const book = await onlyBook(phone.library);
+
+    expect(await phone.library.open(pdf.id)).toEqual({
+      status: "failed",
+      reason: "unsupported",
+      book,
+    });
+    expect(await phone.library.bookDetail(pdf.id)).toMatchObject({ book, chapters: [] });
+  });
+});
+
 describe("A location this version of Margin can't read", () => {
   it("sent bare by an API before locations reads as a CFI in an EPUB", () => {
     const cfi = "epubcfi(/6/4!/4/2/1:4096)";

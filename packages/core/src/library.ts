@@ -58,7 +58,9 @@ import {
   type BookRecord,
   type BookTextRecord,
   type FieldChange,
+  isEpub,
   isHere,
+  isListed,
   type ReadingPositionRecord,
 } from "./storage";
 
@@ -361,13 +363,13 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return lastStamp;
   }
 
-  /** The Books whose records `isListed` picks, with their progress. */
+  /** The Books whose records `isPicked` picks (those in the library unless given), with their progress. */
   async function listBooks(
-    isListed: (record: BookRecord) => boolean = isHere,
+    isPicked: (record: BookRecord) => boolean = isListed,
   ): Promise<{ record: BookRecord; book: Book }[]> {
     await writes;
     const [records, positions] = await Promise.all([
-      db.books.filter(isListed).toArray(),
+      db.books.filter(isPicked).toArray(),
       db.readingPositions.toArray(),
     ]);
     const positionOf = new Map(positions.map((position) => [position.bookId, position]));
@@ -513,6 +515,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     const record: BookRecord = {
       id: crypto.randomUUID(),
       contentHash: facts.contentHash,
+      kind: "epub",
       title: facts.title ?? titleFromFilename(file.name),
       author: facts.author,
       language: facts.language,
@@ -691,7 +694,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     },
     async booksOnOtherDevices() {
       if (account.account().status !== "signed-in") return [];
-      const listed = await listBooks((record) => !isHere(record) && record.onOtherDevices);
+      const listed = await listBooks(
+        (record) => isEpub(record) && !isHere(record) && record.onOtherDevices,
+      );
       return inAddedOrder(listed).map((book) => ({
         ...book,
         cover: generatedCover(book.contentHash),
@@ -735,9 +740,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const removed = await write(async () => {
         const record = await db.transaction("rw", db.books, db.outbox, async () => {
           const stored = await db.books.get(bookId);
-          if (!stored || !isHere(stored)) return null;
+          if (!stored || !isListed(stored)) return null;
           const now = Date.now();
           await db.books.update(bookId, { presence: { kind: "removed", at: now }, updatedAt: now });
+          // A Book this version can't open was never held here: nothing to tell other Devices.
+          if (!isHere(stored)) return null;
           await db.outbox.add({ entity: "book", id: bookId, kind: "held", at: now });
           return stored;
         });
@@ -764,7 +771,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.readingPositions.get(bookId),
         db.highlights.where("bookId").equals(bookId).toArray(),
       ]);
-      if (!record || !isHere(record)) return null;
+      if (!record || !isListed(record)) return null;
       const highlights = placeHighlights({ live: readHighlights(rows), text });
       return {
         book: toBook({ record, position }),
@@ -810,10 +817,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.bookTexts.get(bookId),
         db.readingPositions.get(bookId),
       ]);
-      if (!record || !isHere(record) || !text) {
-        return { status: "failed", reason: "not-found" };
-      }
+      if (!record || !isListed(record)) return { status: "failed", reason: "not-found" };
       const book = toBook({ record, position });
+      if (book.kind === "unsupported") return { status: "failed", reason: "unsupported", book };
+      if (!text) return { status: "failed", reason: "not-found" };
       const file = await fileStore.read(bookFileKey(record.contentHash), EPUB_TYPE);
       if (!file) return { status: "failed", reason: "missing-file", book };
       return {
@@ -962,7 +969,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const changed = await write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || !isHere(record) || record.status === "FINISHED") return false;
+          if (!record || !isListed(record) || record.status === "FINISHED") return false;
           const now = Date.now();
           await changeStatus({ bookId, status: "FINISHED", finishedAt: now, at: now });
           return true;
@@ -974,7 +981,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const changed = await write(() =>
         db.transaction("rw", db.books, db.outbox, async () => {
           const record = await db.books.get(bookId);
-          if (!record || !isHere(record) || record.favorite === favorite) return false;
+          if (!record || !isListed(record) || record.favorite === favorite) return false;
           const now = Date.now();
           await db.books.update(bookId, {
             favorite,
@@ -1168,6 +1175,7 @@ function toBook({
   const {
     id,
     contentHash,
+    kind,
     title,
     author,
     language,
@@ -1182,6 +1190,7 @@ function toBook({
   return {
     id,
     contentHash,
+    kind: kind === "epub" ? "epub" : "unsupported",
     title,
     author,
     language,
