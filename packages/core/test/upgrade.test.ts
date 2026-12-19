@@ -121,6 +121,7 @@ describe("opening a library stored by an earlier version", () => {
     expect(await library.books()).toMatchObject([
       {
         id: BOOK_ID,
+        kind: "epub",
         title: "Old Book",
         status: "READING",
         favorite: true,
