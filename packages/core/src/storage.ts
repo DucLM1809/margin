@@ -165,7 +165,7 @@ export type SettingRecord =
  * A record pulled with a location this version can't read, kept so a later
  * version can show it. `id` is the Book's for a Reading position.
  */
-export type UnreadLocationRecord =
+export type UnknownLocationRecord =
   | { entity: "readingPosition"; id: string; record: SyncedReadingPosition }
   | { entity: "highlight"; id: string; record: SyncedHighlight }
   | { entity: "bookmark"; id: string; record: SyncedBookmark };
@@ -181,7 +181,7 @@ export type MarginDatabase = Dexie & {
   settings: EntityTable<SettingRecord, "key">;
   bookmarks: EntityTable<BookmarkRecord, "id">;
   highlights: EntityTable<HighlightRecord, "id">;
-  unreadLocations: Dexie.Table<UnreadLocationRecord, [UnreadLocationRecord["entity"], string]>;
+  unknownLocations: Dexie.Table<UnknownLocationRecord, [UnknownLocationRecord["entity"], string]>;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -337,7 +337,7 @@ export function openDatabase(name: string): MarginDatabase {
       ]);
     });
   db.version(13).stores({
-    unreadLocations: "[entity+id]",
+    unknownLocations: "[entity+id]",
   });
   return db;
 }

@@ -108,10 +108,16 @@ export type PushedBookChange = z.infer<typeof PushedBookChange>;
 
 const CFI_LIMIT = 10_000;
 
-/** A Page and a character offset in that Page's text (CONTEXT.md, PDF location). */
-const PdfPoint = z.object({
+/** A Page and a character offset in that Page's text (CONTEXT.md). */
+const PdfLocation = z.object({
   page: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
+});
+
+/** A CFI in an EPUB: the one kind of location every version of Margin reads. */
+export const EpubLocation = z.object({
+  kind: z.literal("epub"),
+  cfi: z.string().min(1).max(CFI_LIMIT),
 });
 
 /**
@@ -119,8 +125,8 @@ const PdfPoint = z.object({
  * kind: a CFI in an EPUB, a PDF location in a PDF.
  */
 export const SyncedLocation = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("epub"), cfi: z.string().min(1).max(CFI_LIMIT) }),
-  z.object({ kind: z.literal("pdf"), ...PdfPoint.shape }),
+  EpubLocation,
+  z.object({ kind: z.literal("pdf"), ...PdfLocation.shape }),
 ]);
 export type SyncedLocation = z.infer<typeof SyncedLocation>;
 
@@ -134,12 +140,13 @@ export const SyncedRange = z.discriminatedUnion("kind", [
       .max(CFI_LIMIT)
       .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
   }),
-  z.object({ kind: z.literal("pdf"), start: PdfPoint, end: PdfPoint }),
+  z.object({ kind: z.literal("pdf"), start: PdfLocation, end: PdfLocation }),
 ]);
 export type SyncedRange = z.infer<typeof SyncedRange>;
 
 /** Any kind, kept whole, so a Device keeps the kinds it can't read as received. */
 const PulledLocation = z.looseObject({ kind: z.string() });
+export type PulledLocation = z.infer<typeof PulledLocation>;
 
 /** Also takes a record as Devices before locations send it: a bare EPUB `cfi`, no `location`. */
 function withBareCfi<Schema extends z.ZodType>(schema: Schema) {

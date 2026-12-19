@@ -1252,6 +1252,51 @@ async function laterDevice(email: string) {
 }
 
 describe("A location this version of Margin can't read", () => {
+  it("sent bare by an API before locations reads as a CFI in an EPUB", () => {
+    const cfi = "epubcfi(/6/4!/4/2/1:4096)";
+    const span = "epubcfi(/6/4!/4/2,/1:10,/1:60)";
+    const bookId = crypto.randomUUID();
+    const stamp = { updatedAt: 1, deviceId: crypto.randomUUID() };
+
+    const page = PullResponse.parse({
+      books: [],
+      readingPositions: [
+        { bookId, cfi, chapter: 2, page: 4, fraction: 0.1, ...stamp, deviceKind: "phone" },
+      ],
+      highlights: [
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          cfi: span,
+          text: "aaaa",
+          colour: { value: "GREEN", ...stamp },
+          note: { value: null, ...stamp },
+          createdAt: 1,
+          place: null,
+          deletedAt: null,
+        },
+      ],
+      bookmarks: [
+        {
+          id: crypto.randomUUID(),
+          bookId,
+          cfi,
+          page: 5,
+          snippet: "a",
+          createdAt: 1,
+          deletedAt: null,
+        },
+      ],
+      readingSettings: [],
+      cursor: 3,
+      more: false,
+    });
+
+    expect(page.readingPositions.map(({ location }) => location)).toEqual([{ kind: "epub", cfi }]);
+    expect(page.highlights.map(({ location }) => location)).toEqual([{ kind: "epub", cfi: span }]);
+    expect(page.bookmarks.map(({ location }) => location)).toEqual([{ kind: "epub", cfi }]);
+  });
+
   it("is kept as received and never shown, while the rest of the pull applies", async () => {
     const email = newAddress();
     const laptop = await freshDevice();
@@ -1322,7 +1367,7 @@ describe("A location this version of Margin can't read", () => {
     expect(await phone.library.highlights(pdf.id)).toEqual([]);
     const raw = new Dexie(phone.name);
     await raw.open();
-    expect(await raw.table("unreadLocations").count()).toBe(3);
+    expect(await raw.table("unknownLocations").count()).toBe(3);
     raw.close();
   });
 

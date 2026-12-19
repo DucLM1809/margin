@@ -4,6 +4,7 @@ import type { ApiSession, AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
+  EpubLocation,
   isNewerChange,
   PullResponse,
   PushedBookmark,
@@ -21,6 +22,7 @@ import {
   type ChangeStamp,
   type PushedBookChange,
   type PushedHighlightChange,
+  type PulledLocation,
   type PushRequest,
   type SyncedBook,
   type SyncedBookmark,
@@ -353,7 +355,7 @@ export async function startSync({
     const changes = await write(() =>
       db.transaction(
         "rw",
-        [db.settings, db.unreadLocations, ...tablesNamingBooks(db)],
+        [db.settings, db.unknownLocations, ...tablesNamingBooks(db)],
         async () => {
           const applied = await applyFromServer({
             db,
@@ -385,7 +387,7 @@ export async function startSync({
       const changes = await write(() =>
         db.transaction(
           "rw",
-          [db.settings, db.unreadLocations, ...tablesNamingBooks(db)],
+          [db.settings, db.unknownLocations, ...tablesNamingBooks(db)],
           async () => {
             // Signed in again while this page was on its way: it is the old Device's.
             const stored = await storedSyncState(db);
@@ -582,7 +584,7 @@ async function syncStateFor({
       db.readingPositions,
       db.highlights,
       db.bookmarks,
-      db.unreadLocations,
+      db.unknownLocations,
       db.outbox,
     ],
     async () => {
@@ -611,7 +613,7 @@ async function syncStateFor({
       await dropChangesFromOtherDevices(db);
       await forgetSettingsFromOtherDevices(db);
       // The Account joined now hands over its own from the start.
-      await db.unreadLocations.clear();
+      await db.unknownLocations.clear();
       await db.books.toCollection().modify({ onOtherDevices: false });
       const [books, positions] = await Promise.all([
         db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
@@ -1268,7 +1270,7 @@ async function applyPosition({
 }): Promise<SyncedChange[]> {
   const cfi = cfiOf(position.location);
   if (cfi === null) {
-    await db.unreadLocations.put({
+    await db.unknownLocations.put({
       entity: "readingPosition",
       id: position.bookId,
       record: position,
@@ -1295,9 +1297,7 @@ async function applyPosition({
   return [{ kind: "reading-position", bookId, cfi }];
 }
 
-const EpubLocation = z.object({ kind: z.literal("epub"), cfi: z.string() });
-
-function cfiOf(location: SyncedReadingPosition["location"]): string | null {
+function cfiOf(location: PulledLocation): string | null {
   const epub = EpubLocation.safeParse(location);
   return epub.success ? epub.data.cfi : null;
 }
@@ -1344,7 +1344,7 @@ async function applyHighlight({
   if (!isHighlightId(highlight.id)) return [];
   const cfi = cfiOf(highlight.location);
   if (cfi === null) {
-    await db.unreadLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
+    await db.unknownLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
     return [];
   }
   const local = await db.highlights.get(highlight.id);
@@ -1449,7 +1449,7 @@ async function applyBookmark({
   const changed: SyncedChange[] = [{ kind: "bookmark", bookId: bookmark.bookId }];
   const cfi = cfiOf(bookmark.location);
   if (cfi === null) {
-    await db.unreadLocations.put({ entity: "bookmark", id: bookmark.id, record: bookmark });
+    await db.unknownLocations.put({ entity: "bookmark", id: bookmark.id, record: bookmark });
     return [];
   }
   const local = await db.bookmarks.get(bookmark.id);
