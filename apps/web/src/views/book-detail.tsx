@@ -315,7 +315,6 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
   );
 }
 
-/** Read, Continue or Read again; for a Book this version can't open, that Margin needs updating. */
 function MainAction({ book, className }: { book: Book; className: string }) {
   if (book.kind === "unsupported") {
     return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;

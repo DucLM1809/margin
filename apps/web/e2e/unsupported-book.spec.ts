@@ -6,10 +6,7 @@ import { bookCards, openDetail } from "./library";
 const TITLE = "A Book from a Later Margin";
 const UPDATE = "Update Margin to open this Book.";
 
-/**
- * Store a PDF Book as Sync from a later version of Margin leaves it here: Not
- * on this Device, its kind kept. Runs in the page, once the library is open.
- */
+// Runs in the page, once the library has opened its database: opening it first would make a bare one.
 function storePdfBook({ id, title }: { id: string; title: string }) {
   return new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("margin");

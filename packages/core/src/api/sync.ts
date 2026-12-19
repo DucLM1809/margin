@@ -37,10 +37,6 @@ export type ContentHash = z.infer<typeof ContentHash>;
 /** The longest title, author or language a Book syncs with; a Device cuts longer ones short. */
 export const BOOK_TEXT_LIMIT = 1000;
 
-/** The kinds of Book: EPUB and PDF. */
-export const BOOK_KINDS = ["epub", "pdf"] as const;
-export type BookKind = (typeof BOOK_KINDS)[number];
-
 /** Milliseconds since the epoch. */
 const Time = z.number().int().nonnegative();
 
@@ -55,7 +51,7 @@ export const PushedBook = z.object({
   id: z.uuid(),
   contentHash: ContentHash,
   /** EPUB or PDF; a Device before Book kinds pushes none, and its Books are EPUB. */
-  kind: z.enum(BOOK_KINDS).default("epub"),
+  kind: z.enum(["epub", "pdf"]).default("epub"),
   title: z.string().min(1).max(BOOK_TEXT_LIMIT),
   author: z.string().max(BOOK_TEXT_LIMIT).nullable(),
   language: z.string().max(BOOK_TEXT_LIMIT).nullable(),

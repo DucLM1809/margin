@@ -26,7 +26,6 @@ export {
 export { AccountDevice, DeviceParams, DEVICES_PATH, DevicesResponse } from "./devices";
 export { HealthResponse } from "./health";
 export {
-  BOOK_KINDS,
   BOOK_TEXT_LIMIT,
   BookIdChange,
   ChangeStamp,
@@ -40,7 +39,6 @@ export {
   PullResponse,
   PUSH_LIMIT,
   READER_THEMES,
-  type BookKind,
   type SharedReadingSetting,
   SYNCED_PAGE_TURN_STYLES,
   PushedBook,

@@ -44,7 +44,6 @@ export type ReadOn =
  */
 export type Book = EpubBook | UnsupportedBook;
 
-/** An EPUB Book: the one kind of Book this version of Margin opens. */
 export type EpubBook = BookFacts & { kind: "epub" };
 
 /**
@@ -53,7 +52,6 @@ export type EpubBook = BookFacts & { kind: "epub" };
  */
 export type UnsupportedBook = BookFacts & { kind: "unsupported" };
 
-/** What every Book has, whatever its kind. */
 interface BookFacts {
   id: string;
   /** SHA-256 of the EPUB file, lowercase hex: the Book's identity across Devices. */

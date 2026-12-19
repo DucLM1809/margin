@@ -10,8 +10,6 @@ export type { AccountDevice } from "./api/devices";
 export { describeDevice, type BrowserFacts } from "./device";
 export type {
   Book,
-  EpubBook,
-  UnsupportedBook,
   BookCover,
   BookStatus,
   Chapter,

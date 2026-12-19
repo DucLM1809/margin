@@ -21,10 +21,6 @@ import {
 } from "./settings";
 
 export interface BookRecord extends Omit<Book, "progress" | "lastRead" | "kind"> {
-  /**
-   * The Book's kind as Sync brought it or import made it: "epub", or a kind
-   * this version can't open (such as "pdf"), kept so a later version opens it.
-   */
   kind: SyncedBook["kind"];
   /** Media type of the cover image in the file store, when the Book has one. */
   coverType: string | null;
@@ -76,7 +72,6 @@ export function isHere(record: BookRecord): boolean {
   return record.presence.kind === "here";
 }
 
-/** Whether a Book is an EPUB, the one kind this version of Margin opens. */
 export function isEpub(record: BookRecord): boolean {
   return record.kind === "epub";
 }

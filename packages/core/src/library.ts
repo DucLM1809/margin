@@ -363,7 +363,6 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     return lastStamp;
   }
 
-  /** The Books whose records `isPicked` picks (those in the library unless given), with their progress. */
   async function listBooks(
     isPicked: (record: BookRecord) => boolean = isListed,
   ): Promise<{ record: BookRecord; book: Book }[]> {

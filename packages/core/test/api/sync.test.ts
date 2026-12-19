@@ -1303,7 +1303,6 @@ describe("A Book's kind", () => {
 });
 
 describe("A Book of a kind this version can't open", () => {
-  /** A phone on an Account where a later version of Margin pushed a PDF it holds. */
   async function pdfFromLaterVersion() {
     const email = newAddress();
     const phone = await freshDevice();
