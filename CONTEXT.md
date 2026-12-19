@@ -8,6 +8,10 @@ A local-first reader for DRM-free EPUBs and text PDFs that people already own. B
 One DRM-free file in the user's library, identified across devices by the hash of its file: either a reflowable EPUB 2 or 3, or a PDF with a text layer, shown with its own fixed layout.
 _Avoid_: Title, ebook, file
 
+**Unsupported Book**:
+A Book of a kind this version of Margin can't open (a PDF before PDF Books ship, or a later version's kind), known only through Sync: listed with its title, author and Generated cover, it can be made a Favorite, marked Finished and Removed here, and opening it says "Update Margin to open this Book".
+_Avoid_: Unknown book, locked book
+
 **Book status**:
 Where the reader is with a Book: New until the first Page turn past the opening Screen, then Reading, and Finished only when the user marks it so. Across Devices the latest change to it wins, Finished carrying when it was marked; a Favorite changed on another Device never undoes it, nor it a Favorite.
 _Avoid_: Done, complete, read
