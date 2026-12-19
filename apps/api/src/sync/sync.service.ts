@@ -20,14 +20,14 @@ import {
   type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
-  SyncedLocation,
-  SyncedRange,
+  PulledLocation,
+  type SyncedLocation,
+  type SyncedRange,
   type SyncedReadingPosition,
   SyncedReadingSetting,
 } from "@margin/core/api";
 import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
-import { z } from "zod";
 import type { AccessClaims } from "../auth/access-token";
 import { AUTH_CONTEXT, type AuthContext } from "../auth/auth.service";
 import type { Clock } from "../clock";
@@ -518,14 +518,13 @@ function locationColumns(location: SyncedLocation | SyncedRange) {
     : { cfi: null, location };
 }
 
-const StoredLocation = z.union([SyncedLocation, SyncedRange]);
-
 function syncedLocation(stored: { cfi: string | null; location: Prisma.JsonValue }): {
-  location: SyncedLocation | SyncedRange;
+  location: PulledLocation;
   cfi?: string;
 } {
+  // Loose, not today's kinds: a row a later version stored still relays after a rollback.
   return stored.cfi === null
-    ? { location: StoredLocation.parse(stored.location) }
+    ? { location: PulledLocation.parse(stored.location) }
     : { location: { kind: "epub", cfi: stored.cfi }, cfi: stored.cfi };
 }
 

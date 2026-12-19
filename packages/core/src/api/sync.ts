@@ -145,7 +145,7 @@ export const SyncedRange = z.discriminatedUnion("kind", [
 export type SyncedRange = z.infer<typeof SyncedRange>;
 
 /** Any kind, kept whole, so a Device keeps the kinds it can't read as received. */
-const PulledLocation = z.looseObject({ kind: z.string() });
+export const PulledLocation = z.looseObject({ kind: z.string() });
 export type PulledLocation = z.infer<typeof PulledLocation>;
 
 /** Also takes a record as Devices before locations send it: a bare EPUB `cfi`, no `location`. */

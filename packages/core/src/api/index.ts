@@ -34,7 +34,7 @@ export {
   HIGHLIGHT_COLOURS,
   isNewerChange,
   PULL_LIMIT,
-  type PulledLocation,
+  PulledLocation,
   PullQuery,
   PullResponse,
   PUSH_LIMIT,
