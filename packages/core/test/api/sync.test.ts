@@ -1370,6 +1370,57 @@ describe("A Book of a kind this version can't open", () => {
     expect((await later.pull()).books).toEqual(before.books);
   });
 
+  it("Removed here, isn't sent to an Account this Device signs in to later", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    await phone.library.remove(pdf.id);
+    await phone.library.signOut();
+
+    const second = newAddress();
+    await signIn(phone.library, second);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect((await (await laterDevice(second)).pull()).books).toEqual([]);
+  });
+
+  it("made a Favorite after signing in to another Account, isn't sent to that Account", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    await phone.library.signOut();
+    const second = newAddress();
+    await signIn(phone.library, second);
+
+    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect((await (await laterDevice(second)).pull()).books).toEqual([]);
+  });
+
+  it("becomes an EPUB Book here when an EPUB with the same file is imported", async () => {
+    const file = buildEpub(BOOK);
+    const { contentHash } = await importOne((await freshDevice()).library, file);
+    const email = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, email);
+    const later = await laterDevice(email);
+    const other = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse(contentHash),
+      kind: "pdf" as const,
+      title: "A PDF",
+      author: null,
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    await later.push({ books: [other] });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    const imported = await importOne(phone.library, file);
+
+    expect(imported).toMatchObject({ id: other.id, kind: "epub" });
+    expect((await phone.library.open(other.id)).status).toBe("opened");
+  });
+
   it("won't open, saying Margin needs updating, and shows on its Book detail page", async () => {
     const { phone, pdf } = await pdfFromLaterVersion();
     const book = await onlyBook(phone.library);
