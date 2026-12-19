@@ -455,8 +455,7 @@ async function withHolders({
 }
 
 function toSyncedBook({ book, heldOn }: { book: Book; heldOn: DeviceId[] }): SyncedBook {
-  const { id, contentHash, kind, title, author, language, chapterCount, pageCount, addedAt } =
-    book;
+  const { id, contentHash, kind, title, author, language, chapterCount, pageCount, addedAt } = book;
   return {
     id,
     contentHash: ContentHash.parse(contentHash),
