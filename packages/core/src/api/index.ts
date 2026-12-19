@@ -56,6 +56,8 @@ export {
   SyncedBookmark,
   SyncedBookStatus,
   SyncedHighlight,
+  SyncedLocation,
+  SyncedRange,
   SyncedReadingPosition,
   SyncedReadingSetting,
   TYPEFACES,

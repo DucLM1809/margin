@@ -168,7 +168,10 @@ model Book {
 model ReadingPosition {
   accountId String   @db.Uuid
   bookId    String   @db.Uuid
-  cfi       String
+  /// An EPUB location's CFI; null when the location is of another kind, kept in `location`.
+  cfi       String?
+  /// A location of any kind but EPUB (a PDF location), as pushed; null in an EPUB. Exactly one of the two is set.
+  location  Json?
   chapter   Int?
   page      Int
   fraction  Float
@@ -199,7 +202,10 @@ model Highlight {
   accountId       String          @db.Uuid
   id              String          @db.Uuid
   bookId          String          @db.Uuid
-  cfi             String
+  /// An EPUB range CFI; null when the range is of another kind, kept in `location`.
+  cfi             String?
+  /// A range of any kind but EPUB (two PDF locations), as pushed; null in an EPUB. Exactly one of the two is set.
+  location        Json?
   text            String
   /// When the Device that made it made it.
   createdAt       DateTime
@@ -227,7 +233,10 @@ model Bookmark {
   accountId String    @db.Uuid
   id        String    @db.Uuid
   bookId    String    @db.Uuid
-  cfi       String
+  /// An EPUB location's CFI; null when the location is of another kind, kept in `location`.
+  cfi       String?
+  /// A location of any kind but EPUB (a PDF location), as pushed; null in an EPUB. Exactly one of the two is set.
+  location  Json?
   page      Int
   snippet   String
   /// When the Device that made it made it.

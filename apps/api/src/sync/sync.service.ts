@@ -20,20 +20,24 @@ import {
   type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
+  SyncedLocation,
+  SyncedRange,
   type SyncedReadingPosition,
   SyncedReadingSetting,
 } from "@margin/core/api";
 import { Inject, Injectable } from "@nestjs/common";
+import { z } from "zod";
 import type { AccessClaims } from "../auth/access-token";
 import { AUTH_CONTEXT, type AuthContext } from "../auth/auth.service";
 import type { Clock } from "../clock";
 import { Database } from "../database";
-import type {
-  Book,
-  Bookmark,
-  Highlight,
-  ReadingPosition,
-  ReadingSetting,
+import {
+  Prisma,
+  type Book,
+  type Bookmark,
+  type Highlight,
+  type ReadingPosition,
+  type ReadingSetting,
 } from "../generated/prisma/client";
 import { BookStatus, ChangeEntity } from "../generated/prisma/enums";
 import { appendChanges, lockChangeLog, type LoggedChange } from "./change-log";
@@ -133,7 +137,13 @@ export class SyncService {
             if (!isStored({ position, as: stored })) kept.push(stored);
             continue;
           }
-          const data = { ...position, accountId, updatedAt: new Date(position.updatedAt) };
+          const { location, ...fields } = position;
+          const data = {
+            ...fields,
+            ...locationColumns(location),
+            accountId,
+            updatedAt: new Date(position.updatedAt),
+          };
           if (stored) await tx.readingPosition.updateMany({ where: { bookId }, data });
           else await tx.readingPosition.create({ data });
           changes.push({ entity: ChangeEntity.readingPosition, entityId: bookId });
@@ -495,17 +505,43 @@ async function withDeviceKinds({
   });
 }
 
+/**
+ * A record as it syncs: Devices before locations (#154) read only a bare
+ * `cfi`, so one in an EPUB carries its CFI beside its location too.
+ */
+type WithBareCfi<Synced> = Synced & { cfi?: string };
+
+/** A location as it is stored: an EPUB one's CFI in `cfi`, any other kind whole in `location`. */
+function locationColumns(location: SyncedLocation | SyncedRange) {
+  return location.kind === "epub"
+    ? { cfi: location.cfi, location: Prisma.DbNull }
+    : { cfi: null, location };
+}
+
+/** Any location the API takes (each was checked when pushed). */
+const StoredLocation = z.union([SyncedLocation, SyncedRange]);
+
+/** A stored location as it syncs, with an EPUB one's CFI bare beside it. */
+function syncedLocation(stored: { cfi: string | null; location: Prisma.JsonValue }): {
+  location: SyncedLocation | SyncedRange;
+  cfi?: string;
+} {
+  return stored.cfi === null
+    ? { location: StoredLocation.parse(stored.location) }
+    : { location: { kind: "epub", cfi: stored.cfi }, cfi: stored.cfi };
+}
+
 function toSyncedPosition({
   position,
   deviceKind,
 }: {
   position: ReadingPosition;
   deviceKind: DeviceKind;
-}): SyncedReadingPosition {
-  const { bookId, cfi, chapter, page, fraction, updatedAt, deviceId } = position;
+}): WithBareCfi<SyncedReadingPosition> {
+  const { bookId, chapter, page, fraction, updatedAt, deviceId } = position;
   return {
+    ...syncedLocation(position),
     bookId,
-    cfi,
     chapter,
     page,
     fraction,
@@ -526,7 +562,8 @@ function isStored({
   return (
     position.updatedAt === as.updatedAt.getTime() &&
     position.deviceId === as.deviceId &&
-    position.cfi === as.cfi
+    // Both parsed by one schema, so their keys come in one order.
+    JSON.stringify(position.location) === JSON.stringify(syncedLocation(as).location)
   );
 }
 
@@ -545,11 +582,11 @@ function newHighlightData({
   deviceId: DeviceId;
 }) {
   const never = new Date(0);
-  const { id, cfi, text, colour, note, createdAt, place, deletedAt } = pushed;
+  const { id, location, text, colour, note, createdAt, place, deletedAt } = pushed;
   return {
     id,
     bookId,
-    cfi,
+    ...locationColumns(location),
     text,
     createdAt: new Date(createdAt),
     page: place?.page ?? null,
@@ -612,12 +649,12 @@ function highlightFieldData({
   }
 }
 
-function toSyncedHighlight(highlight: Highlight): SyncedHighlight {
-  const { id, bookId, cfi, text, createdAt, page, chapter, deletedAt } = highlight;
+function toSyncedHighlight(highlight: Highlight): WithBareCfi<SyncedHighlight> {
+  const { id, bookId, text, createdAt, page, chapter, deletedAt } = highlight;
   return {
+    ...syncedLocation(highlight),
     id,
     bookId,
-    cfi,
     text,
     createdAt: createdAt.getTime(),
     place: page === null ? null : { page, chapter },
@@ -632,9 +669,10 @@ function toSyncedHighlight(highlight: Highlight): SyncedHighlight {
 
 /** The columns of a pushed Bookmark, for the Book the Account keeps as `bookId`. */
 function bookmarkData({ pushed, bookId }: { pushed: PushedBookmark; bookId: string }) {
-  const { createdAt, deletedAt } = pushed;
+  const { location, createdAt, deletedAt, ...fields } = pushed;
   return {
-    ...pushed,
+    ...fields,
+    ...locationColumns(location),
     bookId,
     createdAt: new Date(createdAt),
     deletedAt: deletedAt === null ? null : new Date(deletedAt),
@@ -669,12 +707,12 @@ function tombstonedPush({
     : { kind: "delete", at: new Date(pushed.deletedAt) };
 }
 
-function toSyncedBookmark(bookmark: Bookmark): SyncedBookmark {
-  const { id, bookId, cfi, page, snippet, createdAt, deletedAt } = bookmark;
+function toSyncedBookmark(bookmark: Bookmark): WithBareCfi<SyncedBookmark> {
+  const { id, bookId, page, snippet, createdAt, deletedAt } = bookmark;
   return {
+    ...syncedLocation(bookmark),
     id,
     bookId,
-    cfi,
     page,
     snippet,
     createdAt: createdAt.getTime(),

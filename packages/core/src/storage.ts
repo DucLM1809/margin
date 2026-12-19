@@ -1,7 +1,13 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { DeviceId, DeviceKind } from "./api/auth";
-import type { PushedBookChange, PushedHighlightChange } from "./api/sync";
+import type {
+  PushedBookChange,
+  PushedHighlightChange,
+  SyncedBookmark,
+  SyncedHighlight,
+  SyncedReadingPosition,
+} from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
@@ -155,6 +161,17 @@ export type SettingRecord =
   /** Whether the Sync switch is on on this Device; parsed on the way out. */
   | { key: "syncSwitch"; value: unknown };
 
+/**
+ * A Reading position, Highlight or Bookmark pulled with a location this
+ * version of Margin can't read (a PDF location, say), kept as received so a
+ * later version can show it. Never shown, never pushed. `id` is the
+ * Highlight's or Bookmark's, or the Book's for a Reading position.
+ */
+export type UnreadLocationRecord =
+  | { entity: "readingPosition"; id: string; record: SyncedReadingPosition }
+  | { entity: "highlight"; id: string; record: SyncedHighlight }
+  | { entity: "bookmark"; id: string; record: SyncedBookmark };
+
 /** A change waiting to sync, in the order made (`seq`). */
 export type OutboxRecord = PendingChange & { seq: number };
 
@@ -166,6 +183,7 @@ export type MarginDatabase = Dexie & {
   settings: EntityTable<SettingRecord, "key">;
   bookmarks: EntityTable<BookmarkRecord, "id">;
   highlights: EntityTable<HighlightRecord, "id">;
+  unreadLocations: Dexie.Table<UnreadLocationRecord, [UnreadLocationRecord["entity"], string]>;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -320,6 +338,9 @@ export function openDatabase(name: string): MarginDatabase {
         { key: "sharedReading", value: unchangedSharedSettings(all) },
       ]);
     });
+  db.version(13).stores({
+    unreadLocations: "[entity+id]",
+  });
   return db;
 }
 
@@ -413,7 +434,15 @@ export async function changeBookId({
 
 /** The tables `changeBookId` writes. */
 export function tablesNamingBooks(db: MarginDatabase) {
-  return [db.books, db.bookTexts, db.readingPositions, db.bookmarks, db.highlights, db.outbox];
+  return [
+    db.books,
+    db.bookTexts,
+    db.readingPositions,
+    db.bookmarks,
+    db.highlights,
+    db.unreadLocations,
+    db.outbox,
+  ];
 }
 
 /** Give each chapter of a stored BookTextRecord without a start the CFI of its start Page. */

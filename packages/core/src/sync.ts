@@ -568,7 +568,15 @@ async function syncStateFor({
 }): Promise<SyncState> {
   return db.transaction(
     "rw",
-    [db.settings, db.books, db.readingPositions, db.highlights, db.bookmarks, db.outbox],
+    [
+      db.settings,
+      db.books,
+      db.readingPositions,
+      db.highlights,
+      db.bookmarks,
+      db.unreadLocations,
+      db.outbox,
+    ],
     async () => {
       const state = await storedSyncState(db);
       const at = Date.now();
@@ -594,6 +602,8 @@ async function syncStateFor({
       ];
       await dropChangesFromOtherDevices(db);
       await forgetSettingsFromOtherDevices(db);
+      // The Account joined now hands over its own from the start.
+      await db.unreadLocations.clear();
       await db.books.toCollection().modify({ onOtherDevices: false });
       const [books, positions] = await Promise.all([
         db.books.filter((book) => book.presence.kind !== "elsewhere").toArray(),
@@ -1248,11 +1258,20 @@ async function applyPosition({
   /** This Device's id, for positions recorded here. */
   deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
+  const cfi = cfiOf(position.location);
+  if (cfi === null) {
+    await db.unreadLocations.put({
+      entity: "readingPosition",
+      id: position.bookId,
+      record: position,
+    });
+    return [];
+  }
   const local = await db.readingPositions.get(position.bookId);
   if (local && !isNewerChange({ change: position, than: positionStampOf({ local, deviceId }) })) {
     return [];
   }
-  const { bookId, cfi, chapter, page, fraction, updatedAt } = position;
+  const { bookId, chapter, page, fraction, updatedAt } = position;
   await db.readingPositions.put({
     bookId,
     cfi,
@@ -1266,6 +1285,18 @@ async function applyPosition({
         : { kind: "other-device", deviceId: position.deviceId, deviceKind: position.deviceKind },
   });
   return [{ kind: "reading-position", bookId, cfi }];
+}
+
+/** A location this version of Margin reads: one in an EPUB. */
+const EpubLocation = z.object({ kind: z.literal("epub"), cfi: z.string() });
+
+/**
+ * The CFI of a pulled location, or null for a kind this version can't read
+ * (a PDF location, say), which is kept as received instead.
+ */
+function cfiOf(location: SyncedReadingPosition["location"]): string | null {
+  const epub = EpubLocation.safeParse(location);
+  return epub.success ? epub.data.cfi : null;
 }
 
 /** When, and on which Device, a Reading position here was recorded. */
@@ -1308,9 +1339,14 @@ async function applyHighlight({
   const changed: SyncedChange[] = [{ kind: "highlight", bookId: highlight.bookId }];
   // Ids this Library never makes name no Highlight here, and can't be kept.
   if (!isHighlightId(highlight.id)) return [];
+  const cfi = cfiOf(highlight.location);
+  if (cfi === null) {
+    await db.unreadLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
+    return [];
+  }
   const local = await db.highlights.get(highlight.id);
   if (!local) {
-    const record = newHighlightRecord({ highlight, deviceId });
+    const record = newHighlightRecord({ highlight, cfi, deviceId });
     if (!record) return [];
     await db.highlights.add(record);
     return changed;
@@ -1332,12 +1368,15 @@ async function applyHighlight({
  */
 function newHighlightRecord({
   highlight,
+  cfi,
   deviceId,
 }: {
   highlight: SyncedHighlight;
+  /** Its EPUB location's CFI. */
+  cfi: string;
   deviceId: DeviceId;
 }): HighlightRecord | null {
-  const { id, bookId, cfi, text, createdAt, place, colour, note, deletedAt } = highlight;
+  const { id, bookId, text, createdAt, place, colour, note, deletedAt } = highlight;
   if (deletedAt !== null || !isHighlightId(id) || !isRangeCfi(cfi)) return null;
   return {
     id,
@@ -1406,10 +1445,16 @@ async function applyBookmark({
   bookmark: SyncedBookmark;
 }): Promise<SyncedChange[]> {
   const changed: SyncedChange[] = [{ kind: "bookmark", bookId: bookmark.bookId }];
+  const cfi = cfiOf(bookmark.location);
+  if (cfi === null) {
+    await db.unreadLocations.put({ entity: "bookmark", id: bookmark.id, record: bookmark });
+    return [];
+  }
   const local = await db.bookmarks.get(bookmark.id);
   if (!local) {
     if (bookmark.deletedAt !== null) return [];
-    await db.bookmarks.add({ ...bookmark, origin: "synced" });
+    const { location: _location, ...fields } = bookmark;
+    await db.bookmarks.add({ ...fields, cfi, origin: "synced" });
     return changed;
   }
   if (isDeleted(local) || bookmark.deletedAt === null) return [];

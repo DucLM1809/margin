@@ -10,6 +10,7 @@ import {
   type DeviceKind,
   type PushedBook,
   type PushedBookChange,
+  type PushedBookmark,
   type PushedBookOnDevice,
   type PushedHighlight,
   type PushedHighlightChange,
@@ -17,7 +18,6 @@ import {
   type PushedReadingSetting,
   type PushRequest,
   type SyncedBook,
-  type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
@@ -227,7 +227,7 @@ function position(
 ): PushedReadingPosition {
   return {
     bookId,
-    cfi: `epubcfi(/6/4!/4/2/1:${page * 1024})`,
+    location: { kind: "epub", cfi: `epubcfi(/6/4!/4/2/1:${page * 1024})` },
     chapter: 2,
     page,
     fraction: page / 318,
@@ -240,7 +240,7 @@ function highlight(bookId: string): PushedHighlight {
   return {
     id: randomUUID(),
     bookId,
-    cfi: "epubcfi(/6/4!/4/2,/1:10,/1:60)",
+    location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2,/1:10,/1:60)" },
     colour: "GREEN",
     text: "It was a dark and stormy night",
     note: "Too dark?",
@@ -283,11 +283,11 @@ function note({
   return { highlightId, field: "note", value, updatedAt };
 }
 
-function bookmark(bookId: string): SyncedBookmark {
+function bookmark(bookId: string): PushedBookmark {
   return {
     id: randomUUID(),
     bookId,
-    cfi: "epubcfi(/6/4!/4/2/1:4096)",
+    location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2/1:4096)" },
     page: 5,
     snippet: "It was a dark and stormy night…",
     createdAt: TIME,
@@ -930,7 +930,10 @@ describe("a Highlight", () => {
     const shared = book();
     await pushed(device, { books: [shared] });
 
-    const notARange = { ...highlight(shared.id), cfi: "epubcfi(/6/4!/4/2/1:10)" };
+    const notARange = {
+      ...highlight(shared.id),
+      location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2/1:10)" },
+    };
     const blank = { ...highlight(shared.id), note: "  " };
 
     expect((await push(device, { highlights: [notARange] })).status).toBe(400);
@@ -1173,5 +1176,118 @@ describe("a shared Reading setting", () => {
     await pushed(laptop, { readingSettings: [theme("night")] });
 
     expect((await pulled(stranger)).readingSettings).toEqual([]);
+  });
+});
+
+describe("a location", () => {
+  const AT = { kind: "pdf", page: 7, offset: 120 } as const;
+  const SPAN = {
+    kind: "pdf",
+    start: { page: 7, offset: 120 },
+    end: { page: 8, offset: 40 },
+  } as const;
+
+  /** A Book with a Reading position, a Highlight and a Bookmark in a PDF, as a Device pushes them. */
+  function inPdf() {
+    const pdf = book();
+    return {
+      pdf,
+      atPage: { ...position(pdf.id), location: AT },
+      marked: { ...highlight(pdf.id), location: SPAN },
+      saved: { ...bookmark(pdf.id), location: AT },
+    };
+  }
+
+  it("can be in a PDF, and reaches the other Device as pushed", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const { pdf, atPage, marked, saved } = inPdf();
+
+    await pushed(laptop, {
+      books: [pdf],
+      readingPositions: [atPage],
+      highlights: [marked],
+      bookmarks: [saved],
+    });
+    const page = await pulled(phone);
+
+    expect(page.readingPositions).toEqual([recorded(atPage, laptop)]);
+    expect(page.highlights).toEqual([syncedHighlight(marked, laptop)]);
+    expect(page.bookmarks).toEqual([saved]);
+  });
+
+  it("can be a bare CFI, as Devices before locations push it, and is pulled as an EPUB one with its CFI", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const epub = book();
+    const atPage = position(epub.id);
+    const marked = highlight(epub.id);
+    const saved = bookmark(epub.id);
+    const [atCfi, spanCfi] = ["epubcfi(/6/4!/4/2/1:4096)", "epubcfi(/6/4!/4/2,/1:10,/1:60)"];
+    const bare = <T extends { location: unknown }>(record: T, cfi: string) => {
+      const { location: _location, ...fields } = record;
+      return { ...fields, cfi };
+    };
+
+    const response = await push(laptop, {
+      books: [epub],
+      readingPositions: [bare(atPage, atCfi)],
+      highlights: [bare(marked, spanCfi)],
+      bookmarks: [bare(saved, atCfi)],
+    });
+    const raw = await pull(phone, { since: "0" });
+    const json: unknown = await raw.json();
+    const page = PullResponse.parse(json);
+
+    expect(response.status).toBe(200);
+    expect(page.readingPositions).toEqual([recorded(atPage, laptop)]);
+    expect(page.highlights).toEqual([syncedHighlight(marked, laptop)]);
+    expect(page.bookmarks).toEqual([saved]);
+    // Devices before locations read only the bare CFI.
+    expect(json).toMatchObject({
+      readingPositions: [{ cfi: atCfi }],
+      highlights: [{ cfi: spanCfi }],
+      bookmarks: [{ cfi: atCfi }],
+    });
+  });
+
+  it("is refused when it isn't one Margin knows, or isn't whole", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+    const { pdf, atPage, marked, saved } = inPdf();
+    await pushed(device, { books: [pdf] });
+
+    const refused = [
+      { readingPositions: [{ ...atPage, location: { kind: "djvu", page: 7 } }] },
+      { readingPositions: [{ ...atPage, location: { ...AT, page: 0 } }] },
+      { highlights: [{ ...marked, location: AT }] },
+      { bookmarks: [{ ...saved, location: { ...AT, offset: -1 } }] },
+      { bookmarks: [{ ...saved, location: { kind: "epub", cfi: "" } }] },
+    ];
+    for (const body of refused) expect((await push(device, body)).status).toBe(400);
+  });
+
+  it("in a PDF stays as pushed when a Device later pushes other changes to its Book", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const { pdf, atPage, marked, saved } = inPdf();
+    await pushed(laptop, {
+      books: [pdf],
+      readingPositions: [atPage],
+      highlights: [marked],
+      bookmarks: [saved],
+    });
+
+    await pushed(phone, {
+      bookChanges: [favorite({ bookId: pdf.id, value: true, updatedAt: TIME + MINUTE })],
+      highlightChanges: [
+        colour({ highlightId: marked.id, value: "PINK", updatedAt: TIME + MINUTE }),
+      ],
+    });
+    const page = await pulled(laptop);
+
+    expect(page.readingPositions).toEqual([recorded(atPage, laptop)]);
+    expect(page.highlights.map(({ location }) => location)).toEqual([SPAN]);
+    expect(page.bookmarks).toEqual([saved]);
   });
 });
