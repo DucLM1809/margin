@@ -8,7 +8,7 @@ import {
 } from "@margin/epub";
 
 export type { ScreenChange };
-import type { Book, Chapter, ReadingProgress } from "./book";
+import type { Book, Chapter, EpubBook, ReadingProgress, UnsupportedBook } from "./book";
 import type { HighlightPlace } from "./highlights";
 
 /** One place Search in book found the query: its text with context, chapter and Page. */
@@ -41,7 +41,7 @@ export interface ScreenPlace {
 
 /** What the reader needs to show a Book. */
 export interface ReadingBook {
-  book: Book;
+  book: EpubBook;
   /** The EPUB file. */
   file: Blob;
   chapters: Chapter[];
@@ -72,7 +72,9 @@ export type OpenFailure =
   /** No Book with that id in the library. */
   | { status: "failed"; reason: "not-found" }
   /** The Book's file is no longer on this Device. */
-  | { status: "failed"; reason: "missing-file"; book: Book };
+  | { status: "failed"; reason: "missing-file"; book: Book }
+  /** The Book is of a kind this version of Margin can't open: it needs updating. */
+  | { status: "failed"; reason: "unsupported"; book: UnsupportedBook };
 
 export type OpenOutcome = { status: "opened"; reading: ReadingBook } | OpenFailure;
 
@@ -92,7 +94,7 @@ export function readingBook({
   positions,
   position,
 }: {
-  book: Book;
+  book: EpubBook;
   file: Blob;
   chapters: Chapter[];
   positions: readonly string[];

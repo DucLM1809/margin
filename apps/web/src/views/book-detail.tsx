@@ -247,7 +247,6 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
   const desktop = useDesktopLayout();
   const page = book.progress?.page ?? 1;
   const chapter = book.progress?.chapter ?? null;
-  const main = MAIN_ACTION[book.status];
   const place =
     chapter === null
       ? t("library.continue.page", { page, pageCount: book.pageCount })
@@ -282,15 +281,7 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
           <p className="m-0 text-sm text-on-forest-2 tabular-nums">{place}</p>
           <BookProgress book={book} tone="forest" />
         </div>
-        <Link
-          to={readerAt({ bookId: book.id, at: main.at })}
-          className={cn(
-            buttonVariants({ variant: "cream", size: "hand" }),
-            "h-[54px] rounded-lg no-underline",
-          )}
-        >
-          {t(main.label)}
-        </Link>
+        <MainAction book={book} className="h-[54px] rounded-lg" />
       </section>
     );
   }
@@ -318,18 +309,36 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
         )}
         <p className="m-0 mt-4 text-[15px] leading-5 text-on-forest-2 tabular-nums">{place}</p>
         <BookProgress book={book} tone="forest" className="max-w-[440px]" />
+        <MainAction book={book} className="mt-5 self-start" />
+      </div>
+    </section>
+  );
+}
+
+function MainAction({ book, className }: { book: Book; className: string }) {
+  switch (book.kind) {
+    case "epub": {
+      const main = MAIN_ACTION[book.status];
+      return (
         <Link
           to={readerAt({ bookId: book.id, at: main.at })}
           className={cn(
             buttonVariants({ variant: "cream", size: "hand" }),
-            "mt-5 self-start no-underline",
+            "no-underline",
+            className,
           )}
         >
           {t(main.label)}
         </Link>
-      </div>
-    </section>
-  );
+      );
+    }
+    case "unsupported":
+      return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;
+    default: {
+      const _exhaustive: never = book;
+      return _exhaustive;
+    }
+  }
 }
 
 /** How many chapters, Pages and Highlights the Book has. */

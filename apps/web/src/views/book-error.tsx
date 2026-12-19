@@ -27,6 +27,7 @@ const REASON: Record<BookProblem["reason"], MessageKey> = {
   "missing-file": "bookError.missingFile",
   damaged: "bookError.damaged",
   unreadable: "bookError.unreadable",
+  unsupported: "book.unsupported",
 };
 
 /** How Remove from library is going. */
@@ -54,6 +55,7 @@ function ProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
+    case "unsupported":
       return <KnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
     case "unreadable":
@@ -133,6 +135,7 @@ function PhoneProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
+    case "unsupported":
       return <PhoneKnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
     case "unreadable":

@@ -1251,6 +1251,189 @@ async function laterDevice(email: string) {
   };
 }
 
+describe("A Book's kind", () => {
+  const pulledBook = (fields: Record<string, unknown>) => {
+    const stamp = { updatedAt: 1, deviceId: crypto.randomUUID() };
+    const page = PullResponse.parse({
+      books: [
+        {
+          id: crypto.randomUUID(),
+          contentHash: "e".repeat(64),
+          title: "A Book",
+          author: null,
+          language: null,
+          chapterCount: 0,
+          pageCount: 40,
+          addedAt: 1,
+          favorite: { value: false, ...stamp },
+          status: { value: { status: "NEW" }, ...stamp },
+          heldOn: [],
+          ...fields,
+        },
+      ],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+      readingSettings: [],
+      cursor: 1,
+      more: false,
+    });
+    return page.books.map(({ kind }) => kind);
+  };
+
+  it("sent by an API before kinds is EPUB", () => {
+    expect(pulledBook({})).toEqual(["epub"]);
+  });
+
+  it("this version can't open is kept as received", () => {
+    expect(pulledBook({ kind: "djvu" })).toEqual(["djvu"]);
+  });
+
+  it("of a Book imported here is sent as EPUB", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    await signIn(laptop.library, email);
+    await importOne(laptop.library, buildEpub(BOOK));
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+
+    const later = await laterDevice(email);
+
+    expect((await later.pull()).books.map(({ kind }) => kind)).toEqual(["epub"]);
+  });
+});
+
+describe("A Book of a kind this version can't open", () => {
+  async function pdfFromLaterVersion() {
+    const email = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, email);
+    const later = await laterDevice(email);
+    const pdf = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse("f".repeat(64)),
+      kind: "pdf" as const,
+      title: "A PDF",
+      author: "Ann Author",
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    await later.push({ books: [pdf], booksOnDevice: [{ bookId: pdf.id, held: true }] });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    return { phone, later, pdf };
+  }
+
+  it("is listed in the library with its title, author and Generated cover, not among the Books on other Devices", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+
+    const [listed, ...others] = await phone.library.books();
+
+    expect(others).toEqual([]);
+    expect(listed).toMatchObject({
+      id: pdf.id,
+      kind: "unsupported",
+      title: "A PDF",
+      author: "Ann Author",
+      cover: { kind: "generated" },
+    });
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+  });
+
+  it("can be made a Favorite and marked Finished, and the API keeps its kind", async () => {
+    const { phone, later, pdf } = await pdfFromLaterVersion();
+
+    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
+    await phone.library.markFinished(pdf.id);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await onlyBook(phone.library)).toMatchObject({ favorite: true, status: "FINISHED" });
+    expect((await later.pull()).books).toMatchObject([
+      {
+        id: pdf.id,
+        kind: "pdf",
+        favorite: { value: true },
+        status: { value: { status: "FINISHED" } },
+      },
+    ]);
+  });
+
+  it("can be Removed here, leaving it as it was on the API", async () => {
+    const { phone, later, pdf } = await pdfFromLaterVersion();
+    const before = await later.pull();
+
+    await phone.library.remove(pdf.id);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await phone.library.books()).toEqual([]);
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+    expect((await later.pull()).books).toEqual(before.books);
+  });
+
+  it("Removed here, isn't sent to an Account this Device signs in to later", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    await phone.library.remove(pdf.id);
+    await phone.library.signOut();
+
+    const second = newAddress();
+    await signIn(phone.library, second);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect((await (await laterDevice(second)).pull()).books).toEqual([]);
+  });
+
+  it("made a Favorite after signing in to another Account, isn't sent to that Account", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    await phone.library.signOut();
+    const second = newAddress();
+    await signIn(phone.library, second);
+
+    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect((await (await laterDevice(second)).pull()).books).toEqual([]);
+  });
+
+  it("becomes an EPUB Book here when an EPUB with the same file is imported", async () => {
+    const file = buildEpub(BOOK);
+    const { contentHash } = await importOne((await freshDevice()).library, file);
+    const email = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, email);
+    const later = await laterDevice(email);
+    const other = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse(contentHash),
+      kind: "pdf" as const,
+      title: "A PDF",
+      author: null,
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    await later.push({ books: [other] });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    const imported = await importOne(phone.library, file);
+
+    expect(imported).toMatchObject({ id: other.id, kind: "epub" });
+    expect((await phone.library.open(other.id)).status).toBe("opened");
+  });
+
+  it("won't open, saying Margin needs updating, and shows on its Book detail page", async () => {
+    const { phone, pdf } = await pdfFromLaterVersion();
+    const book = await onlyBook(phone.library);
+
+    expect(await phone.library.open(pdf.id)).toEqual({
+      status: "failed",
+      reason: "unsupported",
+      book,
+    });
+    expect(await phone.library.bookDetail(pdf.id)).toMatchObject({ book, chapters: [] });
+  });
+});
+
 describe("A location this version of Margin can't read", () => {
   it("sent bare by an API before locations reads as a CFI in an EPUB", () => {
     const cfi = "epubcfi(/6/4!/4/2/1:4096)";
@@ -1314,6 +1497,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("d".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,
@@ -1379,6 +1563,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("e".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,
@@ -1452,6 +1637,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("f".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,

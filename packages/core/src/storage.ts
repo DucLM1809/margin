@@ -4,6 +4,7 @@ import type { DeviceId, DeviceKind } from "./api/auth";
 import type {
   PushedBookChange,
   PushedHighlightChange,
+  SyncedBook,
   SyncedBookmark,
   SyncedHighlight,
   SyncedReadingPosition,
@@ -19,7 +20,8 @@ import {
   unchangedSharedSettings,
 } from "./settings";
 
-export interface BookRecord extends Omit<Book, "progress" | "lastRead"> {
+export interface BookRecord extends Omit<Book, "progress" | "lastRead" | "kind"> {
+  kind: SyncedBook["kind"];
   /** Media type of the cover image in the file store, when the Book has one. */
   coverType: string | null;
   lastOpenedAt: number | null;
@@ -68,6 +70,18 @@ export type BookPresence =
 /** Whether a Book's file is on this Device, so it can be read. */
 export function isHere(record: BookRecord): boolean {
   return record.presence.kind === "here";
+}
+
+export function isEpub(record: BookRecord): boolean {
+  return record.kind === "epub";
+}
+
+/**
+ * Whether a Book is in the library here: its file is here, or it is of a
+ * kind this version can't open (so never imported here) and not Removed.
+ */
+export function isListed(record: BookRecord): boolean {
+  return isHere(record) || (!isEpub(record) && record.presence.kind === "elsewhere");
 }
 
 /** What the reader needs from a Book's text, kept apart from the list of Books. */
@@ -339,6 +353,17 @@ export function openDatabase(name: string): MarginDatabase {
   db.version(13).stores({
     unknownLocations: "[entity+id]",
   });
+  // Books carry their kind: every earlier one an EPUB.
+  db.version(14)
+    .stores({})
+    .upgrade((tx) =>
+      tx
+        .table("books")
+        .toCollection()
+        .modify((book: unknown) => {
+          if (isObject(book) && !("kind" in book)) book.kind = "epub";
+        }),
+    );
   return db;
 }
 
