@@ -2,12 +2,21 @@ import { isRangeCfi } from "@margin/epub";
 import { Dexie } from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import {
+  API_BASE_PATH,
+  AUTH_PATHS,
+  ContentHash,
+  PullResponse,
+  SessionResponse,
+  SYNC_PATH,
+  type PushRequest,
+} from "../../src/api";
 import { browseShelf, shelfCounts, type Library, type SyncedChange } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
 import { importOne, openOne } from "../library-helper";
 import { freshDevice, type TestDevice } from "../support/devices";
-import { newAddress, signIn } from "../support/sign-in";
+import { lastSignInToken, newAddress, signIn } from "../support/sign-in";
 
 const BOOK = {
   title: "Three Chapters",
@@ -1189,5 +1198,131 @@ describe("Reading settings", () => {
     await syncAll(laptop);
 
     expect(await laptop.library.readingSettings()).toEqual({ ...settings, theme: "day" });
+  });
+});
+
+/**
+ * A Device of `email`'s Account on a later version of Margin, which pushes
+ * what that version may: records this version can't read.
+ */
+async function laterDevice(email: string) {
+  const post = ({
+    path,
+    body,
+    authorization,
+  }: {
+    path: string;
+    body: unknown;
+    authorization?: string;
+  }) =>
+    fetch(`${API_BASE_PATH}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(authorization ? { authorization } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  await post({ path: AUTH_PATHS.magicLink, body: { email } });
+  const signedIn = await post({
+    path: AUTH_PATHS.verify,
+    body: {
+      token: await lastSignInToken(email),
+      device: { name: "A later Margin", kind: "computer" },
+    },
+  });
+  const { accessToken } = SessionResponse.parse(await signedIn.json());
+  const authorization = `Bearer ${accessToken}`;
+  return {
+    async push(body: Partial<PushRequest>) {
+      const pushed = await post({
+        path: SYNC_PATH,
+        body: { books: [], readingPositions: [], ...body },
+        authorization,
+      });
+      expect(pushed.status).toBe(200);
+    },
+    async pull() {
+      const pulled = await fetch(`${API_BASE_PATH}${SYNC_PATH}?since=0`, {
+        headers: { authorization },
+      });
+      return PullResponse.parse(await pulled.json());
+    },
+  };
+}
+
+describe("A location this version of Margin can't read", () => {
+  it("is kept as received and never shown, while the rest of the pull applies", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    await signIn(laptop.library, email);
+    await signIn(phone.library, email);
+    const epub = await importOne(laptop.library, buildEpub(BOOK));
+    const saved = await laptop.library.addBookmark({
+      bookId: epub.id,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+      text: "aaaa",
+    });
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    const later = await laterDevice(email);
+    const pdf = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse("d".repeat(64)),
+      title: "A PDF",
+      author: null,
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    const at = { kind: "pdf", page: 7, offset: 120 } as const;
+    const inPdf = {
+      readingPositions: [
+        {
+          bookId: pdf.id,
+          location: at,
+          chapter: null,
+          page: 7,
+          fraction: 0.15,
+          updatedAt: Date.now(),
+        },
+      ],
+      highlights: [
+        {
+          id: crypto.randomUUID(),
+          bookId: pdf.id,
+          location: { kind: "pdf", start: at, end: { page: 8, offset: 40 } },
+          text: "aaaa",
+          colour: "YELLOW",
+          note: null,
+          createdAt: Date.now(),
+          place: { page: 7, chapter: null },
+          deletedAt: null,
+        },
+      ],
+      bookmarks: [
+        {
+          id: crypto.randomUUID(),
+          bookId: pdf.id,
+          location: at,
+          page: 7,
+          snippet: "aaaa",
+          createdAt: Date.now(),
+          deletedAt: null,
+        },
+      ],
+    } satisfies Partial<PushRequest>;
+    await later.push({ books: [pdf], ...inPdf });
+
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await phone.library.bookmarks(epub.id)).toEqual([saved]);
+    expect(await phone.library.bookmarks(pdf.id)).toEqual([]);
+    expect(await phone.library.highlights(pdf.id)).toEqual([]);
+    const raw = new Dexie(phone.name);
+    await raw.open();
+    expect(await raw.table("unreadLocations").count()).toBe(3);
+    raw.close();
   });
 });
