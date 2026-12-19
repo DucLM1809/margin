@@ -1443,4 +1443,50 @@ describe("A location this version of Margin can't read", () => {
     expect(ofPdf(after.bookmarks)).toEqual(before.bookmarks);
     expect(after.bookmarks).toHaveLength(2);
   });
+
+  it("from one Account is forgotten when this Device signs in to another", async () => {
+    const first = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, first);
+    const later = await laterDevice(first);
+    const pdf = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse("f".repeat(64)),
+      title: "A PDF",
+      author: null,
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    await later.push({
+      books: [pdf],
+      bookmarks: [
+        {
+          id: crypto.randomUUID(),
+          bookId: pdf.id,
+          location: { kind: "pdf", page: 7, offset: 120 },
+          page: 7,
+          snippet: "aaaa",
+          createdAt: Date.now(),
+          deletedAt: null,
+        },
+      ],
+    });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    const unknown = async () => {
+      const raw = new Dexie(phone.name);
+      await raw.open();
+      const count = await raw.table("unknownLocations").count();
+      raw.close();
+      return count;
+    };
+    expect(await unknown()).toBe(1);
+
+    await phone.library.signOut();
+    await signIn(phone.library, newAddress());
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await unknown()).toBe(0);
+  });
 });
