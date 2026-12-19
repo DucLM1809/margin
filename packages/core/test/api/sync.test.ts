@@ -1325,4 +1325,77 @@ describe("A location this version of Margin can't read", () => {
     expect(await raw.table("unreadLocations").count()).toBe(3);
     raw.close();
   });
+
+  it("stays as it was on the API when this Device sends its own changes", async () => {
+    const email = newAddress();
+    const phone = await freshDevice();
+    await signIn(phone.library, email);
+    const later = await laterDevice(email);
+    const pdf = {
+      id: crypto.randomUUID(),
+      contentHash: ContentHash.parse("e".repeat(64)),
+      title: "A PDF",
+      author: null,
+      language: null,
+      chapterCount: 0,
+      pageCount: 40,
+      addedAt: Date.now(),
+    };
+    const at = { kind: "pdf", page: 7, offset: 120 } as const;
+    const span = { kind: "pdf", start: at, end: { page: 8, offset: 40 } } as const;
+    const highlightId = crypto.randomUUID();
+    await later.push({
+      books: [pdf],
+      readingPositions: [
+        {
+          bookId: pdf.id,
+          location: at,
+          chapter: null,
+          page: 7,
+          fraction: 0.15,
+          updatedAt: Date.now(),
+        },
+      ],
+      highlights: [
+        {
+          id: highlightId,
+          bookId: pdf.id,
+          location: span,
+          text: "aaaa",
+          colour: "YELLOW",
+          note: null,
+          createdAt: Date.now(),
+          place: { page: 7, chapter: null },
+          deletedAt: null,
+        },
+      ],
+      bookmarks: [
+        {
+          id: crypto.randomUUID(),
+          bookId: pdf.id,
+          location: at,
+          page: 7,
+          snippet: "aaaa",
+          createdAt: Date.now(),
+          deletedAt: null,
+        },
+      ],
+    });
+    const before = await later.pull();
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    const epub = await importOne(phone.library, buildEpub(BOOK));
+    const cfi = cfiAt({ spine: 1, offset: 100 });
+    await phone.library.recordPosition({ bookId: epub.id, cfi, cause: "page-turn" });
+    await phone.library.addBookmark({ bookId: epub.id, cfi, text: "aaaa" });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+
+    const after = await later.pull();
+    const ofPdf = <T extends { bookId: string }>(records: T[]) =>
+      records.filter(({ bookId }) => bookId === pdf.id);
+    expect(ofPdf(after.readingPositions)).toEqual(before.readingPositions);
+    expect(ofPdf(after.highlights)).toEqual(before.highlights);
+    expect(ofPdf(after.bookmarks)).toEqual(before.bookmarks);
+    expect(after.bookmarks).toHaveLength(2);
+  });
 });
