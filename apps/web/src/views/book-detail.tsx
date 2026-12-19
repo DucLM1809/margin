@@ -316,18 +316,29 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
 }
 
 function MainAction({ book, className }: { book: Book; className: string }) {
-  if (book.kind === "unsupported") {
-    return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;
+  switch (book.kind) {
+    case "epub": {
+      const main = MAIN_ACTION[book.status];
+      return (
+        <Link
+          to={readerAt({ bookId: book.id, at: main.at })}
+          className={cn(
+            buttonVariants({ variant: "cream", size: "hand" }),
+            "no-underline",
+            className,
+          )}
+        >
+          {t(main.label)}
+        </Link>
+      );
+    }
+    case "unsupported":
+      return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;
+    default: {
+      const _exhaustive: never = book;
+      return _exhaustive;
+    }
   }
-  const main = MAIN_ACTION[book.status];
-  return (
-    <Link
-      to={readerAt({ bookId: book.id, at: main.at })}
-      className={cn(buttonVariants({ variant: "cream", size: "hand" }), "no-underline", className)}
-    >
-      {t(main.label)}
-    </Link>
-  );
 }
 
 /** How many chapters, Pages and Highlights the Book has. */

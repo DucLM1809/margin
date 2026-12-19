@@ -54,7 +54,7 @@ export type UnsupportedBook = BookFacts & { kind: "unsupported" };
 
 interface BookFacts {
   id: string;
-  /** SHA-256 of the EPUB file, lowercase hex: the Book's identity across Devices. */
+  /** SHA-256 of the Book's file, lowercase hex: its identity across Devices. */
   contentHash: string;
   title: string;
   author: string | null;

@@ -1176,7 +1176,6 @@ function toBook({
   const {
     id,
     contentHash,
-    kind,
     title,
     author,
     language,
@@ -1191,7 +1190,7 @@ function toBook({
   return {
     id,
     contentHash,
-    kind: kind === "epub" ? "epub" : "unsupported",
+    kind: isEpub(record) ? "epub" : "unsupported",
     title,
     author,
     language,
