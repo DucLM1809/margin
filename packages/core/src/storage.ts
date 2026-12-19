@@ -1,7 +1,13 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { DeviceId, DeviceKind } from "./api/auth";
-import type { PushedBookChange, PushedHighlightChange } from "./api/sync";
+import type {
+  PushedBookChange,
+  PushedHighlightChange,
+  SyncedBookmark,
+  SyncedHighlight,
+  SyncedReadingPosition,
+} from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
@@ -155,6 +161,15 @@ export type SettingRecord =
   /** Whether the Sync switch is on on this Device; parsed on the way out. */
   | { key: "syncSwitch"; value: unknown };
 
+/**
+ * A record pulled with a location this version can't read, kept so a later
+ * version can show it. `id` is the Book's for a Reading position.
+ */
+export type UnknownLocationRecord =
+  | { entity: "readingPosition"; id: string; record: SyncedReadingPosition }
+  | { entity: "highlight"; id: string; record: SyncedHighlight }
+  | { entity: "bookmark"; id: string; record: SyncedBookmark };
+
 /** A change waiting to sync, in the order made (`seq`). */
 export type OutboxRecord = PendingChange & { seq: number };
 
@@ -166,6 +181,7 @@ export type MarginDatabase = Dexie & {
   settings: EntityTable<SettingRecord, "key">;
   bookmarks: EntityTable<BookmarkRecord, "id">;
   highlights: EntityTable<HighlightRecord, "id">;
+  unknownLocations: Dexie.Table<UnknownLocationRecord, [UnknownLocationRecord["entity"], string]>;
 };
 
 export function openDatabase(name: string): MarginDatabase {
@@ -320,6 +336,9 @@ export function openDatabase(name: string): MarginDatabase {
         { key: "sharedReading", value: unchangedSharedSettings(all) },
       ]);
     });
+  db.version(13).stores({
+    unknownLocations: "[entity+id]",
+  });
   return db;
 }
 

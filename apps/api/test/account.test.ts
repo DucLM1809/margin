@@ -114,7 +114,7 @@ async function pushEverything(device: Device): Promise<void> {
     readingPositions: [
       {
         bookId,
-        cfi: "epubcfi(/6/4!/4/2/1:4096)",
+        location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2/1:4096)" },
         chapter: 2,
         page: 4,
         fraction: 4 / 318,
@@ -125,7 +125,7 @@ async function pushEverything(device: Device): Promise<void> {
       {
         id: highlightId,
         bookId,
-        cfi: "epubcfi(/6/4!/4/2,/1:10,/1:60)",
+        location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2,/1:10,/1:60)" },
         colour: "GREEN",
         text: "It was a dark and stormy night",
         note: "Too dark?",
@@ -139,7 +139,7 @@ async function pushEverything(device: Device): Promise<void> {
       {
         id: randomUUID(),
         bookId,
-        cfi: "epubcfi(/6/4!/4/2/1:4096)",
+        location: { kind: "epub", cfi: "epubcfi(/6/4!/4/2/1:4096)" },
         page: 5,
         snippet: "It was a dark and stormy night…",
         createdAt: TIME,

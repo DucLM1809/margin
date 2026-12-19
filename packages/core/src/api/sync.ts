@@ -106,30 +106,87 @@ export const PushedBookChange = z.discriminatedUnion("field", [
 ]);
 export type PushedBookChange = z.infer<typeof PushedBookChange>;
 
+const CFI_LIMIT = 10_000;
+
+/** A Page and a character offset in that Page's text (CONTEXT.md). */
+const PdfLocation = z.object({
+  page: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+});
+
+/** A CFI in an EPUB: the one kind of location every version of Margin reads. */
+export const EpubLocation = z.object({
+  kind: z.literal("epub"),
+  cfi: z.string().min(1).max(CFI_LIMIT),
+});
+
 /**
- * A Reading position as a Device pushes it: one per Book, the newest wins
- * (ties go to the larger Device id). `updatedAt` is when it was recorded.
+ * Where a Reading position or Bookmark is in its Book, keyed by the Book's
+ * kind: a CFI in an EPUB, a PDF location in a PDF.
  */
-export const PushedReadingPosition = z.object({
+export const SyncedLocation = z.discriminatedUnion("kind", [
+  EpubLocation,
+  z.object({ kind: z.literal("pdf"), ...PdfLocation.shape }),
+]);
+export type SyncedLocation = z.infer<typeof SyncedLocation>;
+
+/** Where a Highlight's text is in its Book: a range CFI in an EPUB, two PDF locations in a PDF. */
+export const SyncedRange = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("epub"),
+    /** A range CFI (the shape `isRangeCfi` in @margin/epub checks). */
+    cfi: z
+      .string()
+      .max(CFI_LIMIT)
+      .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
+  }),
+  z.object({ kind: z.literal("pdf"), start: PdfLocation, end: PdfLocation }),
+]);
+export type SyncedRange = z.infer<typeof SyncedRange>;
+
+/** Any kind, kept whole, so a Device keeps the kinds it can't read as received. */
+export const PulledLocation = z.looseObject({ kind: z.string() });
+export type PulledLocation = z.infer<typeof PulledLocation>;
+
+/** Also takes a record as Devices before locations send it: a bare EPUB `cfi`, no `location`. */
+function withBareCfi<Schema extends z.ZodType>(schema: Schema) {
+  return z.preprocess(
+    (record) =>
+      typeof record === "object" && record !== null && !("location" in record) && "cfi" in record
+        ? { ...record, location: { kind: "epub", cfi: record.cfi } }
+        : record,
+    schema,
+  );
+}
+
+const ReadingPositionFields = z.object({
   bookId: z.uuid(),
-  /** The CFI of the first character on the Screen. */
-  cfi: z.string().min(1).max(10_000),
+  /** Where the first character on the Screen is. */
+  location: SyncedLocation,
   /** Number of the chapter (from 1), or null before the first chapter. */
   chapter: z.number().int().positive().nullable(),
   page: z.number().int().positive(),
   fraction: z.number().min(0).max(1),
   updatedAt: Time,
 });
+/**
+ * A Reading position as a Device pushes it: one per Book, the newest wins
+ * (ties go to the larger Device id). `updatedAt` is when it was recorded.
+ */
+export const PushedReadingPosition = withBareCfi(ReadingPositionFields);
 export type PushedReadingPosition = z.infer<typeof PushedReadingPosition>;
 
 /**
  * A Reading position as the server keeps it, with the Device that recorded
  * it and that Device's kind, so others can say where the Book was last read.
  */
-export const SyncedReadingPosition = PushedReadingPosition.extend({
-  deviceId: DeviceId,
-  deviceKind: DeviceKind,
-});
+export const SyncedReadingPosition = withBareCfi(
+  ReadingPositionFields.extend({
+    location: PulledLocation,
+    deviceId: DeviceId,
+    deviceKind: DeviceKind,
+  }),
+);
 export type SyncedReadingPosition = z.infer<typeof SyncedReadingPosition>;
 
 /** The colours a Highlight can have (see CONTEXT.md). */
@@ -137,9 +194,6 @@ export const HIGHLIGHT_COLOURS = ["YELLOW", "GREEN", "PINK"] as const;
 
 /** The longest highlighted text, or Note, a Highlight syncs with. */
 export const HIGHLIGHT_TEXT_LIMIT = 100_000;
-
-/** The longest CFI a Highlight or Bookmark syncs with. */
-const CFI_LIMIT = 10_000;
 
 /** A Note as it syncs: never blank, or null when the Highlight has none. */
 const SyncedNote = z.string().max(HIGHLIGHT_TEXT_LIMIT).regex(/\S/).nullable();
@@ -151,6 +205,17 @@ export const SyncedHighlightPlace = z.object({
   chapter: z.number().int().positive().nullable(),
 });
 
+const HighlightFields = z.object({
+  id: z.uuid(),
+  bookId: z.uuid(),
+  location: SyncedRange,
+  text: z.string().max(HIGHLIGHT_TEXT_LIMIT),
+  colour: z.enum(HIGHLIGHT_COLOURS),
+  note: SyncedNote,
+  createdAt: Time,
+  place: SyncedHighlightPlace.nullable(),
+  deletedAt: Time.nullable(),
+});
 /**
  * A Highlight as a Device pushes it: its id (made on the Device that made
  * it), its Book, its text range, and where it is in the Book when the Device
@@ -160,21 +225,7 @@ export const SyncedHighlightPlace = z.object({
  * them travel as `PushedHighlightChange`s. A deleted one carries when it was
  * deleted: a deletion wins over any change, whatever the times.
  */
-export const PushedHighlight = z.object({
-  id: z.uuid(),
-  bookId: z.uuid(),
-  /** A range CFI (the shape `isRangeCfi` in @margin/epub checks). */
-  cfi: z
-    .string()
-    .max(CFI_LIMIT)
-    .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
-  text: z.string().max(HIGHLIGHT_TEXT_LIMIT),
-  colour: z.enum(HIGHLIGHT_COLOURS),
-  note: SyncedNote,
-  createdAt: Time,
-  place: SyncedHighlightPlace.nullable(),
-  deletedAt: Time.nullable(),
-});
+export const PushedHighlight = withBareCfi(HighlightFields);
 export type PushedHighlight = z.infer<typeof PushedHighlight>;
 
 /**
@@ -182,10 +233,13 @@ export type PushedHighlight = z.infer<typeof PushedHighlight>;
  * change it holds (newest wins, field by field). Fields no Device has changed
  * hold the change of the Device that first pushed it, at time 0.
  */
-export const SyncedHighlight = PushedHighlight.extend({
-  colour: ChangeStamp.extend({ value: z.enum(HIGHLIGHT_COLOURS) }),
-  note: ChangeStamp.extend({ value: SyncedNote }),
-});
+export const SyncedHighlight = withBareCfi(
+  HighlightFields.extend({
+    location: PulledLocation,
+    colour: ChangeStamp.extend({ value: z.enum(HIGHLIGHT_COLOURS) }),
+    note: ChangeStamp.extend({ value: SyncedNote }),
+  }),
+);
 export type SyncedHighlight = z.infer<typeof SyncedHighlight>;
 
 /**
@@ -203,24 +257,25 @@ export const PushedHighlightChange = z.discriminatedUnion("field", [
 ]);
 export type PushedHighlightChange = z.infer<typeof PushedHighlightChange>;
 
-/**
- * A Bookmark as a Device pushes it: nothing about it changes once made, but
- * deleting it, which carries when it was deleted and wins whatever the times.
- */
-export const PushedBookmark = z.object({
+const BookmarkFields = z.object({
   id: z.uuid(),
   bookId: z.uuid(),
-  cfi: z.string().min(1).max(CFI_LIMIT),
+  location: SyncedLocation,
   page: z.number().int().positive(),
   snippet: z.string().max(BOOK_TEXT_LIMIT),
   createdAt: Time,
   deletedAt: Time.nullable(),
 });
+/**
+ * A Bookmark as a Device pushes it: nothing about it changes once made, but
+ * deleting it, which carries when it was deleted and wins whatever the times.
+ */
+export const PushedBookmark = withBareCfi(BookmarkFields);
 export type PushedBookmark = z.infer<typeof PushedBookmark>;
 
 /** A Bookmark as the server keeps it: as it was pushed, deleted once any Device deleted it. */
-export const SyncedBookmark = PushedBookmark;
-export type SyncedBookmark = PushedBookmark;
+export const SyncedBookmark = withBareCfi(BookmarkFields.extend({ location: PulledLocation }));
+export type SyncedBookmark = z.infer<typeof SyncedBookmark>;
 
 /**
  * Whether the pushing Device holds a Book's file (Book on Device): importing
