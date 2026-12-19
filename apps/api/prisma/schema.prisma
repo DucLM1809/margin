@@ -135,6 +135,8 @@ model Book {
   accountId    String   @db.Uuid
   id           String   @db.Uuid
   contentHash  String
+  /// "epub" or "pdf" as pushed; relayed as stored, so a kind a later version writes still syncs.
+  kind         String   @default("epub")
   title        String
   author       String?
   language     String?

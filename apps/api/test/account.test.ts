@@ -94,6 +94,7 @@ function book(): PushedBook {
   return {
     id: randomUUID(),
     contentHash: ContentHash.parse(createHash("sha256").update(file).digest("hex")),
+    kind: "epub",
     title: `Book ${file}`,
     author: "Ann Author",
     language: "en",

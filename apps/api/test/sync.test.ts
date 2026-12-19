@@ -156,6 +156,7 @@ function book(file: string = randomUUID()): PushedBook {
   return {
     id: randomUUID(),
     contentHash: ContentHash.parse(createHash("sha256").update(file).digest("hex")),
+    kind: "epub",
     title: `Book ${file}`,
     author: "Ann Author",
     language: "en",
@@ -1176,6 +1177,36 @@ describe("a shared Reading setting", () => {
     await pushed(laptop, { readingSettings: [theme("night")] });
 
     expect((await pulled(stranger)).readingSettings).toEqual([]);
+  });
+});
+
+describe("a Book's kind", () => {
+  it("can be a PDF, and reaches the other Device as pushed", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const pdf = { ...book(), kind: "pdf" } as const;
+
+    await pushed(laptop, { books: [pdf] });
+
+    expect((await pulled(phone)).books).toEqual([synced(pdf, laptop)]);
+  });
+
+  it("is EPUB when a Device before kinds pushes a Book without one", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const epub = book();
+    const { kind: _kind, ...withoutKind } = epub;
+
+    expect((await push(laptop, { books: [withoutKind] })).status).toBe(200);
+
+    expect((await pulled(phone)).books).toEqual([synced(epub, laptop)]);
+  });
+
+  it("is refused when it isn't one Margin knows", async () => {
+    const api = await startTestApi();
+    const device = await signIn(api);
+
+    expect((await push(device, { books: [{ ...book(), kind: "djvu" }] })).status).toBe(400);
   });
 });
 

@@ -37,6 +37,10 @@ export type ContentHash = z.infer<typeof ContentHash>;
 /** The longest title, author or language a Book syncs with; a Device cuts longer ones short. */
 export const BOOK_TEXT_LIMIT = 1000;
 
+/** The kinds of Book: EPUB and PDF. */
+export const BOOK_KINDS = ["epub", "pdf"] as const;
+export type BookKind = (typeof BOOK_KINDS)[number];
+
 /** Milliseconds since the epoch. */
 const Time = z.number().int().nonnegative();
 
@@ -50,6 +54,8 @@ const Time = z.number().int().nonnegative();
 export const PushedBook = z.object({
   id: z.uuid(),
   contentHash: ContentHash,
+  /** EPUB or PDF; a Device before Book kinds pushes none, and its Books are EPUB. */
+  kind: z.enum(BOOK_KINDS).default("epub"),
   title: z.string().min(1).max(BOOK_TEXT_LIMIT),
   author: z.string().max(BOOK_TEXT_LIMIT).nullable(),
   language: z.string().max(BOOK_TEXT_LIMIT).nullable(),
@@ -83,6 +89,11 @@ export type ChangeStamp = z.infer<typeof ChangeStamp>;
  * time 0, so any change made on a Device wins over them.
  */
 export const SyncedBook = PushedBook.extend({
+  /**
+   * As stored, so a Device keeps a kind it can't open (a later version's) as
+   * received; none from an API before Book kinds, whose Books are EPUB.
+   */
+  kind: z.string().min(1).max(BOOK_TEXT_LIMIT).default("epub"),
   favorite: ChangeStamp.extend({ value: z.boolean() }),
   status: ChangeStamp.extend({ value: SyncedBookStatus }),
   /** The signed-in Devices that hold its file, by id, smallest first. */

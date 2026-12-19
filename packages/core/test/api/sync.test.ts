@@ -1251,6 +1251,57 @@ async function laterDevice(email: string) {
   };
 }
 
+describe("A Book's kind", () => {
+  const pulledBook = (fields: Record<string, unknown>) => {
+    const stamp = { updatedAt: 1, deviceId: crypto.randomUUID() };
+    const page = PullResponse.parse({
+      books: [
+        {
+          id: crypto.randomUUID(),
+          contentHash: "e".repeat(64),
+          title: "A Book",
+          author: null,
+          language: null,
+          chapterCount: 0,
+          pageCount: 40,
+          addedAt: 1,
+          favorite: { value: false, ...stamp },
+          status: { value: { status: "NEW" }, ...stamp },
+          heldOn: [],
+          ...fields,
+        },
+      ],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+      readingSettings: [],
+      cursor: 1,
+      more: false,
+    });
+    return page.books.map(({ kind }) => kind);
+  };
+
+  it("sent by an API before kinds is EPUB", () => {
+    expect(pulledBook({})).toEqual(["epub"]);
+  });
+
+  it("this version can't open is kept as received", () => {
+    expect(pulledBook({ kind: "djvu" })).toEqual(["djvu"]);
+  });
+
+  it("of a Book imported here is sent as EPUB", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    await signIn(laptop.library, email);
+    await importOne(laptop.library, buildEpub(BOOK));
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+
+    const later = await laterDevice(email);
+
+    expect((await later.pull()).books.map(({ kind }) => kind)).toEqual(["epub"]);
+  });
+});
+
 describe("A location this version of Margin can't read", () => {
   it("sent bare by an API before locations reads as a CFI in an EPUB", () => {
     const cfi = "epubcfi(/6/4!/4/2/1:4096)";
@@ -1314,6 +1365,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("d".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,
@@ -1379,6 +1431,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("e".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,
@@ -1452,6 +1505,7 @@ describe("A location this version of Margin can't read", () => {
     const pdf = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("f".repeat(64)),
+      kind: "pdf" as const,
       title: "A PDF",
       author: null,
       language: null,
