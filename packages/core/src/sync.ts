@@ -5,6 +5,7 @@ import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
   EpubLocation,
+  EpubRange,
   isNewerChange,
   PullResponse,
   PushedBookmark,
@@ -29,6 +30,7 @@ import {
   type SyncedBookStatus,
   type SyncedHighlight,
   type SyncedReadingPosition,
+  type SyncedRange,
   type SyncedReadingSetting,
 } from "./api/sync";
 import { generatedCover } from "./book";
@@ -1310,6 +1312,11 @@ function epubLocationOf(location: PulledLocation): InEpub<Location> | null {
   return epub.success ? epub.data : null;
 }
 
+function epubRangeOf(location: PulledLocation): InEpub<SyncedRange> | null {
+  const epub = EpubRange.safeParse(location);
+  return epub.success ? epub.data : null;
+}
+
 /** When, and on which Device, a Reading position here was recorded. */
 function positionStampOf({
   local,
@@ -1350,7 +1357,7 @@ async function applyHighlight({
   const changed: SyncedChange[] = [{ kind: "highlight", bookId: highlight.bookId }];
   // Ids this Library never makes name no Highlight here, and can't be kept.
   if (!isHighlightId(highlight.id)) return [];
-  const location = epubLocationOf(highlight.location);
+  const location = epubRangeOf(highlight.location);
   if (location === null) {
     await db.unknownLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
     return [];
@@ -1383,7 +1390,7 @@ function newHighlightRecord({
   deviceId,
 }: {
   highlight: SyncedHighlight;
-  location: InEpub<Location>;
+  location: InEpub<SyncedRange>;
   deviceId: DeviceId;
 }): HighlightRecord | null {
   const { id, bookId, text, createdAt, place, colour, note, deletedAt } = highlight;
