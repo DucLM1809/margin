@@ -12,7 +12,7 @@ import type {
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
-import type { InEpub, Location, StoredEpub } from "./locations";
+import type { BookLocation, InEpub, StoredEpub } from "./locations";
 import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
 import {
@@ -95,7 +95,7 @@ export interface BookTextRecord {
 
 /** A Book's Reading position: one per Book, the latest recorded. */
 export type ReadingPositionRecord = ReadingProgress &
-  StoredEpub<InEpub<Location>> & {
+  StoredEpub<InEpub<BookLocation>> & {
     bookId: string;
     updatedAt: number;
     recordedOn: RecordedOn;

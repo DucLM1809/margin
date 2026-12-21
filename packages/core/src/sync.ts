@@ -36,7 +36,7 @@ import {
 import { generatedCover } from "./book";
 import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
-import type { InEpub, Location } from "./locations";
+import type { BookLocation, InEpub } from "./locations";
 import type { PendingChange } from "./pending-changes";
 import {
   parseSharedReadingSettings,
@@ -1307,7 +1307,7 @@ async function applyPosition({
   return [{ kind: "reading-position", bookId, cfi: location.cfi }];
 }
 
-function epubLocationOf(location: PulledLocation): InEpub<Location> | null {
+function epubLocationOf(location: PulledLocation): InEpub<BookLocation> | null {
   const epub = EpubLocation.safeParse(location);
   return epub.success ? epub.data : null;
 }

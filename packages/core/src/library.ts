@@ -13,7 +13,7 @@ import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } fr
 import { generatedCover, type Book, type BookStatus, type Chapter, type LastRead } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
-import type { InEpub, Location, StoredEpub } from "./locations";
+import type { BookLocation, InEpub, StoredEpub } from "./locations";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
 import { featuredNote, somethingNew, type FinishedBook } from "./finished";
 import {
@@ -151,7 +151,7 @@ export interface Library {
    * character, and whether a Page turn brought it there.
    */
   recordPosition(
-    position: { bookId: string; cause: ScreenChange } & StoredEpub<InEpub<Location>>,
+    position: { bookId: string; cause: ScreenChange } & StoredEpub<InEpub<BookLocation>>,
   ): Promise<void>;
   /** A Book's Bookmarks, in the order their places come in the Book. */
   bookmarks(bookId: string): Promise<InEpub<Bookmark>[]>;
@@ -160,7 +160,7 @@ export interface Library {
    * of its text. Returns the Bookmark, or null when the Book isn't in the library.
    */
   addBookmark(
-    bookmark: { bookId: string; text: string } & StoredEpub<InEpub<Location>>,
+    bookmark: { bookId: string; text: string } & StoredEpub<InEpub<BookLocation>>,
   ): Promise<InEpub<Bookmark> | null>;
   /** Delete a Bookmark. */
   removeBookmark(bookmarkId: string): Promise<void>;

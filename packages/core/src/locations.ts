@@ -5,7 +5,7 @@ import type { SyncedLocation, SyncedRange } from "./api/sync";
  * Where a Reading position or Bookmark is in its Book, keyed by the Book's
  * kind: a CFI in an EPUB, a PDF location in a PDF (see CONTEXT.md).
  */
-export type Location = SyncedLocation;
+export type BookLocation = SyncedLocation;
 
 /**
  * Where text is in a Book (a Highlight's, a Search match's), keyed by the

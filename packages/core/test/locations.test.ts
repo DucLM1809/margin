@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   isHighlightId,
+  type BookLocation,
   type Bookmark,
   type Highlight,
-  type Location,
   type SearchHit,
   type TextRange,
 } from "../src/index";
@@ -14,7 +14,7 @@ const RANGE = "epubcfi(/6/2!/4/2,/1:0,/1:5)";
 // The checks are the type errors `pnpm typecheck` expects below; the runs only keep the values used.
 describe("a location keyed by Book kind", () => {
   it("takes a CFI in an EPUB and a Page and offset in a PDF", () => {
-    const places: Location[] = [
+    const places: BookLocation[] = [
       { kind: "epub", cfi: CFI },
       { kind: "pdf", page: 3, offset: 120 },
     ];
@@ -22,7 +22,7 @@ describe("a location keyed by Book kind", () => {
   });
 
   it("rejects a CFI on a PDF Book's location", () => {
-    const places: Location[] = [
+    const places: BookLocation[] = [
       // @ts-expect-error a PDF location has no CFI
       { kind: "pdf", page: 3, offset: 120, cfi: CFI },
       // @ts-expect-error a PDF location is a Page and offset, not a CFI

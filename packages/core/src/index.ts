@@ -41,7 +41,7 @@ export {
   type OpenLibraryOptions,
   type QueuedImport,
 } from "./library";
-export type { InEpub, Location, TextRange } from "./locations";
+export type { BookLocation, InEpub, TextRange } from "./locations";
 export type { PendingChange } from "./pending-changes";
 export type { SyncedChange, SyncOutcome, SyncStatus } from "./sync";
 export {

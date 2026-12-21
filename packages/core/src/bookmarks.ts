@@ -1,11 +1,11 @@
 import { compareCfi } from "@margin/epub";
-import type { Location } from "./locations";
+import type { BookLocation } from "./locations";
 
 /**
  * A saved Reading position the user marked deliberately (see CONTEXT.md), at
  * the first character of the Screen that was bookmarked.
  */
-export type Bookmark = BookmarkFacts & Location;
+export type Bookmark = BookmarkFacts & BookLocation;
 
 interface BookmarkFacts {
   id: string;
