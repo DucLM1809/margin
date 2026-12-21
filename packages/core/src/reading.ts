@@ -10,20 +10,25 @@ import {
 export type { ScreenChange };
 import type { Book, Chapter, EpubBook, ReadingProgress, UnsupportedBook } from "./book";
 import type { HighlightPlace } from "./highlights";
-
-/** One place Search in book found the query: its text with context, chapter and Page. */
-export interface SearchHit extends TextHit {
-  /** The Page the match starts on (ADR-0002). */
-  page: number;
-  /** Title of the chapter the match is in, or null before the first chapter starts. */
-  chapter: string | null;
-}
+import type { InEpub, TextRange } from "./locations";
 
 /**
- * What Search in book found: at most SEARCH_LIMIT hits in reading order, and
- * whether there were more ("showing first 200").
+ * One place Search in book found the query, a Search match: its text with
+ * context, chapter and Page, and where the match is in the Book.
  */
-export type SearchResults = Omit<TextHits, "hits"> & { hits: SearchHit[] };
+export type SearchHit = Omit<TextHit, "cfi"> &
+  TextRange & {
+    /** The Page the match starts on (ADR-0002). */
+    page: number;
+    /** Title of the chapter the match is in, or null before the first chapter starts. */
+    chapter: string | null;
+  };
+
+/**
+ * What Search in book found in an EPUB: at most SEARCH_LIMIT hits in reading
+ * order, and whether there were more ("showing first 200").
+ */
+export type SearchResults = Omit<TextHits, "hits"> & { hits: InEpub<SearchHit>[] };
 
 /** Where a Screen sits in its Book, from the CFI of its first character. */
 export interface ScreenPlace {
@@ -102,9 +107,9 @@ export function readingBook({
 }): ReadingBook {
   let text: Promise<SearchableText> | null = null;
   const locate = (cfi: string) => placeOf({ chapters, positions, cfi });
-  const placed = (hit: TextHit): SearchHit => {
+  const placed = (hit: TextHit): InEpub<SearchHit> => {
     const { page, chapter } = locate(hit.cfi);
-    return { ...hit, page, chapter: chapter?.title ?? null };
+    return { ...hit, kind: "epub", page, chapter: chapter?.title ?? null };
   };
   return {
     book,

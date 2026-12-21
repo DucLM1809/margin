@@ -1,4 +1,4 @@
-import type { Book, Bookmark, Chapter } from "@margin/core";
+import type { Book, Bookmark, Chapter, InEpub } from "@margin/core";
 import { BottomSheet, cn } from "@margin/ui";
 import { useEffect, useRef, useState } from "react";
 import { t, tPlural } from "../i18n/t";
@@ -28,7 +28,7 @@ export function ContentsSheet({
   chapters: readonly Chapter[];
   /** Number of the chapter the Screen is in (from 1), or null before the first. */
   currentChapter: number | null;
-  bookmarks: readonly Bookmark[];
+  bookmarks: readonly InEpub<Bookmark>[];
   /** Show the Screen holding this CFI. */
   onGoTo: (cfi: string) => void;
   onClose: () => void;
@@ -143,7 +143,7 @@ export function PhoneContentsSheet({
   chapters: readonly Chapter[];
   /** Number of the chapter the Screen is in (from 1), or null before the first. */
   currentChapter: number | null;
-  bookmarks: readonly Bookmark[];
+  bookmarks: readonly InEpub<Bookmark>[];
   /** Title of the chapter a CFI is in, or null before the first. */
   chapterOf: (cfi: string) => string | null;
   /** Show the Screen holding this CFI. */

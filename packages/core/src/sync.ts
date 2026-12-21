@@ -34,6 +34,7 @@ import {
 import { generatedCover } from "./book";
 import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
+import type { InEpub, Location } from "./locations";
 import type { PendingChange } from "./pending-changes";
 import {
   parseSharedReadingSettings,
@@ -101,8 +102,11 @@ export type SyncedChange =
    * other Devices hold its file.
    */
   | { kind: "book-changed"; bookId: string }
-  /** A Book's Reading position, recorded on another Device. */
-  | { kind: "reading-position"; bookId: string; cfi: string }
+  /**
+   * A Book's Reading position, recorded on another Device: always in an EPUB,
+   * since positions of other kinds are parked, never applied.
+   */
+  | { kind: "reading-position"; bookId: string; cfi: InEpub<Location>["cfi"] }
   /** A Highlight in a Book (or its Note) made, changed or deleted on another Device. */
   | { kind: "highlight"; bookId: string }
   /** A Bookmark in a Book made or deleted on another Device. */
@@ -1272,8 +1276,8 @@ async function applyPosition({
   /** This Device's id, for positions recorded here. */
   deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
-  const cfi = cfiOf(position.location);
-  if (cfi === null) {
+  const location = epubLocationOf(position.location);
+  if (location === null) {
     await db.unknownLocations.put({
       entity: "readingPosition",
       id: position.bookId,
@@ -1288,7 +1292,7 @@ async function applyPosition({
   const { bookId, chapter, page, fraction, updatedAt } = position;
   await db.readingPositions.put({
     bookId,
-    cfi,
+    ...location,
     chapter,
     page,
     fraction,
@@ -1298,12 +1302,13 @@ async function applyPosition({
         ? { kind: "this-device" }
         : { kind: "other-device", deviceId: position.deviceId, deviceKind: position.deviceKind },
   });
-  return [{ kind: "reading-position", bookId, cfi }];
+  return [{ kind: "reading-position", bookId, cfi: location.cfi }];
 }
 
-function cfiOf(location: PulledLocation): string | null {
+/** A pulled location in an EPUB, or null for one of a kind this version doesn't read. */
+function epubLocationOf(location: PulledLocation): InEpub<Location> | null {
   const epub = EpubLocation.safeParse(location);
-  return epub.success ? epub.data.cfi : null;
+  return epub.success ? epub.data : null;
 }
 
 /** When, and on which Device, a Reading position here was recorded. */
@@ -1346,14 +1351,14 @@ async function applyHighlight({
   const changed: SyncedChange[] = [{ kind: "highlight", bookId: highlight.bookId }];
   // Ids this Library never makes name no Highlight here, and can't be kept.
   if (!isHighlightId(highlight.id)) return [];
-  const cfi = cfiOf(highlight.location);
-  if (cfi === null) {
+  const location = epubLocationOf(highlight.location);
+  if (location === null) {
     await db.unknownLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
     return [];
   }
   const local = await db.highlights.get(highlight.id);
   if (!local) {
-    const record = newHighlightRecord({ highlight, cfi, deviceId });
+    const record = newHighlightRecord({ highlight, location, deviceId });
     if (!record) return [];
     await db.highlights.add(record);
     return changed;
@@ -1375,11 +1380,11 @@ async function applyHighlight({
  */
 function newHighlightRecord({
   highlight,
-  cfi,
+  location: { cfi },
   deviceId,
 }: {
   highlight: SyncedHighlight;
-  cfi: string;
+  location: InEpub<Location>;
   deviceId: DeviceId;
 }): HighlightRecord | null {
   const { id, bookId, text, createdAt, place, colour, note, deletedAt } = highlight;
@@ -1387,6 +1392,7 @@ function newHighlightRecord({
   return {
     id,
     bookId,
+    kind: "epub",
     cfi,
     text,
     colour: colour.value,
@@ -1451,8 +1457,8 @@ async function applyBookmark({
   bookmark: SyncedBookmark;
 }): Promise<SyncedChange[]> {
   const changed: SyncedChange[] = [{ kind: "bookmark", bookId: bookmark.bookId }];
-  const cfi = cfiOf(bookmark.location);
-  if (cfi === null) {
+  const location = epubLocationOf(bookmark.location);
+  if (location === null) {
     await db.unknownLocations.put({ entity: "bookmark", id: bookmark.id, record: bookmark });
     return [];
   }
@@ -1460,7 +1466,7 @@ async function applyBookmark({
   if (!local) {
     if (bookmark.deletedAt !== null) return [];
     const { location: _location, ...fields } = bookmark;
-    await db.bookmarks.add({ ...fields, cfi, origin: "synced" });
+    await db.bookmarks.add({ ...fields, ...location, origin: "synced" });
     return changed;
   }
   if (isDeleted(local) || bookmark.deletedAt === null) return [];

@@ -12,6 +12,7 @@ import type {
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
+import type { InEpub, Location, StoredEpub } from "./locations";
 import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
 import {
@@ -92,13 +93,13 @@ export interface BookTextRecord {
   positions: string[];
 }
 
-/** A Book's Reading position: one per Book, the latest recorded. */
-export interface ReadingPositionRecord extends ReadingProgress {
-  bookId: string;
-  cfi: string;
-  updatedAt: number;
-  recordedOn: RecordedOn;
-}
+/** A Book's Reading position: one per Book, the latest recorded, in an EPUB. */
+export type ReadingPositionRecord = ReadingProgress &
+  StoredEpub<InEpub<Location>> & {
+    bookId: string;
+    updatedAt: number;
+    recordedOn: RecordedOn;
+  };
 
 /** Which Device recorded a Reading position. */
 export type RecordedOn =
@@ -109,8 +110,8 @@ export type RecordedOn =
    */
   | { kind: "other-device"; deviceId: DeviceId; deviceKind: DeviceKind | null };
 
-/** A Bookmark, stored as it is handed out, plus when it was deleted and where it came from. */
-export type BookmarkRecord = Bookmark & Tombstoned & { origin: Origin };
+/** A Bookmark in an EPUB, stored as it is handed out, plus when it was deleted and where it came from. */
+export type BookmarkRecord = StoredEpub<InEpub<Bookmark>> & Tombstoned & { origin: Origin };
 
 /**
  * Where a Highlight or Bookmark came from: made on this Device, so Sync
@@ -136,12 +137,12 @@ export function isDeleted(record: unknown): boolean {
 export type HighlightField = PushedHighlightChange["field"];
 
 /**
- * A Highlight, stored as it is handed out, plus when it was deleted, where it
+ * A Highlight in an EPUB, stored as it is handed out, plus when it was deleted, where it
  * came from, and the change each field that syncs field by field holds (a
  * field unchanged since the Highlight was made holds the time it was made);
  * parsed on the way out (parseHighlight).
  */
-export type HighlightRecord = Highlight &
+export type HighlightRecord = StoredEpub<InEpub<Highlight>> &
   Tombstoned & {
     fieldChanges: Record<HighlightField, FieldChange>;
     origin: Origin;
