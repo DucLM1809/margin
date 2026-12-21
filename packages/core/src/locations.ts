@@ -20,4 +20,5 @@ export type InEpub<T> = Extract<T, { kind: "epub" }>;
  * The EPUB branch as stored: kind optional, since records stored before Book
  * kinds have none. Other kinds are parked (`UnknownLocationRecord`).
  */
+// shortcut: the Library's EPUB inputs (recordPosition, addBookmark, addHighlight) reuse this, so callers may leave kind out; require it once PDF Books are readable.
 export type StoredEpub<T extends { kind: "epub" }> = Omit<T, "kind"> & { kind?: "epub" };
