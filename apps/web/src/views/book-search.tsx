@@ -2,6 +2,7 @@ import {
   isSearchable,
   SEARCH_LIMIT,
   type ReadingBook,
+  type InEpub,
   type SearchHit,
   type SearchResults,
 } from "@margin/core";
@@ -38,7 +39,7 @@ export function BookSearch({
   /** The query search opens with, from the address. */
   initialQuery: string;
   onQueryChange: (query: string) => void;
-  onPick: (hit: SearchHit) => void;
+  onPick: (hit: InEpub<SearchHit>) => void;
   onClose: () => void;
 }) {
   // The field keeps what is typed: read back from the address, keys typed

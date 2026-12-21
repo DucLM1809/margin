@@ -13,6 +13,7 @@ import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } fr
 import { generatedCover, type Book, type BookStatus, type Chapter, type LastRead } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
+import type { BookLocation, InEpub, StoredEpub } from "./locations";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
 import { featuredNote, somethingNew, type FinishedBook } from "./finished";
 import {
@@ -146,29 +147,33 @@ export interface Library {
    */
   open(bookId: string, at?: OpenAt): Promise<OpenOutcome>;
   /**
-   * Save where the reader is in a Book: the CFI of the Screen's first character,
-   * and whether a Page turn brought it there.
+   * Save where the reader is in an EPUB Book: the CFI of the Screen's first
+   * character, and whether a Page turn brought it there.
    */
-  recordPosition(position: { bookId: string; cfi: string; cause: ScreenChange }): Promise<void>;
+  recordPosition(
+    position: { bookId: string; cause: ScreenChange } & StoredEpub<InEpub<BookLocation>>,
+  ): Promise<void>;
   /** A Book's Bookmarks, in the order their places come in the Book. */
-  bookmarks(bookId: string): Promise<Bookmark[]>;
+  bookmarks(bookId: string): Promise<InEpub<Bookmark>[]>;
   /**
-   * Bookmark the Screen starting at a CFI, keeping a snippet of its text.
-   * Returns the Bookmark, or null when the Book isn't in the library.
+   * Bookmark the Screen of an EPUB Book starting at a CFI, keeping a snippet
+   * of its text. Returns the Bookmark, or null when the Book isn't in the library.
    */
-  addBookmark(bookmark: { bookId: string; cfi: string; text: string }): Promise<Bookmark | null>;
+  addBookmark(
+    bookmark: { bookId: string; text: string } & StoredEpub<InEpub<BookLocation>>,
+  ): Promise<InEpub<Bookmark> | null>;
   /** Delete a Bookmark. */
   removeBookmark(bookmarkId: string): Promise<void>;
   /**
    * A Book's Highlights, the oldest first: the order they are drawn in, so
    * where two overlap the newer is on top. Kept while the Book is removed.
    */
-  highlights(bookId: string): Promise<Highlight[]>;
+  highlights(bookId: string): Promise<InEpub<Highlight>[]>;
   /**
-   * Highlight a text range (a range CFI) in a colour, keeping its text.
-   * Returns the Highlight, or null when the Book isn't in the library.
+   * Highlight a text range in an EPUB Book (a range CFI) in a colour, keeping
+   * its text. Returns the Highlight, or null when the Book isn't in the library.
    */
-  addHighlight(highlight: NewHighlight): Promise<Highlight | null>;
+  addHighlight(highlight: NewHighlight): Promise<InEpub<Highlight> | null>;
   /**
    * Every Highlight in the library, grouped by Book, each placed on its Page
    * and in its chapter: the Books in the order of their most recent Highlight,
@@ -574,6 +579,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     const progress = progressAt(placeOf({ ...text, cfi }));
     await db.readingPositions.put({
       bookId,
+      kind: "epub",
       cfi,
       ...progress,
       updatedAt: at,
@@ -863,7 +869,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       const records = await db.bookmarks.where("bookId").equals(bookId).toArray();
       const kept = records.filter((record) => !isDeleted(record));
       return inBookOrder(
-        kept.map(({ deletedAt: _deletedAt, origin: _origin, ...bookmark }) => bookmark),
+        kept.map(({ deletedAt: _deletedAt, origin: _origin, ...bookmark }) => ({
+          ...bookmark,
+          kind: "epub" as const,
+        })),
       );
     },
     async addBookmark({ bookId, cfi, text }) {
@@ -874,9 +883,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.bookTexts.get(bookId),
           ]);
           if (!record || !isHere(record) || !bookText) return null;
-          const bookmark: Bookmark = {
+          const bookmark: InEpub<Bookmark> = {
             id: crypto.randomUUID(),
             bookId,
+            kind: "epub",
             cfi,
             page: placeOf({ ...bookText, cfi }).page,
             snippet: snippetOf(text),
@@ -929,9 +939,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           // randomUUID always makes one; the check gives it its type.
           if (!isHighlightId(id)) return null;
           const now = stamp();
-          const highlight: Highlight = {
+          const highlight: InEpub<Highlight> = {
             id,
             bookId,
+            kind: "epub",
             cfi,
             colour,
             text,
@@ -1096,7 +1107,7 @@ function inAddedOrder(listed: readonly { record: BookRecord; book: Book }[]): Bo
 
 /** A Highlight read from a stored row, with the place kept on the row, if it keeps one. */
 interface StoredHighlight {
-  highlight: Highlight;
+  highlight: InEpub<Highlight>;
   keptPlace: HighlightPlace | undefined;
 }
 
@@ -1109,7 +1120,7 @@ function readHighlights(rows: readonly unknown[]): StoredHighlight[] {
 }
 
 /** The Highlights among stored rows that are whole and not deleted. */
-function liveHighlights(rows: readonly unknown[]): Highlight[] {
+function liveHighlights(rows: readonly unknown[]): InEpub<Highlight>[] {
   return readHighlights(rows).map(({ highlight }) => highlight);
 }
 
@@ -1123,7 +1134,7 @@ function placeHighlights({
 }: {
   live: readonly StoredHighlight[];
   text: BookTextRecord | undefined;
-}): PlacedHighlight[] {
+}): InEpub<PlacedHighlight>[] {
   return live.map(({ highlight, keptPlace }) => ({
     ...highlight,
     place: keptPlace ?? (text ? highlightPlace({ ...text, cfi: highlight.cfi }) : null),

@@ -137,16 +137,18 @@ export const SyncedLocation = z.discriminatedUnion("kind", [
 ]);
 export type SyncedLocation = z.infer<typeof SyncedLocation>;
 
+/** A range CFI in an EPUB (the shape `isRangeCfi` in @margin/epub checks). */
+export const EpubRange = z.object({
+  kind: z.literal("epub"),
+  cfi: z
+    .string()
+    .max(CFI_LIMIT)
+    .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
+});
+
 /** Where a Highlight's text is in its Book: a range CFI in an EPUB, two PDF locations in a PDF. */
 export const SyncedRange = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("epub"),
-    /** A range CFI (the shape `isRangeCfi` in @margin/epub checks). */
-    cfi: z
-      .string()
-      .max(CFI_LIMIT)
-      .regex(/^epubcfi\([^,]+,[^,]+,[^,]+\)$/),
-  }),
+  EpubRange,
   z.object({ kind: z.literal("pdf"), start: PdfLocation, end: PdfLocation }),
 ]);
 export type SyncedRange = z.infer<typeof SyncedRange>;

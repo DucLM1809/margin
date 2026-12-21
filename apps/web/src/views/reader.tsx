@@ -4,6 +4,7 @@ import {
   type BookStatus,
   type Bookmark,
   type Highlight,
+  type InEpub,
   type HighlightColour,
   type HighlightId,
   type OpenAt,
@@ -318,7 +319,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   // Null until the first Screen is laid out.
   const [place, setPlace] = useState<ScreenPlace | null>(null);
   const [screen, setScreen] = useState<(ScreenRange & { text: string }) | null>(null);
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [bookmarks, setBookmarks] = useState<InEpub<Bookmark>[]>([]);
   const [atEnd, setAtEnd] = useState(false);
   const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
@@ -327,9 +328,9 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
   // Below DESKTOP_MIN_WIDTH the phone artboards: Reader, ReaderType, ReaderToc.
   const phone = !useDesktopLayout();
-  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [highlights, setHighlights] = useState<InEpub<Highlight>[]>([]);
   // The Highlights the Book should draw, for a Book shown after they load.
-  const highlightsToDraw = useRef<Highlight[]>([]);
+  const highlightsToDraw = useRef<InEpub<Highlight>[]>([]);
   // What the Highlight popover is open on, if anything.
   const [popover, setPopover] = useState<PopoverTarget | null>(null);
   // Whether the popover was opened from the keyboard, so takes focus.
@@ -868,7 +869,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   /** Jump to a result: the Screen holding it, with the Search match marked. */
-  const pickResult = (hit: SearchHit) => {
+  const pickResult = (hit: InEpub<SearchHit>) => {
     setSearchMatch(hit.cfi);
     void navigate(bookPath);
     void view.current?.goTo(hit.cfi).catch(() => {});
@@ -1638,6 +1639,6 @@ function LastScreen({
 }
 
 /** Highlights as the Book draws them: in drawing order, each in its colour's fill. */
-function toDrawn(highlights: readonly Highlight[]) {
+function toDrawn(highlights: readonly InEpub<Highlight>[]) {
   return highlights.map(({ id, cfi, colour }) => ({ id, cfi, fill: HIGHLIGHT_LOOK[colour].fill }));
 }

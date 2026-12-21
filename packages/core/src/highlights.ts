@@ -1,6 +1,7 @@
-import { isRangeCfi, type RangeCfi } from "@margin/epub";
+import { isRangeCfi } from "@margin/epub";
 import { HIGHLIGHT_COLOURS } from "./api/sync";
 import type { Book } from "./book";
+import type { InEpub, StoredEpub, TextRange } from "./locations";
 
 export { HIGHLIGHT_COLOURS };
 export type HighlightColour = (typeof HIGHLIGHT_COLOURS)[number];
@@ -16,14 +17,15 @@ export function isHighlightId(value: string): value is HighlightId {
 }
 
 /**
- * A saved text range in a Book with a colour (see CONTEXT.md). Highlights may
- * overlap and never merge; the newer is drawn on top.
+ * A saved text range in a Book with a colour (see CONTEXT.md), from its first
+ * character to just past its last. Highlights may overlap and never merge;
+ * the newer is drawn on top.
  */
-export interface Highlight {
+export type Highlight = HighlightFacts & TextRange;
+
+interface HighlightFacts {
   id: HighlightId;
   bookId: string;
-  /** The highlighted text, from its first character to just past its last. */
-  cfi: RangeCfi;
   colour: HighlightColour;
   /** The highlighted text as it was when highlighted, so it can be shown without the EPUB. */
   text: string;
@@ -35,8 +37,9 @@ export interface Highlight {
   updatedAt: number;
 }
 
-/** What it takes to make a Highlight; the library adds its id and times. */
-export type NewHighlight = Pick<Highlight, "bookId" | "cfi" | "colour" | "text">;
+/** What it takes to make a Highlight in an EPUB; the library adds its id and times. */
+export type NewHighlight = Pick<HighlightFacts, "bookId" | "colour" | "text"> &
+  StoredEpub<InEpub<TextRange>>;
 
 /** Where a Highlight's text starts in its Book: the same on every Device (ADR-0002). */
 export interface HighlightPlace {
@@ -47,10 +50,10 @@ export interface HighlightPlace {
 }
 
 /** A Highlight with where it is in its Book, for showing it without opening the Book. */
-export interface PlacedHighlight extends Highlight {
+export type PlacedHighlight = Highlight & {
   /** Where its text starts, or null when it keeps no place and the Book's text isn't here. */
   place: HighlightPlace | null;
-}
+};
 
 /** One Book's Highlights, as Notes & highlights lists them. */
 export interface HighlightGroup {
@@ -74,18 +77,22 @@ export function byLatestHighlight(groups: readonly HighlightGroup[]): HighlightG
 }
 
 /** Highlights in the order they were made: the order they are drawn in, so the newest is on top. */
-export function inDrawingOrder(highlights: readonly Highlight[]): Highlight[] {
+export function inDrawingOrder<T extends Highlight>(highlights: readonly T[]): T[] {
   return [...highlights].sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** A Highlight from a stored row, or null when the row isn't a whole one. */
-export function parseHighlight(stored: unknown): Highlight | null {
+/**
+ * A Highlight from a stored row, or null when the row isn't a whole one. Rows
+ * hold EPUB Highlights only (StoredEpub), so a row without a kind is one too.
+ */
+export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
   if (typeof stored !== "object" || stored === null) return null;
-  const field = (key: keyof Highlight): unknown =>
+  const field = (key: keyof InEpub<Highlight>): unknown =>
     key in stored ? Reflect.get(stored, key) : undefined;
-  const [id, bookId, cfi, colour, text, note, createdAt, updatedAt] = [
+  const [id, bookId, kind, cfi, colour, text, note, createdAt, updatedAt] = [
     field("id"),
     field("bookId"),
+    field("kind"),
     field("cfi"),
     field("colour"),
     field("text"),
@@ -98,6 +105,7 @@ export function parseHighlight(stored: unknown): Highlight | null {
     typeof id !== "string" ||
     !isHighlightId(id) ||
     typeof bookId !== "string" ||
+    (kind !== undefined && kind !== "epub") ||
     typeof cfi !== "string" ||
     !isRangeCfi(cfi) ||
     knownColour === undefined ||
@@ -109,7 +117,17 @@ export function parseHighlight(stored: unknown): Highlight | null {
   }
   // Highlights stored before Notes existed have no note field: they have no Note.
   const knownNote = typeof note === "string" ? noteOf(note) : null;
-  return { id, bookId, cfi, colour: knownColour, text, note: knownNote, createdAt, updatedAt };
+  return {
+    id,
+    bookId,
+    kind: "epub",
+    cfi,
+    colour: knownColour,
+    text,
+    note: knownNote,
+    createdAt,
+    updatedAt,
+  };
 }
 
 /** The place kept on a stored Highlight row, or undefined when it keeps none (or none that parses). */
