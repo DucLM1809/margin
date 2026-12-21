@@ -108,7 +108,7 @@ export type SyncedChange =
    * A Book's Reading position, recorded on another Device: always in an EPUB,
    * since positions of other kinds are parked, never applied.
    */
-  | { kind: "reading-position"; bookId: string; cfi: InEpub<Location>["cfi"] }
+  | { kind: "reading-position"; bookId: string; cfi: string }
   /** A Highlight in a Book (or its Note) made, changed or deleted on another Device. */
   | { kind: "highlight"; bookId: string }
   /** A Bookmark in a Book made or deleted on another Device. */
