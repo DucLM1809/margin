@@ -1305,7 +1305,6 @@ async function applyPosition({
   return [{ kind: "reading-position", bookId, cfi: location.cfi }];
 }
 
-/** A pulled location in an EPUB, or null for one of a kind this version doesn't read. */
 function epubLocationOf(location: PulledLocation): InEpub<Location> | null {
   const epub = EpubLocation.safeParse(location);
   return epub.success ? epub.data : null;

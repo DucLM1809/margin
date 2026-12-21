@@ -93,7 +93,7 @@ export interface BookTextRecord {
   positions: string[];
 }
 
-/** A Book's Reading position: one per Book, the latest recorded, in an EPUB. */
+/** A Book's Reading position: one per Book, the latest recorded. */
 export type ReadingPositionRecord = ReadingProgress &
   StoredEpub<InEpub<Location>> & {
     bookId: string;
@@ -110,7 +110,7 @@ export type RecordedOn =
    */
   | { kind: "other-device"; deviceId: DeviceId; deviceKind: DeviceKind | null };
 
-/** A Bookmark in an EPUB, stored as it is handed out, plus when it was deleted and where it came from. */
+/** A Bookmark, stored as it is handed out, plus when it was deleted and where it came from. */
 export type BookmarkRecord = StoredEpub<InEpub<Bookmark>> & Tombstoned & { origin: Origin };
 
 /**
@@ -137,7 +137,7 @@ export function isDeleted(record: unknown): boolean {
 export type HighlightField = PushedHighlightChange["field"];
 
 /**
- * A Highlight in an EPUB, stored as it is handed out, plus when it was deleted, where it
+ * A Highlight, stored as it is handed out, plus when it was deleted, where it
  * came from, and the change each field that syncs field by field holds (a
  * field unchanged since the Highlight was made holds the time it was made);
  * parsed on the way out (parseHighlight).

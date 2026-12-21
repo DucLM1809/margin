@@ -17,9 +17,7 @@ export type TextRange = { kind: "epub"; cfi: RangeCfi } | Extract<SyncedRange, {
 export type InEpub<T> = Extract<T, { kind: "epub" }>;
 
 /**
- * The EPUB branch as the EPUB reader hands it over and the library stores it:
- * its CFI at the top, its kind optional. A record stored before Book kinds
- * has none, and reads as an EPUB's; records of other kinds are parked
- * (`UnknownLocationRecord`), never stored beside these.
+ * The EPUB branch as stored: kind optional, since records stored before Book
+ * kinds have none. Other kinds are parked (`UnknownLocationRecord`).
  */
 export type StoredEpub<T extends { kind: "epub" }> = Omit<T, "kind"> & { kind?: "epub" };
