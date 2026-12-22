@@ -217,7 +217,6 @@ async function overwriteStored({
   }
 }
 
-/** A stored setting's raw data. */
 async function storedValue({ name, key }: { name: string; key: string }): Promise<unknown> {
   const db = await new Dexie(name).open();
   const stored: unknown = await db.table("settings").get(key);

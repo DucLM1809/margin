@@ -1252,7 +1252,6 @@ async function laterDevice(email: string) {
 }
 
 describe("A page-turn style this Device doesn't know", () => {
-  /** A later Device's Curl, pulled here with a theme it also chose. */
   async function pulledCurl() {
     const email = newAddress();
     const device = await freshDevice();
