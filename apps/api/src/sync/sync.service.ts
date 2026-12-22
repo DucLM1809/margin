@@ -718,8 +718,8 @@ function toSyncedBookmark(bookmark: Bookmark): WithBareCfi<SyncedBookmark> {
 }
 
 /**
- * A stored shared Reading setting as it syncs; none for a value this API no
- * longer offers (every stored value was checked when pushed).
+ * A stored shared Reading setting as it syncs; none for a theme or typeface
+ * this API no longer offers (every stored value was checked when pushed).
  */
 function toSyncedSetting(stored: ReadingSetting): SyncedReadingSetting[] {
   const { setting, value } = stored;
