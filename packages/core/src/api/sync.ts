@@ -337,7 +337,8 @@ export type SharedReadingSetting = PushedReadingSetting["setting"];
 export const SyncedReadingSetting = z.discriminatedUnion("setting", [
   SHARED_SETTING_SCHEMAS[0].extend(ChangeStamp.shape),
   SHARED_SETTING_SCHEMAS[1].extend(ChangeStamp.shape),
-  SHARED_SETTING_SCHEMAS[2].extend(ChangeStamp.shape),
+  // Any style, so a Device keeps one only a later version knows as received.
+  SHARED_SETTING_SCHEMAS[2].extend({ value: z.string().min(1), ...ChangeStamp.shape }),
 ]);
 export type SyncedReadingSetting = z.infer<typeof SyncedReadingSetting>;
 
