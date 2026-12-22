@@ -138,16 +138,14 @@ const StoredChange = z.object({
 }) satisfies z.ZodType<FieldChange>;
 
 /** One shared setting as stored: its value and the change it holds; at its default, unchanged, when damaged. */
-function storedSetting<Choices extends readonly [string, ...string[]]>({
-  choices,
+function storedSetting<Value extends string>({
+  value,
   fallback,
 }: {
-  choices: Choices;
-  fallback: Choices[number];
+  value: z.ZodType<Value>;
+  fallback: Value;
 }) {
-  return z
-    .object({ value: z.enum(choices), change: StoredChange })
-    .catch({ value: fallback, change: UNCHANGED });
+  return z.object({ value, change: StoredChange }).catch({ value: fallback, change: UNCHANGED });
 }
 
 /**
@@ -155,18 +153,23 @@ function storedSetting<Choices extends readonly [string, ...string[]]>({
  * with the change it holds, so Sync keeps the newest change to each.
  */
 const StoredSharedReadingSettings = z.object({
-  theme: storedSetting({ choices: READER_THEMES, fallback: DEFAULT_READING_SETTINGS.theme }),
-  typeface: storedSetting({ choices: TYPEFACES, fallback: DEFAULT_READING_SETTINGS.typeface }),
-  pageTurn: storedSetting({
-    choices: PAGE_TURN_STYLES,
+  theme: storedSetting({ value: z.enum(READER_THEMES), fallback: DEFAULT_READING_SETTINGS.theme }),
+  typeface: storedSetting({
+    value: z.enum(TYPEFACES),
+    fallback: DEFAULT_READING_SETTINGS.typeface,
+  }),
+  /** As received, so a style only a later version knows is kept until this Device updates. */
+  pageTurn: storedSetting<string>({
+    value: z.string().min(1),
     fallback: DEFAULT_READING_SETTINGS.pageTurn,
   }),
 }) satisfies z.ZodType<Record<SharedReadingSetting, unknown>>;
 export type SharedReadingSettings = z.infer<typeof StoredSharedReadingSettings>;
 
 /**
- * The shared Reading settings from stored data: any value Margin doesn't
- * offer, or none stored, at its default, changed on no Device.
+ * The shared Reading settings from stored data: a theme or typeface Margin
+ * doesn't offer, or a setting damaged or not stored, at its default, changed
+ * on no Device.
  */
 export function parseSharedReadingSettings(stored: unknown): SharedReadingSettings {
   return StoredSharedReadingSettings.parse(
@@ -200,7 +203,10 @@ export function withoutOtherDevicesChanges(shared: SharedReadingSettings): Share
   };
 }
 
-/** The Reading settings this Device applies: its own, and the shared ones' values. */
+/**
+ * The Reading settings this Device applies: its own, and the shared ones'
+ * values, a page-turn style it doesn't know as Fade.
+ */
 export function readingSettingsOf({
   device,
   shared,
@@ -212,7 +218,7 @@ export function readingSettingsOf({
     ...device,
     theme: shared.theme.value,
     typeface: shared.typeface.value,
-    pageTurn: shared.pageTurn.value,
+    pageTurn: PAGE_TURN_STYLES.find((style) => style === shared.pageTurn.value) ?? "fade",
   };
 }
 

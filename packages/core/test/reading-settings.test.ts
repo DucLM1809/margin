@@ -1,4 +1,6 @@
+import { Dexie } from "dexie";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { SYNCED_PAGE_TURN_STYLES } from "../src/api";
 import {
   changedReadingSettings,
@@ -137,6 +139,25 @@ describe("Reading settings", () => {
     });
   });
 
+  it("show a page-turn style this Device doesn't know as Fade, and keep it as stored", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    (await freshLibrary(name)).close();
+    const pageTurn = {
+      value: "curl",
+      change: { at: 1, madeOn: { kind: "other-device", deviceId: crypto.randomUUID() } },
+    };
+    await overwriteStored({ name, key: "sharedReading", value: { pageTurn } });
+
+    const again = await freshLibrary(name);
+    expect((await again.readingSettings()).pageTurn).toBe("fade");
+    await again.saveReadingSettings({ textSize: 22, theme: "night" });
+
+    expect(await again.readingSettings()).toMatchObject({ theme: "night", pageTurn: "fade" });
+    expect(await again.pendingChanges()).toMatchObject([{ id: "theme" }]);
+    again.close();
+    expect(await storedValue({ name, key: "sharedReading" })).toMatchObject({ pageTurn });
+  });
+
   it("record a change to the theme, typeface or page-turn style as waiting to sync, one per setting", async () => {
     const library = await freshLibrary();
 
@@ -194,4 +215,12 @@ async function overwriteStored({
   } finally {
     db.close();
   }
+}
+
+/** A stored setting's raw data. */
+async function storedValue({ name, key }: { name: string; key: string }): Promise<unknown> {
+  const db = await new Dexie(name).open();
+  const stored: unknown = await db.table("settings").get(key);
+  db.close();
+  return z.object({ value: z.unknown() }).parse(stored).value;
 }
