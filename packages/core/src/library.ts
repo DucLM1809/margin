@@ -1031,8 +1031,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           };
           const at = Date.now();
           const madeHere = changedHere(at);
+          // Only those given: a stored page-turn style shown as Fade isn't a change to Fade.
           const changes = SHARED_READING_SETTINGS.filter(
-            (setting) => settings[setting] !== shared[setting].value,
+            (setting) => change[setting] !== undefined && change[setting] !== shared[setting].value,
           );
           await db.settings.bulkPut([
             { key: "reading", value: parseDeviceReadingSettings(settings) },

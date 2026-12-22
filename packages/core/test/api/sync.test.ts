@@ -1251,6 +1251,86 @@ async function laterDevice(email: string) {
   };
 }
 
+describe("A page-turn style this Device doesn't know", () => {
+  async function pulledCurl() {
+    const email = newAddress();
+    const device = await freshDevice();
+    await signIn(device.library, email);
+    const later = await laterDevice(email);
+    const updatedAt = Date.now();
+    await later.push({
+      readingSettings: [
+        { setting: "pageTurn", value: "curl", updatedAt },
+        { setting: "theme", value: "night", updatedAt },
+      ],
+    });
+    await syncAll(device);
+    await nextMillisecond();
+    const kept = async () =>
+      (await later.pull()).readingSettings.find(({ setting }) => setting === "pageTurn")?.value;
+    return { device, kept };
+  }
+
+  it("shows as Fade, and the rest of the pull applies", async () => {
+    const { device } = await pulledCurl();
+
+    expect(await device.library.readingSettings()).toMatchObject({
+      theme: "night",
+      pageTurn: "fade",
+    });
+  });
+
+  it("parses in a pull even when the API of a later version names one this one never heard of", () => {
+    const setting = {
+      setting: "pageTurn",
+      value: "flip",
+      updatedAt: 1,
+      deviceId: crypto.randomUUID(),
+    };
+
+    const page = PullResponse.parse({
+      books: [],
+      readingPositions: [],
+      highlights: [],
+      bookmarks: [],
+      readingSettings: [setting],
+      cursor: 1,
+      more: false,
+    });
+
+    expect(page.readingSettings).toEqual([setting]);
+  });
+
+  it("stays the Account's when another setting is changed here", async () => {
+    const { device, kept } = await pulledCurl();
+
+    await device.library.saveReadingSettings({ theme: "day", textSize: 22 });
+    await syncAll(device);
+
+    expect(await kept()).toBe("curl");
+    expect(await device.library.pendingChanges()).toEqual([]);
+  });
+
+  it("gives way to a style chosen here", async () => {
+    const { device, kept } = await pulledCurl();
+
+    await device.library.saveReadingSettings({ pageTurn: "none" });
+    await syncAll(device);
+
+    expect(await kept()).toBe("none");
+    expect((await device.library.readingSettings()).pageTurn).toBe("none");
+  });
+
+  it("gives way to Fade chosen here, as in a tab still showing the style before the pull", async () => {
+    const { device, kept } = await pulledCurl();
+
+    await device.library.saveReadingSettings({ pageTurn: "fade" });
+    await syncAll(device);
+
+    expect(await kept()).toBe("fade");
+  });
+});
+
 describe("A Book's kind", () => {
   const pulledBook = (fields: Record<string, unknown>) => {
     const stamp = { updatedAt: 1, deviceId: crypto.randomUUID() };

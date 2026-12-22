@@ -302,9 +302,10 @@ export const TYPEFACES = ["literata", "source-serif", "atkinson"] as const;
 
 /**
  * How a Page turn looks, as it syncs: the reader's engine (@margin/epub) owns
- * the styles, which the API doesn't load; a Library test checks the two agree.
+ * the styles, which the API doesn't load; a Library test checks the two agree,
+ * but for Curl, which the API takes before the engine shows it (#164).
  */
-export const SYNCED_PAGE_TURN_STYLES = ["fade", "none"] as const;
+export const SYNCED_PAGE_TURN_STYLES = ["fade", "none", "curl"] as const;
 
 /**
  * The shared Reading settings, each with its value as a Device changed it:
@@ -336,7 +337,8 @@ export type SharedReadingSetting = PushedReadingSetting["setting"];
 export const SyncedReadingSetting = z.discriminatedUnion("setting", [
   SHARED_SETTING_SCHEMAS[0].extend(ChangeStamp.shape),
   SHARED_SETTING_SCHEMAS[1].extend(ChangeStamp.shape),
-  SHARED_SETTING_SCHEMAS[2].extend(ChangeStamp.shape),
+  // Any style, so a Device keeps one only a later version knows as received.
+  SHARED_SETTING_SCHEMAS[2].extend({ value: z.string().min(1), ...ChangeStamp.shape }),
 ]);
 export type SyncedReadingSetting = z.infer<typeof SyncedReadingSetting>;
 

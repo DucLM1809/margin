@@ -13,7 +13,7 @@ import {
   type PushedBookOnDevice,
   PushedHighlight,
   PushedReadingPosition,
-  type PushedReadingSetting,
+  PushedReadingSetting,
   PushResponse,
   type SharedReadingSetting,
   START_CURSOR,
@@ -839,8 +839,8 @@ async function requestOf({
 }
 
 /**
- * A shared Reading setting as it is pushed; null when it is unchanged, or was
- * changed on another Device, which sent it.
+ * A shared Reading setting as it is pushed; null when it is unchanged, was
+ * changed on another Device, which sent it, or has a value the API refuses.
  */
 function pushedSettingOf({
   shared,
@@ -857,8 +857,14 @@ function pushedSettingOf({
       return { setting, value: shared.theme.value, updatedAt };
     case "typeface":
       return { setting, value: shared.typeface.value, updatedAt };
-    case "pageTurn":
-      return { setting, value: shared.pageTurn.value, updatedAt };
+    case "pageTurn": {
+      const pushed = PushedReadingSetting.safeParse({
+        setting,
+        value: shared.pageTurn.value,
+        updatedAt,
+      });
+      return pushed.success ? pushed.data : null;
+    }
     default: {
       const _exhaustive: never = setting;
       return _exhaustive;
