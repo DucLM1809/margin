@@ -36,8 +36,8 @@ describe("Reading settings", () => {
     expect(PAGE_TURN_STYLES).toEqual(["fade", "none"]);
   });
 
-  it("offer the page-turn styles Sync carries, and only those", () => {
-    expect(SYNCED_PAGE_TURN_STYLES).toEqual(PAGE_TURN_STYLES);
+  it("offer the page-turn styles Sync carries, but Curl, which Sync takes first (#164)", () => {
+    expect(SYNCED_PAGE_TURN_STYLES).toEqual([...PAGE_TURN_STYLES, "curl"]);
   });
 
   it("turn line spacing and margins into line heights and widths", () => {

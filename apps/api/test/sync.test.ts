@@ -1100,6 +1100,16 @@ describe("a shared Reading setting", () => {
     );
   });
 
+  it("can be the Curl page-turn style, and reaches the other Device as pushed", async () => {
+    const api = await startTestApi();
+    const [laptop, phone] = await twoDevices(api);
+    const curl = { setting: "pageTurn", value: "curl", updatedAt: TIME } as const;
+
+    await pushed(laptop, { readingSettings: [curl] });
+
+    expect((await pulled(phone)).readingSettings).toEqual([syncedSetting(curl, laptop)]);
+  });
+
   it("keeps each Device's change to a different setting, whatever order they are pushed in", async () => {
     const api = await startTestApi();
     const [laptop, phone] = await twoDevices(api);
