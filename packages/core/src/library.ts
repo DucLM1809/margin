@@ -1025,16 +1025,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.settings.get("sharedReading"),
           ]);
           const shared = parseSharedReadingSettings(stored?.value);
-          const shown = readingSettingsOf({
-            device: parseDeviceReadingSettings(device?.value),
-            shared,
-          });
-          const settings: ReadingSettings = { ...shown, ...change };
+          const settings: ReadingSettings = {
+            ...readingSettingsOf({ device: parseDeviceReadingSettings(device?.value), shared }),
+            ...change,
+          };
           const at = Date.now();
           const madeHere = changedHere(at);
-          // Against what is shown: a stored page-turn style shown as Fade isn't a change to Fade.
+          // Only those given: a stored page-turn style shown as Fade isn't a change to Fade.
           const changes = SHARED_READING_SETTINGS.filter(
-            (setting) => settings[setting] !== shown[setting],
+            (setting) => change[setting] !== undefined && change[setting] !== shared[setting].value,
           );
           await db.settings.bulkPut([
             { key: "reading", value: parseDeviceReadingSettings(settings) },

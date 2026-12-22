@@ -143,7 +143,7 @@ describe("Reading settings", () => {
     const name = `test-${crypto.randomUUID()}`;
     (await freshLibrary(name)).close();
     const pageTurn = {
-      value: "curl",
+      value: "flip",
       change: { at: 1, madeOn: { kind: "other-device", deviceId: crypto.randomUUID() } },
     };
     await overwriteStored({ name, key: "sharedReading", value: { pageTurn } });

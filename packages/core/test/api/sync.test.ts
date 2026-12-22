@@ -1320,6 +1320,15 @@ describe("A page-turn style this Device doesn't know", () => {
     expect(await kept()).toBe("none");
     expect((await device.library.readingSettings()).pageTurn).toBe("none");
   });
+
+  it("gives way to Fade chosen here, as in a tab still showing the style before the pull", async () => {
+    const { device, kept } = await pulledCurl();
+
+    await device.library.saveReadingSettings({ pageTurn: "fade" });
+    await syncAll(device);
+
+    expect(await kept()).toBe("fade");
+  });
 });
 
 describe("A Book's kind", () => {
