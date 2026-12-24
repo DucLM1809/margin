@@ -1,4 +1,11 @@
-import type { BookView, HighlightHit, Point, TextSelection } from "@margin/epub";
+import type {
+  BookView,
+  HeldPage,
+  HighlightHit,
+  Point,
+  TextSelection,
+  TurnDirection,
+} from "@margin/epub";
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 
 /** Shortest horizontal touch drag that counts as a swipe (px). */
@@ -9,6 +16,12 @@ const DRAG_MIN_DISTANCE = 4;
 const LONG_PRESS_DELAY = 500;
 /** How far a touch may wander and still be a long press (px). */
 const LONG_PRESS_SLOP = 10;
+/** The share of the page's width, at each side, where a touch can take hold of the page to turn it. */
+const EDGE_ZONE = 0.25;
+/** How fast a held page moves when let go to turn over from anywhere (px per ms). */
+const FLICK_SPEED = 0.3;
+/** How much of the end of a drag tells its speed (ms). */
+const FLICK_WINDOW = 100;
 
 /** Where a press has got to. */
 type PressPhase =
@@ -18,13 +31,41 @@ type PressPhase =
    */
   | { kind: "pressing"; longPress: number | null }
   /** Selecting, after a mouse drag or a touch held still: the selection as it stands. */
-  | { kind: "selecting"; selection: TextSelection | null };
+  | { kind: "selecting"; selection: TextSelection | null }
+  /** Turning the page by hand (the Curl page-turn style). */
+  | { kind: "turning"; page: HeldPage; direction: TurnDirection };
+
+interface Sample {
+  x: number;
+  time: number;
+}
+
+/** Whether a page let go at `x` turns over: past the middle of the page, or flicked that way. */
+function turnsOver({
+  direction,
+  recent,
+  release,
+  middle,
+}: {
+  direction: TurnDirection;
+  recent: readonly Sample[];
+  release: Sample;
+  middle: number;
+}): boolean {
+  const onward = direction === "forward" ? -1 : 1;
+  if ((release.x - middle) * onward > 0) return true;
+  const from = recent.find(({ time }) => release.time - time <= FLICK_WINDOW);
+  if (!from || from.time === release.time) return false;
+  return ((release.x - from.x) * onward) / (release.time - from.time) >= FLICK_SPEED;
+}
 
 /** A press on the page frame, from pointer down to pointer up. */
 interface Press {
   pointerId: number;
   touch: boolean;
   start: Point;
+  /** Where it was in the last FLICK_WINDOW ms, for the speed a held page is let go at. */
+  recent: Sample[];
   phase: PressPhase;
 }
 
@@ -32,9 +73,11 @@ interface Press {
  * The reader's gestures on the overlay over the Book (ADR-0004). A mouse drag
  * selects text; a touch held still selects the word under it and a drag then
  * extends it; a quick horizontal touch swipe turns the Screen (right to left
- * goes forward). A tap on a Highlight opens it. While the Highlight popover
- * is open, a tap anywhere closes it instead of turning. Every other tap or
- * click falls through to the turn zones.
+ * goes forward). With the Curl page-turn style, a touch dragged in from the
+ * page's edge holds the page instead, which follows it until it lets go. A tap
+ * on a Highlight opens it. While the Highlight popover is open, a tap anywhere
+ * closes it instead of turning. Every other tap or click falls through to the
+ * turn zones.
  */
 export function useReaderGestures({
   view,
@@ -66,6 +109,15 @@ export function useReaderGestures({
   };
   useEffect(() => () => stopLongPress(), []);
 
+  /** Keep the pointer's moves coming, wherever it goes. */
+  const capture = ({ current, target }: { current: Press; target: Element }) => {
+    try {
+      target.setPointerCapture(current.pointerId);
+    } catch {
+      // A pointer the browser no longer tracks: its moves still arrive while over the frame.
+    }
+  };
+
   /** Turn a press into a selection from where it started to `focus`, and keep the pointer's moves coming. */
   const select = ({
     current,
@@ -76,20 +128,37 @@ export function useReaderGestures({
     focus: Point;
     target: Element;
   }) => {
-    if (current.phase.kind === "pressing") {
-      try {
-        target.setPointerCapture(current.pointerId);
-      } catch {
-        // A pointer the browser no longer tracks: its moves still arrive while over the frame.
-      }
-    }
+    if (current.phase.kind === "pressing") capture({ current, target });
     const selection =
       view.current?.select({ anchor: current.start, focus, words: current.touch }) ?? null;
     current.phase = { kind: "selecting", selection };
   };
 
+  /** Take hold of the page, if this touch drags it in from an edge and the Book lets it. */
+  const grab = ({ current, at, frame }: { current: Press; at: Point; frame: HTMLElement }) => {
+    const dx = at.x - current.start.x;
+    const dy = at.y - current.start.y;
+    if (Math.abs(dx) <= LONG_PRESS_SLOP || Math.abs(dx) <= Math.abs(dy)) return;
+    const direction = dx < 0 ? "forward" : "back";
+    const { left, right, width } = frame.getBoundingClientRect();
+    const fromEdge = direction === "forward" ? right - current.start.x : current.start.x - left;
+    if (fromEdge > width * EDGE_ZONE) return;
+    const page = view.current?.grabPage({ direction, at });
+    if (!page) return;
+    capture({ current, target: frame });
+    // The popover hangs over the text it is about, which now moves away.
+    if (popoverOpen) onDismiss();
+    handled.current = true;
+    current.phase = { kind: "turning", page, direction };
+  };
+
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      // A second finger pinches: the page held by the first springs back.
+      if (press.current?.phase.kind === "turning") {
+        press.current.phase.page.release(false);
+        press.current = null;
+      }
       if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       stopLongPress();
       const start = { x: event.clientX, y: event.clientY };
@@ -98,6 +167,7 @@ export function useReaderGestures({
         pointerId: event.pointerId,
         touch,
         start,
+        recent: [{ x: start.x, time: event.timeStamp }],
         phase: { kind: "pressing", longPress: null },
       };
       press.current = current;
@@ -115,14 +185,26 @@ export function useReaderGestures({
       const current = press.current;
       if (current?.pointerId !== event.pointerId) return;
       const at = { x: event.clientX, y: event.clientY };
+      const time = event.timeStamp;
+      current.recent = [
+        ...current.recent.filter((sample) => time - sample.time <= FLICK_WINDOW),
+        { x: at.x, time },
+      ];
       if (current.phase.kind === "pressing") {
         const distance = Math.hypot(at.x - current.start.x, at.y - current.start.y);
         if (current.touch) {
           // A touch that moves before it is held long enough is a swipe or a tap.
-          if (distance > LONG_PRESS_SLOP) stopLongPress();
+          if (distance > LONG_PRESS_SLOP) {
+            stopLongPress();
+            grab({ current, at, frame: event.currentTarget });
+          }
           return;
         }
         if (distance < DRAG_MIN_DISTANCE) return;
+      }
+      if (current.phase.kind === "turning") {
+        current.phase.page.move(at);
+        return;
       }
       select({ current, focus: at, target: event.currentTarget });
     },
@@ -135,6 +217,15 @@ export function useReaderGestures({
         handled.current = true;
         if (current.phase.selection) onSelect(current.phase.selection);
         else onDismiss();
+        return;
+      }
+      if (current.phase.kind === "turning") {
+        const { page, direction } = current.phase;
+        const { left, width } = event.currentTarget.getBoundingClientRect();
+        const release = { x: event.clientX, time: event.timeStamp };
+        page.release(
+          turnsOver({ direction, recent: current.recent, release, middle: left + width / 2 }),
+        );
         return;
       }
       if (!current.touch) return;
@@ -150,6 +241,7 @@ export function useReaderGestures({
       if (current?.pointerId !== event.pointerId) return;
       stopLongPress();
       if (current.phase.kind === "selecting") view.current?.clearSelection();
+      if (current.phase.kind === "turning") current.phase.page.release(false);
       press.current = null;
     },
     onContextMenu: (event: MouseEvent<HTMLElement>) => {

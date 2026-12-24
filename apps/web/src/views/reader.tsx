@@ -1065,7 +1065,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   */
   const onTheBook = (
     <>
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} className="peer absolute inset-0" />
       <div
         className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none [-webkit-touch-callout:none]"
         onPointerDown={gestures.onPointerDown}

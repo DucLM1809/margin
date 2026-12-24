@@ -336,7 +336,8 @@ export function NoteMarker({
         width: MARKER_SIZE,
         height: MARKER_SIZE,
       }}
-      className="absolute z-[6] flex items-center justify-center rounded-full"
+      // Its text is moving with the page while a page curls over.
+      className="absolute z-[6] flex items-center justify-center rounded-full peer-has-[[data-page-curl]]:opacity-0"
       onClick={onOpen}
     >
       <span

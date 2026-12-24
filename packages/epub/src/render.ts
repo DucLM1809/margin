@@ -18,7 +18,7 @@ import {
   type Box,
   type Point,
 } from "./overlay";
-import { createCurl, type Curl, type CurlLook, type TurnDirection } from "./curl";
+import { createCurl, type Curl, type CurlLook, type HeldPage, type TurnDirection } from "./curl";
 import { EpubRejection } from "./inspect";
 import { isRangeCfi, type RangeCfi } from "./positions";
 import { headOf } from "./section";
@@ -174,6 +174,13 @@ export interface BookView {
   next(): Promise<void>;
   /** Turn to the previous Screen. */
   prev(): Promise<void>;
+  /**
+   * Take hold of the page, to turn it by hand with the Curl page-turn style.
+   * Null, having done nothing, when it can't be: with another style, at the
+   * Book's first or last Screen, in a Spread, or before the Screen turned to is
+   * ready. A held page springs back when anything else moves the Book.
+   */
+  grabPage(grab: { direction: TurnDirection; at: Point }): HeldPage | null;
   /** Show the Screen holding the place a CFI points to (a chapter's start, a Bookmark). */
   goTo(cfi: string): Promise<void>;
   /**
@@ -356,6 +363,8 @@ export async function showBook({
   const paginator = document.createElement("foliate-paginator");
   let style = initialStyle;
   const resize = new ResizeObserver(() => {
+    // A page part-way over was drawn for the old size.
+    curl?.hurry();
     for (const shown of [paginator, ...(curl?.twins() ?? [])]) {
       fitLayout({ paginator: shown, container, style });
     }
@@ -527,9 +536,7 @@ export async function showBook({
   // quick second tap or key press isn't lost, but holding a key can't pile up turns.
   let moves = Promise.resolve();
   let waiting = 0;
-  const move = ({ cause, go }: { cause: ScreenChange; go: () => Promise<void> }) => {
-    // Nobody waits for a page still curling over.
-    curl?.hurry();
+  const queue = ({ cause, go }: { cause: ScreenChange; go: () => Promise<void> }) => {
     waiting++;
     moves = moves
       .then(async () => {
@@ -543,15 +550,17 @@ export async function showBook({
       .finally(() => waiting--);
     return moves;
   };
-  const turn = ({
-    direction,
-    go,
-    canTurn,
-  }: {
-    direction: TurnDirection;
-    go: () => Promise<void>;
-    canTurn: () => boolean;
-  }) => {
+  const move = (change: { cause: ScreenChange; go: () => Promise<void> }) => {
+    // Nobody waits for a page still curling over.
+    curl?.hurry();
+    return queue(change);
+  };
+  const turns = {
+    forward: { go: () => paginator.next(), canTurn: () => !paginator.atEnd },
+    back: { go: () => paginator.prev(), canTurn: () => !paginator.atStart },
+  };
+  const turn = (direction: TurnDirection) => {
+    const { go, canTurn } = turns[direction];
     if (waiting >= 2) return moves;
     return move({
       cause: "page-turn",
@@ -615,18 +624,16 @@ export async function showBook({
   };
 
   return {
-    next: () =>
-      turn({
-        direction: "forward",
-        go: () => paginator.next(),
-        canTurn: () => !paginator.atEnd,
-      }),
-    prev: () =>
-      turn({
-        direction: "back",
-        go: () => paginator.prev(),
-        canTurn: () => !paginator.atStart,
-      }),
+    next: () => turn("forward"),
+    prev: () => turn("back"),
+    grabPage({ direction, at }) {
+      const { go, canTurn } = turns[direction];
+      if (waiting > 0 || !canTurn()) return null;
+      const grabbed = curl?.grab({ direction, at, go });
+      if (!grabbed) return null;
+      void queue({ cause: "page-turn", go: () => grabbed.settled });
+      return grabbed.page;
+    },
     goTo: (cfi) =>
       move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     follow: (cfi) =>

@@ -13,6 +13,7 @@ export {
   type EpubRejectionCode,
   type InspectOptions,
 } from "./inspect";
+export type { HeldPage, TurnDirection } from "./curl";
 export { textOf, type Box, type Point } from "./overlay";
 export { compareCfi, isRangeCfi, pageContaining, type RangeCfi } from "./positions";
 export {
