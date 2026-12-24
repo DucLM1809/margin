@@ -1,6 +1,6 @@
-# PDF Books render with pdf.js, scripting off, loaded only when a PDF opens
+# PDF Books render with pdf.js, scripting off, loaded only when a PDF is imported or opened
 
-PDF Books keep their fixed layout: we show each PDF page as it is (one page per Screen, two in a Spread) rather than extracting and reflowing the text, which breaks figures, tables and columns too often. We render with Mozilla's pdf.js, with PDF JavaScript and `eval` disabled, so ADR-0003's rule (Book content runs no script) holds for PDFs too; the text layer drives Search, selection and Highlights the same overlay way ADR-0004 does for EPUB. pdf.js is loaded only when a PDF Book opens, so EPUB-only readers never download it. We chose it over PDFium compiled to WebAssembly (larger, less mature in browsers) and handing PDFs to the platform viewer (no Highlights, no Page turns, no Sync of positions).
+PDF Books keep their fixed layout: we show each PDF page as it is (one page per Screen, two in a Spread) rather than extracting and reflowing the text, which breaks figures, tables and columns too often. We render with Mozilla's pdf.js, with PDF JavaScript and `eval` disabled, so ADR-0003's rule (Book content runs no script) holds for PDFs too; the text layer drives Search, selection and Highlights the same overlay way ADR-0004 does for EPUB. pdf.js is loaded only when a PDF is imported or a PDF Book opens, so EPUB-only readers never download it. We chose it over PDFium compiled to WebAssembly (larger, less mature in browsers) and handing PDFs to the platform viewer (no Highlights, no Page turns, no Sync of positions).
 
 ## Consequences
 
