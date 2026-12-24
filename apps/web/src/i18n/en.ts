@@ -261,6 +261,8 @@ export const en = {
   "note.rightMargin": "Notes beside the right page",
   "reader.keyboardSelection":
     "Shift with Right or Left arrow selects text and changes where it ends, a word at a time. Shift with Down or Up arrow moves the selection a word on or back.",
+  "reader.keyboardZoom":
+    "Plus zooms in, minus zooms out and 0 shows the whole page. When zoomed in, the arrow keys move around the page, and Right and Left turn it once at its edge.",
   "notes.title": "Notes & highlights",
   "notes.title.phone": "Notes",
   "notes.loading": "Loading your highlights",
