@@ -120,6 +120,8 @@ async function showPdfReading({
       return Promise.resolve();
     },
     destroy: () => view.destroy(),
+    // Curl shows as Fade in a PDF, so there is no page to hold.
+    grabPage: () => null,
     showSearchMatch: (match) => {
       if (match.kind !== "pdf") return;
       const { start, end } = match;

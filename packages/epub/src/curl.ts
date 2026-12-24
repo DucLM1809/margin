@@ -2,12 +2,18 @@ import type { Section } from "foliate-js/epub.js";
 import type { Paginator } from "foliate-js/paginator.js";
 import type { Point } from "./overlay";
 
-// The Curl Page turn (#164): the Screen before is cut off along a fold, over a
+// The Curl Page turn (#164, #165): the Screen before is cut off along a fold, over a
 // second copy of the Book (a twin) already showing the Screen after. The Book's
 // text stays live DOM; a canvas over it draws only the paper's back and the
 // shadows. Twins run no script and take no input (ADR-0003, ADR-0004).
 
 const CURL_DURATION = 380;
+
+/** The share of the page's height, at its top and its bottom, where a grab takes the corner. */
+const CORNER_ZONE = 0.25;
+
+/** How far a grabbed corner lifts for each px it is pulled across. */
+const CORNER_LIFT = 0.35;
 
 const REST_BEFORE_PREPARING = 100;
 
@@ -22,10 +28,23 @@ export interface CurlLook {
   tone: "light" | "dark";
 }
 
+/** A page a finger holds part-way through a Page turn. Points are in the app's viewport. */
+export interface HeldPage {
+  move(to: Point): void;
+  /** Completes the Page turn, or lets the page spring back with the Book where it was. */
+  release(completes: boolean): void;
+}
+
 export interface Curl {
   /** False, having done nothing, when the Screen turned to isn't ready to show. */
   turn(turn: { direction: TurnDirection; go: () => Promise<void> }): Promise<boolean>;
-  /** Ends the animation under way; its Page turn still happens. */
+  /** Null, having done nothing, when the Screen turned to isn't ready to show. */
+  grab(turn: {
+    direction: TurnDirection;
+    at: Point;
+    go: () => Promise<void>;
+  }): { page: HeldPage; settled: Promise<void> } | null;
+  /** Ends the animation under way; its Page turn still happens. A page still held springs back. */
   hurry(): void;
   prepare(): void;
   twins(): readonly Paginator[];
@@ -46,8 +65,16 @@ interface Twin {
 interface Turning {
   kind: "turning";
   hurried: boolean;
-  /** Shows the page turned right over and ends the animation, while it plays. */
+  /** Ends the animation at its last frame, while it plays; lets go of the page, while it is held. */
   land: (() => void) | null;
+}
+
+/** A turn's Screens, laid out: its target, and in a Spread the back of its leaf. */
+interface Ready {
+  direction: TurnDirection;
+  target: Paginator;
+  leaf: Paginator | null;
+  pen: CanvasRenderingContext2D;
 }
 
 type State = { kind: "resting" } | { kind: "preparing"; outdated: boolean } | Turning;
@@ -224,65 +251,101 @@ export function createCurl({
     }
   };
 
-  const animate = ({
+  /** Lays the two Screens and the paper over each other, ready to draw the page at any point of its turn. */
+  const lay = ({ direction, target, leaf, pen }: Ready) => {
+    const size = { width: container.clientWidth, height: container.clientHeight };
+    const spine = leaf ? size.width / 2 : 0;
+    const { paper, tone } = look();
+    // Going back is the turn that led here, played in reverse.
+    const [before, after] = direction === "forward" ? [book, target] : [target, book];
+    const draw = (grip: Grip) => {
+      const fold = foldAt({ ...grip, size, spine });
+      before.style.clipPath = polygonCss(fold.kept);
+      if (leaf) {
+        leaf.style.clipPath = polygonCss(fold.leafClip);
+        leaf.style.transform = fold.leafTransform;
+      }
+      // The shading goes as the page lies down, so nothing jumps when the curl ends.
+      const turned = (size.width - grip.held.x) / (2 * (size.width - spine));
+      const shade = Math.min(1, (1 - turned) * 5);
+      drawPaper({ pen, fold, size, paper: leaf ? null : paper, tone, shade });
+    };
+    return {
+      size,
+      spine,
+      draw,
+      /** Puts the layers on show, with the page where it starts. */
+      show: (grip: Grip) => {
+        Object.assign(after.style, { zIndex: "1", background: paper });
+        Object.assign(before.style, { zIndex: "2", background: paper });
+        if (leaf) Object.assign(leaf.style, { zIndex: "3", background: paper });
+        draw(grip);
+        target.style.visibility = "visible";
+        if (leaf) leaf.style.visibility = "visible";
+        container.append(canvas);
+      },
+    };
+  };
+
+  const play = ({
     turning,
-    direction,
-    target,
-    leaf,
-    pen,
+    duration,
+    frame,
   }: {
     turning: Turning;
-    direction: TurnDirection;
-    target: Paginator;
-    leaf: Paginator | null;
-    pen: CanvasRenderingContext2D;
+    duration: number;
+    /** Draws the animation at a share of its time, from 0 to 1. */
+    frame: (elapsed: number) => void;
   }) =>
     new Promise<void>((resolve) => {
-      const { paper, tone } = look();
-      // Going back is the turn that led here, played in reverse.
-      const [before, after] = direction === "forward" ? [book, target] : [target, book];
-      Object.assign(after.style, { zIndex: "1", background: paper });
-      Object.assign(before.style, { zIndex: "2", background: paper });
-      if (leaf) Object.assign(leaf.style, { zIndex: "3", background: paper });
-      const draw = (progress: number) => {
-        const size = { width: container.clientWidth, height: container.clientHeight };
-        const turned = direction === "forward" ? progress : 1 - progress;
-        const fold = foldAt({
-          progress: turned,
-          size,
-          spine: leaf ? size.width / 2 : 0,
-        });
-        before.style.clipPath = polygonCss(fold.kept);
-        if (leaf) {
-          leaf.style.clipPath = polygonCss(fold.leafClip);
-          leaf.style.transform = fold.leafTransform;
-        }
-        // The shading goes as the page lies down, so nothing jumps when the curl ends.
-        const shade = Math.min(1, (1 - turned) * 5);
-        drawPaper({ pen, fold, size, paper: leaf ? null : paper, tone, shade });
-      };
       const land = () => {
         turning.land = null;
         // The Book may take a while to follow: meanwhile the page lies flat, not half turned.
-        draw(1);
+        frame(1);
         resolve();
       };
+      if (turning.hurried) return land();
       let started: number | null = null;
       const step = (now: number) => {
         if (turning.land === null) return;
         started ??= now;
-        const elapsed = (now - started) / CURL_DURATION;
+        const elapsed = (now - started) / duration;
         if (elapsed >= 1) return land();
-        draw(easeInOut(elapsed));
+        frame(elapsed);
         requestAnimationFrame(step);
       };
       turning.land = land;
-      draw(0);
-      target.style.visibility = "visible";
-      if (leaf) leaf.style.visibility = "visible";
-      container.append(canvas);
       requestAnimationFrame(step);
     });
+
+  /** What a turn needs, when the Screen turned to is ready to show and nothing else is going on. */
+  const readyTo = (direction: TurnDirection) => {
+    const pen = canvas.getContext("2d");
+    const screens = screensFor(direction);
+    const [first, second] = twins;
+    if (state.kind !== "resting" || document.hidden || !pen || !screens || !canCurl(book)) {
+      return null;
+    }
+    const { target: spot, leafBack } = screens;
+    if (!first || !isReady(first, spot)) return null;
+    if (leafBack && !(second && isReady(second, leafBack))) return null;
+    const target = first.paginator;
+    const leaf = leafBack ? (second?.paginator ?? null) : null;
+    const ready: Ready = { direction, target, leaf, pen };
+    return {
+      ready,
+      async place() {
+        await target.goTo(spot);
+        if (leaf && leafBack) await leaf.goTo(leafBack);
+      },
+    };
+  };
+
+  const rest = () => {
+    state = { kind: "resting" };
+    clear();
+    prepare();
+  };
 
   const hurry = () => {
     if (state.kind !== "turning") return;
@@ -297,32 +360,91 @@ export function createCurl({
 
   return {
     async turn({ direction, go }) {
-      const pen = canvas.getContext("2d");
-      const screens = screensFor(direction);
-      const [first, second] = twins;
+      const able = readyTo(direction);
       lastDirection = direction;
-      if (state.kind !== "resting" || document.hidden || !pen || !screens || !canCurl(book)) {
-        return false;
-      }
-      const { target, leafBack } = screens;
-      if (!first || !isReady(first, target)) return false;
-      if (leafBack && !(second && isReady(second, leafBack))) return false;
-      const leaf = leafBack ? (second?.paginator ?? null) : null;
+      if (!able) return false;
       const turning: Turning = { kind: "turning", hurried: false, land: null };
       state = turning;
       try {
-        await first.paginator.goTo(target);
-        if (leaf && leafBack) await leaf.goTo(leafBack);
+        await able.place();
         if (!turning.hurried) {
-          await animate({ turning, direction, target: first.paginator, leaf, pen });
+          const { size, spine, draw, show } = lay(able.ready);
+          const gripAt = (progress: number) =>
+            gripOnItsOwn({
+              progress: direction === "forward" ? progress : 1 - progress,
+              size,
+              spine,
+            });
+          show(gripAt(0));
+          await play({
+            turning,
+            duration: CURL_DURATION,
+            frame: (elapsed) => draw(gripAt(easeInOut(elapsed))),
+          });
         }
         await go();
       } finally {
-        state = { kind: "resting" };
-        clear();
-        prepare();
+        rest();
       }
       return true;
+    },
+    grab({ direction, at, go }) {
+      const able = readyTo(direction);
+      // shortcut: a Spread's leaf isn't held, its drags turn as swipes do, upgrade with #166.
+      if (!able || able.ready.leaf) return null;
+      const { left, top } = container.getBoundingClientRect();
+      const inPage = ({ x, y }: Point): Point => ({ x: x - left, y: y - top });
+      const start = inPage(at);
+      let finger = start;
+      let redraw: (() => void) | null = null;
+      let letGo: (completes: boolean) => void = () => {};
+      const released = new Promise<boolean>((resolve) => (letGo = resolve));
+      const turning: Turning = { kind: "turning", hurried: false, land: () => letGo(false) };
+      state = turning;
+      const settle = async () => {
+        try {
+          await able.place();
+          if (!turning.hurried) {
+            const { size, draw, show } = lay(able.ready);
+            const { width } = size;
+            const grip = () => gripUnder({ direction, start, finger, size });
+            show(grip());
+            redraw = () => draw(grip());
+            const completes = await released;
+            redraw = null;
+            const { grabbed, held } = grip();
+            const end = {
+              x: completes === (direction === "forward") ? -width : width,
+              y: grabbed.y,
+            };
+            await play({
+              turning,
+              duration: Math.max(CURL_DURATION * (Math.abs(end.x - held.x) / (2 * width)), 1),
+              frame: (elapsed) => {
+                const share = easeOut(elapsed);
+                const x = held.x + (end.x - held.x) * share;
+                draw({ grabbed, held: { x, y: held.y + (end.y - held.y) * share } });
+              },
+            });
+          }
+          if (await released) {
+            lastDirection = direction;
+            await go();
+          }
+        } finally {
+          rest();
+        }
+      };
+      return {
+        page: {
+          move(to) {
+            finger = inPage(to);
+            redraw?.();
+          },
+          release: letGo,
+        },
+        settled: settle(),
+      };
     },
     hurry,
     prepare,
@@ -356,10 +478,79 @@ const twoFrames = () =>
   });
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
+const easeOut = (t: number) => 1 - (1 - t) ** 2;
+const clamp = ({ value, from, to }: { value: number; from: number; to: number }) =>
+  Math.min(Math.max(value, from), to);
 
 interface Size {
   width: number;
   height: number;
+}
+
+/** Where the page's far edge was taken hold of, and where that point is now. */
+interface Grip {
+  grabbed: Point;
+  held: Point;
+}
+
+/** The page turning by itself, `progress` of the way over. */
+function gripOnItsOwn({
+  progress,
+  size: { width, height },
+  spine,
+}: {
+  progress: number;
+  size: Size;
+  spine: number;
+}): Grip {
+  const grabbed = { x: width, y: height * 0.8 };
+  return {
+    grabbed,
+    held: {
+      x: width - progress * 2 * (width - spine),
+      // A leaf in a Spread is held flatter: tilted, its corners would leave the page.
+      y: grabbed.y - Math.sin(progress * Math.PI) * height * (spine > 0 ? 0.05 : 0.15),
+    },
+  };
+}
+
+/**
+ * The page under a finger. Going forward the finger holds the page's edge;
+ * going back it holds the fold, so the page comes in from the left. Either
+ * starts flat wherever the finger did, and meets the finger further on.
+ */
+function gripUnder({
+  direction,
+  start,
+  finger,
+  size: { width, height },
+}: {
+  direction: TurnDirection;
+  start: Point;
+  finger: Point;
+  size: Size;
+}): Grip {
+  const x =
+    direction === "forward"
+      ? (width * finger.x) / Math.max(start.x, 1)
+      : -width + (2 * width * (finger.x - start.x)) / Math.max(width - start.x, 1);
+  const heldX = clamp({ value: x, from: -width, to: width });
+  const top = start.y < height * CORNER_ZONE;
+  // Held by the middle of its edge, the whole edge comes over: the fold stays upright.
+  if (!top && start.y <= height * (1 - CORNER_ZONE)) {
+    return { grabbed: { x: width, y: start.y }, held: { x: heldX, y: start.y } };
+  }
+  const grabbed = { x: width, y: top ? 0 : height };
+  const intoPage = top ? 1 : -1;
+  const pulled = width - heldX;
+  const lift = clamp({
+    value: CORNER_LIFT * pulled + (finger.y - start.y) * intoPage,
+    from: 0,
+    to: pulled,
+  });
+  // A page turned right over lies straight, so the lift goes as it gets there.
+  const straightened = Math.min(1, (width + heldX) / width);
+  return { grabbed, held: { x: heldX, y: grabbed.y + intoPage * lift * straightened } };
 }
 
 interface Fold {
@@ -375,20 +566,12 @@ interface Fold {
 }
 
 function foldAt({
-  progress,
+  grabbed,
+  held: wanted,
   size: { width, height },
   spine,
-}: {
-  progress: number;
-  size: Size;
-  spine: number;
-}): Fold {
-  const grabbed = { x: width, y: height * 0.8 };
-  let held = {
-    x: width - progress * 2 * (width - spine),
-    // A leaf in a Spread is held flatter: tilted, its corners would leave the page.
-    y: grabbed.y - Math.sin(progress * Math.PI) * height * (spine > 0 ? 0.05 : 0.15),
-  };
+}: Grip & { size: Size; spine: number }): Fold {
+  let held = wanted;
   // Bound at the spine, the page can't be held further from either of its ends than it reaches.
   for (const end of [
     { x: spine, y: 0 },

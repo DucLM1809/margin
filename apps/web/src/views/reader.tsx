@@ -1094,7 +1094,7 @@ function Reader({
   */
   const onTheBook = (
     <>
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} className="peer absolute inset-0" />
       <div
         ref={overlay}
         className={cn(
