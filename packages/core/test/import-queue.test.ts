@@ -145,10 +145,13 @@ describe("Import queue", () => {
   it("runs files queued while a batch is importing after that batch, one at a time", async () => {
     const library = await freshLibrary();
     const snapshots = watchQueue(library);
+    // Loaded first: a slow load would queue the second batch after the first finished, in a fresh list.
+    const timeMachine = await fixture("h-g-wells_the-time-machine.epub");
+    const noCover = await fixture("synthetic/no-cover.epub");
 
     const [first, second] = await Promise.all([
-      library.import([await fixture("h-g-wells_the-time-machine.epub")]),
-      library.import([await fixture("synthetic/no-cover.epub")]),
+      library.import([timeMachine]),
+      library.import([noCover]),
     ]);
 
     expect(first.map((outcome) => outcome.status)).toEqual(["added"]);
