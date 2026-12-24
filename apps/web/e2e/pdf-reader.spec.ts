@@ -191,7 +191,7 @@ test("hides the settings and controls that do nothing in a PDF, and shows them i
 }) => {
   await importBooks(page, [TEXT_PDF, NUMBERED]);
   const settings = ["Text size", "Typeface", "Line spacing", "Margins"];
-  const controls = ["Search in book", "Contents", "Bookmark this screen"];
+  const controls = ["Contents", "Bookmark this screen"];
 
   for (const { title, count } of [
     { title: "Numbered Lines", count: 1 },
@@ -208,11 +208,6 @@ test("hides the settings and controls that do nothing in a PDF, and shows them i
     await expect(sheet.getByRole("group", { name: "Theme" })).toBeVisible();
     await expect(sheet.getByRole("group", { name: "Page turn" })).toBeVisible();
   }
-
-  // Its search address shows the Book, not a search that finds nothing.
-  await page.goto(`${page.url()}/search?q=letter`);
-  await expect(footer(page)).toContainText("Page 1 of 15");
-  await expect(page.getByRole("searchbox")).toHaveCount(0);
 });
 
 /** The colours in a box of a Page, given as shares of it. */

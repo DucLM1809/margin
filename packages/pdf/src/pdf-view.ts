@@ -1,6 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { OpenedPdf } from "./open-pdf";
 import { createZoom, type PdfZoom } from "./pdf-zoom";
+import { pageTextOf } from "./page-text";
+import { drawMatch, styleMatch } from "./search-mark";
 
 /** How a PDF Book looks: what of the Reading settings applies to fixed pages. */
 export interface PdfStyle {
@@ -8,6 +10,15 @@ export interface PdfStyle {
   night: boolean;
   /** Whether a Page turn fades, or shows the next Screen at once. */
   fade: boolean;
+  /** CSS colours of a Search match's fill and outline. */
+  selection: { fill: string; outline: string };
+}
+
+/** Where a Search match is: from one character of a Page's text to just before another. */
+export interface PdfMatch {
+  page: number;
+  from: number;
+  to: number;
 }
 
 /** A Screen the reader moved to. */
@@ -30,6 +41,9 @@ export interface PdfView {
   follow(page: number): Promise<void>;
   setStyle(style: PdfStyle): void;
   zoom: PdfZoom;
+  /** Mark a Search match on its Page, in place of any before, until cleared. */
+  showSearchMatch(match: PdfMatch): void;
+  clearSearchMatch(): void;
   /** Remove the PDF from the container and free what it holds. */
   destroy(): void;
 }
@@ -66,6 +80,8 @@ interface Fit {
 /** One Page, drawn to fit, or for the zoom while it shows. */
 interface Sheet {
   element: HTMLElement;
+  /** The Page itself, for marks laid over it to follow its size. */
+  paper: HTMLElement;
   /** Settles once it is drawn, or can't be: then it stays blank. */
   ready: Promise<void>;
   setNight(night: boolean): void;
@@ -120,6 +136,9 @@ export async function viewPdf({
       }, ZOOM_SETTLES);
     },
   });
+  let searchMatch: PdfMatch | null = null;
+  // Its mark, once drawn.
+  let mark: SVGSVGElement | null = null;
 
   /** The Pages on the Screen holding a Page; a Spread has an odd one on its left. */
   const pagesWith = (page: number): number[] => {
@@ -135,6 +154,27 @@ export async function viewPdf({
     const sheet = drawSheet({ pdf, number, fit, night: style.night, failed: opened.failed });
     sheets.set(number, sheet);
     return sheet;
+  };
+
+  const placeMark = () => {
+    if (searchMatch && mark) sheets.get(searchMatch.page)?.paper.append(mark);
+  };
+
+  const clearSearchMatch = () => {
+    searchMatch = null;
+    mark?.remove();
+    mark = null;
+  };
+
+  const markSearchMatch = async (match: PdfMatch) => {
+    clearSearchMatch();
+    searchMatch = match;
+    const page = await pdf.getPage(match.page);
+    const drawnMark = await drawMatch({ page, match, host: container });
+    if (destroyed || searchMatch !== match) return;
+    mark = drawnMark;
+    styleMatch({ mark, style });
+    placeMark();
   };
 
   const drawn = (page: number) =>
@@ -163,6 +203,7 @@ export async function viewPdf({
       sheet.release();
     }
     for (const number of kept) sheetOf(number);
+    placeMark();
   }
 
   // One move at a time; a turn asked for during another waits, so a quick
@@ -222,7 +263,11 @@ export async function viewPdf({
     setStyle(next) {
       style = next;
       for (const sheet of sheets.values()) sheet.setNight(style.night);
+      if (mark) styleMatch({ mark, style });
     },
+    // A match that can't be marked is still shown, on its Page.
+    showSearchMatch: (match) => void markSearchMatch(match).catch(() => {}),
+    clearSearchMatch,
     destroy() {
       destroyed = true;
       resize.disconnect();
@@ -262,11 +307,14 @@ function drawSheet({
   const side = fit.perScreen === 1 ? "center" : number % 2 === 1 ? "end" : "start";
   element.style.cssText = `position:relative; display:flex; align-items:center; justify-content:${side}; min-height:0`;
   let canvas = pageCanvas();
+  const paper = document.createElement("div");
+  paper.style.cssText = "position:relative; flex:none";
+  paper.append(canvas);
   // The Page's words, for screen readers.
   const words = document.createElement("p");
   words.style.cssText =
     "position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:pre-wrap";
-  element.append(canvas, words);
+  element.append(paper, words);
 
   let night = initialNight;
   let released = false;
@@ -317,14 +365,12 @@ function drawSheet({
     if (released) return;
     picture = await drawOn({ target: canvas, page: proxy, zoom: 1 });
     applyNight();
-    const { items } = await proxy.getTextContent();
-    words.textContent = items
-      .map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : ""))
-      .join("");
+    words.textContent = pageTextOf(await proxy.getTextContent());
   };
 
   return {
     element,
+    paper,
     // One broken Page mustn't stop the reader: it stays blank.
     ready: Promise.race([draw(), failed]).catch(() => {}),
     setNight(next) {
@@ -361,7 +407,7 @@ function drawSheet({
 function pageCanvas(): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
-  canvas.style.flex = "none";
+  canvas.style.display = "block";
   return canvas;
 }
 

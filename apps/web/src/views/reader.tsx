@@ -13,6 +13,7 @@ import {
   type ScreenPlace,
   type ScreenRange,
   type SearchHit,
+  type TextRange,
 } from "@margin/core";
 import {
   MARGIN_NOTES_MIN_WIDTH,
@@ -20,7 +21,6 @@ import {
   type BookStyle,
   type HighlightHit,
   type Point,
-  type RangeCfi,
 } from "@margin/epub";
 import { Button, cn, IndeterminateBar, Toast } from "@margin/ui";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -372,9 +372,9 @@ function Reader({
   const navigate = useNavigate();
   const location = useLocation();
   // `/read/:id/search`: search shows over the Book, which stays laid out behind it.
-  const searching = useMatch("/read/:id/search") !== null && reading.kind === "epub";
+  const searching = useMatch("/read/:id/search") !== null;
   // The Search match marked on the Screen, after jumping to a result.
-  const [searchMatch, setSearchMatch] = useState<RangeCfi | null>(null);
+  const [searchMatch, setSearchMatch] = useState<TextRange | null>(null);
   // Going back to the results clears it. A result is picked while search is
   // still showing, so only search opening again clears it, not search showing.
   const [wasSearching, setWasSearching] = useState(searching);
@@ -887,10 +887,11 @@ function Reader({
   };
 
   /** Jump to a result: the Screen holding it, with the Search match marked. */
-  const pickResult = (hit: InEpub<SearchHit>) => {
-    setSearchMatch(hit.cfi);
+  const pickResult = (hit: SearchHit) => {
+    setSearchMatch(hit);
     void navigate(bookPath);
-    void view.current?.goTo(hit).catch(() => {});
+    const start: BookLocation = hit.kind === "pdf" ? { kind: "pdf", ...hit.start } : hit;
+    void view.current?.goTo(start).catch(() => {});
   };
 
   // Results open on top of the reader: going back returns to them.
@@ -1063,11 +1064,10 @@ function Reader({
     </button>
   );
 
-  // PDF Books have no Search (#160), Contents or Bookmarks (#159) yet.
+  // PDF Books have no Contents or Bookmarks yet (#159).
   const epubButtons =
     reading.kind === "epub" ? (
       <>
-        {searchButton}
         {contentsButton}
         {bookmarkButton}
       </>
@@ -1180,7 +1180,7 @@ function Reader({
         {/* A changed text node makes screen readers announce the same words again. */}
         {screens % 2 === 0 ? "" : "\u00a0"}
       </p>
-      {searching && reading.kind === "epub" ? (
+      {searching ? (
         <BookSearch
           reading={reading}
           phone={phone}
@@ -1255,6 +1255,7 @@ function Reader({
                 </p>
               ) : null}
             </div>
+            {searchButton}
             {epubButtons}
             {textAndThemeButton}
           </>
@@ -1271,6 +1272,7 @@ function Reader({
                 </p>
               ) : null}
             </div>
+            {searchButton}
             {epubButtons}
             {/* The popover hangs from this wrapper, under Aa. */}
             <div className="relative shrink-0">
