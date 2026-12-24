@@ -113,13 +113,14 @@ export function bookStyleOf({
     lineHeight: lineHeightOf(settings.lineSpacing),
     margin: marginWidthOf(settings.margins),
     color: tokens.getPropertyValue("--ink").trim(),
+    paper: tokens.getPropertyValue("--reader-page").trim(),
     tone: toneOf(settings.theme),
     selection: {
       fill: tokens.getPropertyValue("--reader-selection").trim(),
       outline: tokens.getPropertyValue("--reader-selection-line").trim(),
     },
-    // Under reduced motion nothing moves, whatever the Reading settings say.
-    pageTurn: reducedMotion ? "none" : settings.pageTurn,
+    // A curl moves; a fade doesn't.
+    pageTurn: reducedMotion && settings.pageTurn === "curl" ? "fade" : settings.pageTurn,
   };
 }
 

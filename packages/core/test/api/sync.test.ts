@@ -1269,9 +1269,9 @@ describe("The Curl page-turn style", () => {
 describe("A page-turn style this Device doesn't know", () => {
   // The API takes only styles it knows, and this Device knows them all: a later
   // API's style is written into the pull on its way here.
-  const { fetch } = window;
+  const realFetch = window.fetch.bind(window);
   afterEach(() => {
-    window.fetch = fetch;
+    window.fetch = realFetch;
   });
 
   async function pulledFlip() {
@@ -1287,12 +1287,12 @@ describe("A page-turn style this Device doesn't know", () => {
       ],
     });
     window.fetch = async (...request) => {
-      const response = await fetch(...request);
+      const response = await realFetch(...request);
       const body = await response.text();
       return new Response(body === "" ? null : body.replaceAll('"curl"', '"flip"'), response);
     };
     await syncAll(device);
-    window.fetch = fetch;
+    window.fetch = realFetch;
     await nextMillisecond();
     const kept = async () =>
       (await later.pull()).readingSettings.find(({ setting }) => setting === "pageTurn")?.value;
