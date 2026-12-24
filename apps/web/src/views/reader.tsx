@@ -7,6 +7,7 @@ import {
   type InEpub,
   type HighlightColour,
   type HighlightId,
+  type BookLocation,
   type OpenAt,
   type ReadingBook,
   type ScreenPlace,
@@ -15,10 +16,8 @@ import {
 } from "@margin/core";
 import {
   MARGIN_NOTES_MIN_WIDTH,
-  showBook,
   WIDE_MIN_WIDTH,
   type BookStyle,
-  type BookView,
   type HighlightHit,
   type Point,
   type RangeCfi,
@@ -34,6 +33,7 @@ import {
   readerThemeProps,
   usePrefersReducedMotion,
 } from "../reading-style";
+import { isFileProblem, pageInChapterStart, showReading, type ReadingView } from "../show-reading";
 import { useElementWidth } from "../use-element-width";
 import { useMediaQuery } from "../use-media-query";
 import { useToast } from "../use-toast";
@@ -114,16 +114,17 @@ function OpenBook({ id }: { id: string }) {
     );
   }, [settled, asksWhere, setSearchParams]);
 
-  const onDamaged = useCallback(
-    () =>
-      setState((current) =>
-        current.kind === "opened"
-          ? {
-              kind: "failed",
-              problem: { status: "failed", reason: "damaged", book: current.reading.book },
-            }
-          : current,
-      ),
+  const onNotShown = useCallback(
+    (error: unknown) =>
+      setState((current) => {
+        if (current.kind !== "opened") return current;
+        return {
+          kind: "failed",
+          problem: isFileProblem(error)
+            ? { status: "failed", reason: "damaged", book: current.reading.book }
+            : { status: "failed", reason: "engine-not-loaded" },
+        };
+      }),
     [],
   );
 
@@ -142,7 +143,7 @@ function OpenBook({ id }: { id: string }) {
     case "failed":
       return <BookError problem={state.problem} />;
     case "opened":
-      return <Reader reading={state.reading} onDamaged={onDamaged} />;
+      return <Reader reading={state.reading} onNotShown={onNotShown} />;
     default: {
       const _exhaustive: never = state;
       return _exhaustive;
@@ -260,6 +261,11 @@ interface KeyboardSelection {
   last: number;
 }
 
+const KEYBOARD_SELECTION = {
+  "aria-describedby": "reader-keyboard-selection",
+  "aria-keyshortcuts": "Shift+ArrowRight Shift+ArrowLeft Shift+ArrowDown Shift+ArrowUp",
+};
+
 /** The arrow keys that, with Shift, select text from the keyboard. */
 const SELECTION_KEYS = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"] as const;
 type SelectionKey = (typeof SELECTION_KEYS)[number];
@@ -306,13 +312,19 @@ function nextKeyboardSelection({
 }
 
 /** DesktopReader: the Book in Screens, with its chrome and footer. */
-function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () => void }) {
+function Reader({
+  reading,
+  onNotShown,
+}: {
+  reading: ReadingBook;
+  onNotShown: (error: unknown) => void;
+}) {
   const { library, readingSettings, changeReadingSettings } = useLibrary();
   const reducedMotion = usePrefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const pageFrame = useRef<HTMLDivElement>(null);
-  const view = useRef<BookView | null>(null);
+  const view = useRef<ReadingView | null>(null);
   // How the text should look now; the Book is shown with it, then kept in step.
   const style = useRef<BookStyle | null>(null);
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -353,7 +365,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const navigate = useNavigate();
   const location = useLocation();
   // `/read/:id/search`: search shows over the Book, which stays laid out behind it.
-  const searching = useMatch("/read/:id/search") !== null;
+  const searching = useMatch("/read/:id/search") !== null && reading.kind === "epub";
   // The Search match marked on the Screen, after jumping to a result.
   const [searchMatch, setSearchMatch] = useState<RangeCfi | null>(null);
   // Going back to the results clears it. A result is picked while search is
@@ -379,14 +391,13 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     const initialStyle = style.current;
     if (!container || !initialStyle) return;
     let cancelled = false;
-    let shown: BookView | null = null;
+    let shown: ReadingView | null = null;
     const bookId = reading.book.id;
-    showBook({
-      file: reading.file,
+    showReading({
+      reading,
       container,
-      position: reading.position,
       style: initialStyle,
-      onRelocate: ({ cfi, end, text, cause, atEnd: lastScreen }) => {
+      onRelocate: ({ location: at, place: shownAt, range, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
         // A selection or an open Highlight belongs to the Screen it was on.
         shown?.clearSelection();
@@ -394,8 +405,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         setPopover(null);
         // A Note just saved has had the focus; one shown again later doesn't take it.
         setFocusNote(null);
-        setPlace(reading.locate(cfi));
-        setScreen({ start: cfi, end, text });
+        setPlace(shownAt);
+        setScreen(range);
         setAtEnd(lastScreen);
         setScreens((count) => count + 1);
         if (cause === "page-turn") {
@@ -405,7 +416,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           setSearchMatch(null);
         }
         // Not waited for: the library applies its writes in order before any later read.
-        void library.recordPosition({ bookId, cfi, cause }).catch(() => {});
+        void library.recordPosition({ bookId, cause, ...at }).catch(() => {});
       },
     })
       .then((bookView) => {
@@ -419,15 +430,15 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
           void bookView.setStyle(style.current).catch(() => {});
         }
       })
-      .catch(() => {
-        if (!cancelled) onDamaged();
+      .catch((error: unknown) => {
+        if (!cancelled) onNotShown(error);
       });
     return () => {
       cancelled = true;
       shown?.destroy();
       view.current = null;
     };
-  }, [library, reading, onDamaged]);
+  }, [library, reading, onNotShown]);
 
   // Sync (#96, #101): a Reading position recorded on another Device moves
   // this Screen there; Highlights and Bookmarks made, changed or deleted on
@@ -438,7 +449,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     return library.onSyncedChanges((changes) => {
       for (const change of changes) {
         if (change.kind === "reading-position" && change.bookId === bookId) {
-          void view.current?.follow(change.cfi).catch(() => {});
+          void view.current?.follow(change.location).catch(() => {});
         }
         if (change.kind === "book-id-changed" && change.from === bookId) {
           void navigate(`/read/${change.to}`, { replace: true });
@@ -510,7 +521,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
       .then((saved) => {
         if (cancelled) return;
         const target = saved.find(({ id }) => id === openAt);
-        if (target) void view.current?.goTo(target.cfi).catch(() => {});
+        if (target) void view.current?.goTo(target).catch(() => {});
         setSearchParams({}, { replace: true });
       })
       .catch(() => {});
@@ -797,31 +808,27 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
 
   const goTo = (cfi: string) => {
     setSheet(null);
-    void view.current?.goTo(cfi).catch(() => {});
+    void view.current?.goTo({ kind: "epub", cfi }).catch(() => {});
   };
 
   // The Page in chapter the phone footer's slider was dragged to, until the
   // Book has gone there; jumps run one at a time, to the last Page asked for.
   const [scrubbedTo, setScrubbedTo] = useState<number | null>(null);
-  const scrub = useRef<{ running: boolean; next: string | null }>({ running: false, next: null });
+  const scrub = useRef<{ running: boolean; next: BookLocation | null }>({
+    running: false,
+    next: null,
+  });
   const scrubTo = (pageInChapter: number) => {
-    const chapter = place?.chapter;
-    if (!place || !chapter) return;
-    const firstPage = place.page - chapter.page + 1;
-    // The chapter's first Page may start in the chapter before: go to where this one starts.
-    const start =
-      pageInChapter <= 1
-        ? (reading.chapters[chapter.number - 1]?.start ?? null)
-        : reading.pageStart(firstPage + pageInChapter - 1);
-    if (start === null) return;
+    const start = place && pageInChapterStart({ reading, place, pageInChapter });
+    if (!start) return;
     setScrubbedTo(pageInChapter);
     scrub.current.next = start;
     if (scrub.current.running) return;
     scrub.current.running = true;
     void (async () => {
-      for (let cfi = scrub.current.next; cfi !== null; cfi = scrub.current.next) {
+      for (let at = scrub.current.next; at !== null; at = scrub.current.next) {
         scrub.current.next = null;
-        await view.current?.goTo(cfi).catch(() => {});
+        await view.current?.goTo(at).catch(() => {});
       }
       scrub.current.running = false;
       setScrubbedTo(null);
@@ -829,7 +836,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   };
 
   /** Title of the chapter a CFI is in, or null before the first. */
-  const chapterOf = (cfi: string) => reading.locate(cfi).chapter?.title ?? null;
+  const chapterOf = (cfi: string) =>
+    reading.kind === "epub" ? (reading.locate(cfi).chapter?.title ?? null) : null;
 
   const toggleSheet = (which: Exclude<OpenSheet, null>) => {
     // Below the wide layout every sheet rises from the bottom edge: one at a time.
@@ -872,7 +880,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
   const pickResult = (hit: InEpub<SearchHit>) => {
     setSearchMatch(hit.cfi);
     void navigate(bookPath);
-    void view.current?.goTo(hit.cfi).catch(() => {});
+    void view.current?.goTo(hit).catch(() => {});
   };
 
   // Results open on top of the reader: going back returns to them.
@@ -882,6 +890,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     <TextAndThemeSheet
       id="text-and-theme"
       placement={placement}
+      bookKind={reading.kind}
       settings={readingSettings}
       onChange={changeReadingSettings}
       reducedMotion={reducedMotion}
@@ -1044,6 +1053,16 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
     </button>
   );
 
+  // PDF Books have no Search (#160), Contents or Bookmarks (#159) yet.
+  const epubButtons =
+    reading.kind === "epub" ? (
+      <>
+        {searchButton}
+        {contentsButton}
+        {bookmarkButton}
+      </>
+    ) : null;
+
   const textAndThemeButton = (
     <button
       type="button"
@@ -1143,7 +1162,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         {/* A changed text node makes screen readers announce the same words again. */}
         {screens % 2 === 0 ? "" : "\u00a0"}
       </p>
-      {searching ? (
+      {searching && reading.kind === "epub" ? (
         <BookSearch
           reading={reading}
           phone={phone}
@@ -1218,9 +1237,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
                 </p>
               ) : null}
             </div>
-            {searchButton}
-            {contentsButton}
-            {bookmarkButton}
+            {epubButtons}
             {textAndThemeButton}
           </>
         ) : (
@@ -1236,9 +1253,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
                 </p>
               ) : null}
             </div>
-            {searchButton}
-            {contentsButton}
-            {bookmarkButton}
+            {epubButtons}
             {/* The popover hangs from this wrapper, under Aa. */}
             <div className="relative shrink-0">
               {textAndThemeButton}
@@ -1261,7 +1276,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
             : "flex min-h-0 flex-1"
         }
       >
-        {!phone && sheet === "contents" ? (
+        {!phone && sheet === "contents" && reading.kind === "epub" ? (
           <ContentsSheet
             id="contents"
             placement={wide ? "side" : "bottom"}
@@ -1275,8 +1290,8 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
         <main
           ref={readerArea}
           aria-label={reading.book.title}
-          aria-describedby="reader-keyboard-selection"
-          aria-keyshortcuts="Shift+ArrowRight Shift+ArrowLeft Shift+ArrowDown Shift+ArrowUp"
+          // A PDF's text can't be selected yet (#161).
+          {...(reading.kind === "epub" ? KEYBOARD_SELECTION : {})}
           className={cn(
             "flex min-w-0 flex-1 items-stretch justify-center",
             wide && "gap-3 px-4 py-8",
@@ -1421,7 +1436,7 @@ function Reader({ reading, onDamaged }: { reading: ReadingBook; onDamaged: () =>
               ) : null}
             </footer>
           </div>
-          {sheet === "contents" ? (
+          {sheet === "contents" && reading.kind === "epub" ? (
             <PhoneContentsSheet
               id="contents"
               book={reading.book}

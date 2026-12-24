@@ -408,6 +408,7 @@ export const en = {
   "settings.pageTurn.curl": "Curl",
   "settings.pageTurn.fade": "Fade",
   "settings.pageTurn.none": "None",
+  "settings.pageTurn.pdf": "In a PDF, Curl shows as Fade.",
   "settings.pageTurn.reducedMotion": "Your device asks for reduced motion, so Curl shows as Fade.",
   "library.loading": "Loading your library",
   "libraryError.title": "Your library didn’t load",
@@ -438,8 +439,9 @@ export const en = {
   "bookError.missingFile":
     "Its file is no longer on this device. Import the EPUB again to keep reading.",
   "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
+  "bookError.engineNotLoaded":
+    "Margin couldn’t load what it needs to show this Book. Check your connection and try again.",
   "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
-  "book.noPdfReader": "Margin can’t show PDFs yet. This Book is safe in your library.",
   "book.unsupported": "Update Margin to open this Book.",
 } as const;
 
