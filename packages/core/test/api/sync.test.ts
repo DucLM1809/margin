@@ -305,6 +305,7 @@ describe("Signing in on Devices that already have libraries", () => {
     const onPhone = await importOne(phone.library, file);
     const phoneBookmark = await phone.library.addBookmark({
       bookId: onPhone.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
@@ -383,6 +384,7 @@ describe("Signing in to another Account", () => {
     });
     const theirBookmark = await laptop.library.addBookmark({
       bookId: theirs.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
@@ -812,11 +814,13 @@ describe("Highlights, Notes and Bookmarks", () => {
     const { laptop, phone, book } = await sharedBook();
     const kept = await laptop.library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "Kept on both",
     });
     const deleted = await laptop.library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 2, offset: 100 }),
       text: "Deleted on the phone",
     });
@@ -857,6 +861,7 @@ describe("Highlights, Notes and Bookmarks", () => {
 
     await laptop.library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
@@ -919,6 +924,7 @@ describe("On your other Devices", () => {
     });
     const bookmark = await laptop.library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
@@ -1530,6 +1536,45 @@ describe("A PDF location on two Devices", () => {
     });
   });
 
+  it("as a Bookmark, shows on the other Device until deleted on either", async () => {
+    const email = newAddress();
+    const [laptop, phone] = [await freshDevice(), await freshDevice()];
+    await signIn(laptop.library, email);
+    await signIn(phone.library, email);
+    const file = await fixture("text-with-outline.pdf");
+    const { id: bookId } = await importOnBoth({ laptop, phone, file });
+    const changes = syncedChanges(phone.library);
+
+    const saved = await laptop.library.addBookmark({
+      bookId,
+      kind: "pdf",
+      page: 5,
+      offset: 0,
+      text: "Letter 2\u0000",
+    });
+    await syncAll(laptop, phone);
+
+    const later = await laterDevice(email);
+    expect((await later.pull()).bookmarks).toEqual([
+      {
+        id: saved?.id,
+        bookId,
+        location: { kind: "pdf", page: 5, offset: 0 },
+        page: 5,
+        snippet: "Letter 2",
+        createdAt: saved?.createdAt,
+        deletedAt: null,
+      },
+    ]);
+    expect(changes).toContainEqual({ kind: "bookmark", bookId });
+    expect(await phone.library.bookmarks(bookId)).toEqual([saved]);
+
+    await phone.library.removeBookmark(saved?.id ?? "");
+    await syncAll(phone, laptop);
+
+    expect(await laptop.library.bookmarks(bookId)).toEqual([]);
+  });
+
   it("parked by an earlier version is shown once this one syncs, its records stored with the rest", async () => {
     const email = newAddress();
     const phone = await freshDevice();
@@ -1605,9 +1650,9 @@ describe("A PDF location on two Devices", () => {
     ]);
     expect(await raw.table("bookmarks").toArray()).toMatchObject([{ id, ...at }]);
     raw.close();
+    expect(await library.bookmarks(bookId)).toMatchObject([{ id, ...at, snippet: "aaaa" }]);
     // Not shown until this version can draw them.
     expect(await library.highlights(bookId)).toEqual([]);
-    expect(await library.bookmarks(bookId)).toEqual([]);
   });
 });
 
@@ -1825,6 +1870,7 @@ describe("A location this version of Margin can't read", () => {
     const epub = await importOne(laptop.library, buildEpub(BOOK));
     const saved = await laptop.library.addBookmark({
       bookId: epub.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       text: "aaaa",
     });
@@ -1954,7 +2000,7 @@ describe("A location this version of Margin can't read", () => {
     const epub = await importOne(phone.library, buildEpub(BOOK));
     const cfi = cfiAt({ spine: 1, offset: 100 });
     await phone.library.recordPosition({ bookId: epub.id, cfi, cause: "page-turn" });
-    await phone.library.addBookmark({ bookId: epub.id, cfi, text: "aaaa" });
+    await phone.library.addBookmark({ bookId: epub.id, kind: "epub", cfi, text: "aaaa" });
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
 
     const after = await later.pull();

@@ -11,7 +11,6 @@ import {
   type OpenAt,
   type ReadingBook,
   type ScreenPlace,
-  type ScreenRange,
   type SearchHit,
   type TextRange,
 } from "@margin/core";
@@ -34,10 +33,12 @@ import {
   usePrefersReducedMotion,
 } from "../reading-style";
 import {
+  chapterStart,
   isEngineProblem,
   pageInChapterStart,
   showReading,
   type ReadingView,
+  type ShownScreen,
 } from "../show-reading";
 import { useElementWidth } from "../use-element-width";
 import { useMediaQuery } from "../use-media-query";
@@ -337,8 +338,10 @@ function Reader({
   const [sheet, setSheet] = useState<OpenSheet>(null);
   // Null until the first Screen is laid out.
   const [place, setPlace] = useState<ScreenPlace | null>(null);
-  const [screen, setScreen] = useState<(ScreenRange & { text: string }) | null>(null);
-  const [bookmarks, setBookmarks] = useState<InEpub<Bookmark>[]>([]);
+  const [screen, setScreen] = useState<Pick<ShownScreen, "location" | "range" | "text"> | null>(
+    null,
+  );
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [atEnd, setAtEnd] = useState(false);
   const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
@@ -404,7 +407,7 @@ function Reader({
       reading,
       container,
       style: initialStyle,
-      onRelocate: ({ location: at, place: shownAt, range, cause, atEnd: lastScreen }) => {
+      onRelocate: ({ location: at, place: shownAt, range, text, cause, atEnd: lastScreen }) => {
         if (cancelled) return;
         // A selection or an open Highlight belongs to the Screen it was on.
         shown?.clearSelection();
@@ -413,7 +416,7 @@ function Reader({
         // A Note just saved has had the focus; one shown again later doesn't take it.
         setFocusNote(null);
         setPlace(shownAt);
-        setScreen(range);
+        setScreen({ location: at, range, text });
         setAtEnd(lastScreen);
         setScreens((count) => count + 1);
         if (cause === "page-turn") {
@@ -796,7 +799,7 @@ function Reader({
   });
 
   // The Bookmarks on the Screen showing now: the toggle removes these, or adds one.
-  const onScreen = screen ? bookmarks.filter(({ cfi }) => isOnScreen({ cfi, screen })) : [];
+  const onScreen = screen ? bookmarks.filter((at) => isOnScreen({ at, screen: screen.range })) : [];
   const bookmarking = useRef(false);
   const toggleBookmark = async () => {
     if (!screen || bookmarking.current) return;
@@ -806,7 +809,7 @@ function Reader({
       if (onScreen.length > 0) {
         await Promise.all(onScreen.map(({ id }) => library.removeBookmark(id)));
       } else {
-        await library.addBookmark({ bookId, cfi: screen.start, text: screen.text });
+        await library.addBookmark({ bookId, text: screen.text, ...screen.location });
       }
       setBookmarks(await library.bookmarks(bookId));
     } catch {
@@ -816,9 +819,13 @@ function Reader({
     }
   };
 
-  const goTo = (cfi: string) => {
+  const goTo = (location: BookLocation) => {
     setSheet(null);
-    void view.current?.goTo({ kind: "epub", cfi }).catch(() => {});
+    void view.current?.goTo(location).catch(() => {});
+  };
+  const goToChapter = (number: number) => {
+    const start = chapterStart({ reading, number });
+    if (start) goTo(start);
   };
 
   // The Page in chapter the phone footer's slider was dragged to, until the
@@ -845,9 +852,11 @@ function Reader({
     })();
   };
 
-  /** Title of the chapter a CFI is in, or null before the first. */
-  const chapterOf = (cfi: string) =>
-    reading.kind === "epub" ? (reading.locate(cfi).chapter?.title ?? null) : null;
+  /** Title of the chapter a Bookmark is in, or null before the first. */
+  const chapterOf = (bookmark: Bookmark): string | null => {
+    if (reading.kind === "pdf") return reading.locate(bookmark.page).chapter?.title ?? null;
+    return bookmark.kind === "epub" ? (reading.locate(bookmark.cfi).chapter?.title ?? null) : null;
+  };
 
   const toggleSheet = (which: Exclude<OpenSheet, null>) => {
     // Below the wide layout every sheet rises from the bottom edge: one at a time.
@@ -1064,15 +1073,6 @@ function Reader({
     </button>
   );
 
-  // PDF Books have no Contents or Bookmarks yet (#159).
-  const epubButtons =
-    reading.kind === "epub" ? (
-      <>
-        {contentsButton}
-        {bookmarkButton}
-      </>
-    ) : null;
-
   const textAndThemeButton = (
     <button
       type="button"
@@ -1256,7 +1256,8 @@ function Reader({
               ) : null}
             </div>
             {searchButton}
-            {epubButtons}
+            {contentsButton}
+            {bookmarkButton}
             {textAndThemeButton}
           </>
         ) : (
@@ -1273,7 +1274,8 @@ function Reader({
               ) : null}
             </div>
             {searchButton}
-            {epubButtons}
+            {contentsButton}
+            {bookmarkButton}
             {/* The popover hangs from this wrapper, under Aa. */}
             <div className="relative shrink-0">
               {textAndThemeButton}
@@ -1296,14 +1298,15 @@ function Reader({
             : "flex min-h-0 flex-1"
         }
       >
-        {!phone && sheet === "contents" && reading.kind === "epub" ? (
+        {!phone && sheet === "contents" ? (
           <ContentsSheet
             id="contents"
             placement={wide ? "side" : "bottom"}
             chapters={reading.chapters}
             currentChapter={chapter?.number ?? null}
             bookmarks={bookmarks}
-            onGoTo={goTo}
+            onGoToChapter={goToChapter}
+            onGoToBookmark={goTo}
             onClose={closeSheet}
           />
         ) : null}
@@ -1456,7 +1459,7 @@ function Reader({
               ) : null}
             </footer>
           </div>
-          {sheet === "contents" && reading.kind === "epub" ? (
+          {sheet === "contents" ? (
             <PhoneContentsSheet
               id="contents"
               book={reading.book}
@@ -1464,7 +1467,8 @@ function Reader({
               currentChapter={chapter?.number ?? null}
               bookmarks={bookmarks}
               chapterOf={chapterOf}
-              onGoTo={goTo}
+              onGoToChapter={goToChapter}
+              onGoToBookmark={goTo}
               onClose={closeSheet}
             />
           ) : null}

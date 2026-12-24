@@ -44,7 +44,12 @@ async function readOn(library: Library, title: string) {
   });
   if (!highlight) throw new Error("Highlight not made");
   await library.setNote({ highlightId: highlight.id, note: `Noted on ${title}` });
-  await library.addBookmark({ bookId: book.id, cfi: cfiAt({ spine: 1, offset: 0 }), text: "x" });
+  await library.addBookmark({
+    bookId: book.id,
+    kind: "epub",
+    cfi: cfiAt({ spine: 1, offset: 0 }),
+    text: "x",
+  });
   await library.setFavorite({ bookId: book.id, favorite: true });
   return book;
 }
