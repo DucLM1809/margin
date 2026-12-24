@@ -20,7 +20,7 @@ import {
 } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
-import { importOne, openOne } from "../library-helper";
+import { freshLibrary, importOne, openOne } from "../library-helper";
 import { freshDevice, type TestDevice } from "../support/devices";
 import { lastSignInToken, newAddress, signIn } from "../support/sign-in";
 
@@ -147,7 +147,12 @@ describe("Sync between two Devices on one Account", () => {
     await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
 
     await vi.waitFor(
-      () => expect(changes).toContainEqual({ kind: "reading-position", bookId: book.id, cfi }),
+      () =>
+        expect(changes).toContainEqual({
+          kind: "reading-position",
+          bookId: book.id,
+          location: { kind: "epub", cfi },
+        }),
       // Within 10 s (the web app's tests hold it to that); more here, where
       // the whole suite shares the machine.
       { timeout: 15_000, interval: 200 },
@@ -1485,6 +1490,127 @@ describe("A PDF Book on two Devices", () => {
   });
 });
 
+/** Make a Device's stored library look as version 14 left it, its parked locations PDF ones. */
+async function backToVersionFourteen({ name }: TestDevice): Promise<void> {
+  const now = new Dexie(name);
+  await now.open();
+  const rows = new Map<string, unknown[]>();
+  for (const table of now.tables) rows.set(table.name, await table.toArray());
+  const schema = Object.fromEntries(
+    now.tables.map((table) => [
+      table.name,
+      [table.schema.primKey, ...table.schema.indexes].map(({ src }) => src).join(","),
+    ]),
+  );
+  await now.delete();
+  const old = new Dexie(name);
+  old.version(14).stores(schema);
+  for (const [table, stored] of rows) await old.table(table).bulkAdd(stored);
+  await old.table("unknownLocations").toCollection().modify({ "record.location.kind": "pdf" });
+  old.close();
+}
+
+describe("A PDF location on two Devices", () => {
+  it("as a Reading position, opens the Book there on the other Device", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = await fixture("text-with-outline.pdf");
+    const { id: bookId } = await importOnBoth({ laptop, phone, file });
+    await syncAll(phone, laptop);
+    const changes = syncedChanges(phone.library);
+    const location = { kind: "pdf", page: 9, offset: 0 } as const;
+
+    await laptop.library.recordPosition({ bookId, cause: "page-turn", ...location });
+    await syncAll(laptop, phone);
+
+    expect(changes).toContainEqual({ kind: "reading-position", bookId, location });
+    expect(await phone.library.open(bookId)).toMatchObject({ reading: { position: location } });
+    expect(await onlyBook(phone.library)).toMatchObject({
+      status: "READING",
+      progress: { chapter: 5, page: 9 },
+    });
+  });
+
+  it("parked by an earlier version is shown once this one syncs, its records stored with the rest", async () => {
+    const email = newAddress();
+    const phone = await freshDevice();
+    relabelPulledPdfs(phone);
+    await signIn(phone.library, email);
+    const { contentHash } = await importOne(
+      (await freshDevice()).library,
+      await fixture("text-without-outline.pdf"),
+    );
+    const bookId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const at = { kind: "pdf", page: 2, offset: 7 } as const;
+    const updatedAt = Date.now();
+    await (
+      await laterDevice(email)
+    ).push({
+      books: [
+        {
+          id: bookId,
+          contentHash: ContentHash.parse(contentHash),
+          kind: "pdf",
+          title: "A PDF",
+          author: null,
+          language: null,
+          chapterCount: 0,
+          pageCount: 3,
+          addedAt: updatedAt,
+        },
+      ],
+      readingPositions: [
+        { bookId, location: at, chapter: null, page: 2, fraction: 0.5, updatedAt },
+      ],
+      highlights: [
+        {
+          id,
+          bookId,
+          location: { kind: "pdf", start: at, end: { page: 2, offset: 20 } },
+          text: "aaaa",
+          colour: "YELLOW",
+          note: "Mine",
+          createdAt: updatedAt,
+          place: { page: 2, chapter: null },
+          deletedAt: null,
+        },
+      ],
+      bookmarks: [
+        {
+          id,
+          bookId,
+          location: at,
+          page: 2,
+          snippet: "aaaa",
+          createdAt: updatedAt,
+          deletedAt: null,
+        },
+      ],
+    });
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    phone.library.close();
+    await backToVersionFourteen(phone);
+    vi.restoreAllMocks();
+
+    const library = await freshLibrary(phone.name, { apiBase: phone.apiBase });
+    const raw = new Dexie(phone.name);
+    await raw.open();
+    expect(await raw.table("unknownLocations").count()).toBe(3);
+    expect(await library.syncNow()).toEqual({ status: "synced" });
+
+    expect(await raw.table("unknownLocations").count()).toBe(0);
+    expect(await raw.table("readingPositions").toArray()).toMatchObject([{ bookId, ...at }]);
+    expect(await raw.table("highlights").toArray()).toMatchObject([
+      { id, kind: "pdf", start: { page: 2, offset: 7 }, note: "Mine" },
+    ]);
+    expect(await raw.table("bookmarks").toArray()).toMatchObject([{ id, ...at }]);
+    raw.close();
+    // Not shown until this version can draw them.
+    expect(await library.highlights(bookId)).toEqual([]);
+    expect(await library.bookmarks(bookId)).toEqual([]);
+  });
+});
+
 /** This API takes only the kinds this version knows, so a later kind is faked in the pull. */
 function relabelPulledPdfs({ apiBase }: TestDevice): void {
   const send = window.fetch.bind(window);
@@ -1496,9 +1622,16 @@ function relabelPulledPdfs({ apiBase }: TestDevice): void {
       (input instanceof Request ? input.method : (init?.method ?? "GET")) === "GET";
     if (!isPull || !response.ok) return response;
     const page = PullResponse.parse(await response.json());
+    const relabel = <T extends { location: { kind: string } }>(record: T): T =>
+      record.location.kind === "pdf"
+        ? { ...record, location: { ...record.location, kind: "djvu" } }
+        : record;
     return Response.json({
       ...page,
       books: page.books.map((book) => (book.kind === "pdf" ? { ...book, kind: "djvu" } : book)),
+      readingPositions: page.readingPositions.map(relabel),
+      highlights: page.highlights.map(relabel),
+      bookmarks: page.bookmarks.map(relabel),
     });
   });
 }
@@ -1686,6 +1819,7 @@ describe("A location this version of Margin can't read", () => {
     const email = newAddress();
     const laptop = await freshDevice();
     const phone = await freshDevice();
+    relabelPulledPdfs(phone);
     await signIn(laptop.library, email);
     await signIn(phone.library, email);
     const epub = await importOne(laptop.library, buildEpub(BOOK));
@@ -1760,6 +1894,7 @@ describe("A location this version of Margin can't read", () => {
   it("stays as it was on the API when this Device sends its own changes", async () => {
     const email = newAddress();
     const phone = await freshDevice();
+    relabelPulledPdfs(phone);
     await signIn(phone.library, email);
     const later = await laterDevice(email);
     const pdf = {
@@ -1834,6 +1969,7 @@ describe("A location this version of Margin can't read", () => {
   it("from one Account is forgotten when this Device signs in to another", async () => {
     const first = newAddress();
     const phone = await freshDevice();
+    relabelPulledPdfs(phone);
     await signIn(phone.library, first);
     const later = await laterDevice(first);
     const pdf = {

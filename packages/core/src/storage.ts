@@ -2,18 +2,25 @@ import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
 import type { PdfChapter } from "@margin/pdf";
 import type { DeviceId, DeviceKind } from "./api/auth";
-import type {
-  PushedBookChange,
-  PushedHighlightChange,
-  SyncedBook,
-  SyncedBookmark,
-  SyncedHighlight,
-  SyncedReadingPosition,
+import {
+  START_CURSOR,
+  type PushedBookChange,
+  type PushedHighlightChange,
+  type SyncedBook,
+  type SyncedBookmark,
+  type SyncedHighlight,
+  type SyncedReadingPosition,
 } from "./api/sync";
 import type { Book, ReadingProgress } from "./book";
 import type { Bookmark } from "./bookmarks";
 import type { Highlight, HighlightPlace } from "./highlights";
-import type { BookLocation, InEpub, StoredEpub } from "./locations";
+import {
+  storedKind,
+  type BookLocation,
+  type InEpub,
+  type InPdf,
+  type StoredEpub,
+} from "./locations";
 import { bookIdOf, type PendingChange } from "./pending-changes";
 import { highlightPlace } from "./reading";
 import {
@@ -110,11 +117,18 @@ export function epubTextOf(text: BookTextRecord | undefined): EpubTextRecord | u
 
 /** A Book's Reading position: one per Book, the latest recorded. */
 export type ReadingPositionRecord = ReadingProgress &
-  StoredEpub<InEpub<BookLocation>> & {
+  (StoredEpub<InEpub<BookLocation>> | InPdf<BookLocation>) & {
     bookId: string;
     updatedAt: number;
     recordedOn: RecordedOn;
   };
+
+/** A stored Reading position, unless its location is of a kind this version can't read. */
+export function readablePosition(
+  row: ReadingPositionRecord | undefined,
+): ReadingPositionRecord | undefined {
+  return row && storedKind(row) !== null ? row : undefined;
+}
 
 /** Which Device recorded a Reading position. */
 export type RecordedOn =
@@ -126,7 +140,8 @@ export type RecordedOn =
   | { kind: "other-device"; deviceId: DeviceId; deviceKind: DeviceKind | null };
 
 /** A Bookmark, stored as it is handed out, plus when it was deleted and where it came from. */
-export type BookmarkRecord = StoredEpub<InEpub<Bookmark>> & Tombstoned & { origin: Origin };
+export type BookmarkRecord = (StoredEpub<InEpub<Bookmark>> | InPdf<Bookmark>) &
+  Tombstoned & { origin: Origin };
 
 /**
  * Where a Highlight or Bookmark came from: made on this Device, so Sync
@@ -157,7 +172,7 @@ export type HighlightField = PushedHighlightChange["field"];
  * field unchanged since the Highlight was made holds the time it was made);
  * parsed on the way out (parseHighlight).
  */
-export type HighlightRecord = StoredEpub<InEpub<Highlight>> &
+export type HighlightRecord = (StoredEpub<InEpub<Highlight>> | InPdf<Highlight>) &
   Tombstoned & {
     fieldChanges: Record<HighlightField, FieldChange>;
     origin: Origin;
@@ -192,8 +207,10 @@ export type SettingRecord =
   | { key: "syncSwitch"; value: unknown };
 
 /**
- * A record pulled with a location this version can't read, kept so a later
- * version can show it. `id` is the Book's for a Reading position.
+ * A record pulled with a location this version can't read, kept until one it
+ * can read arrives for the same record. PDF locations aren't parked: they live
+ * in the same tables as EPUB ones, told apart by kind. A version that learns a
+ * kind pulls the Account's records again, as version 15 does for PDFs. `id` is the Book's for a Reading position.
  */
 export type UnknownLocationRecord =
   | { entity: "readingPosition"; id: string; record: SyncedReadingPosition }
@@ -380,7 +397,31 @@ export function openDatabase(name: string): MarginDatabase {
           if (isObject(book) && !("kind" in book)) book.kind = "epub";
         }),
     );
+  // PDF locations are read from here on. Those parked before are pulled again
+  // whole, from the start; each leaves unknownLocations once it is applied.
+  db.version(15)
+    .stores({})
+    .upgrade(async (tx) => {
+      const parked: unknown[] = await tx.table("unknownLocations").toArray();
+      if (!parked.some(isParkedPdf)) return;
+      await tx
+        .table("settings")
+        .where("key")
+        .equals("sync")
+        .modify((setting: unknown) => {
+          if (isObject(setting) && isObject(setting.value)) setting.value.cursor = START_CURSOR;
+        });
+    });
   return db;
+}
+
+function isParkedPdf(parked: unknown): boolean {
+  return (
+    isObject(parked) &&
+    isObject(parked.record) &&
+    isObject(parked.record.location) &&
+    parked.record.location.kind === "pdf"
+  );
 }
 
 /** Mark a stored Highlight or Bookmark made here, as every one was before they synced. */

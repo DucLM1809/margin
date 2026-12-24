@@ -20,7 +20,14 @@ import {
 } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
-import type { BookLocation, InEpub, StoredEpub } from "./locations";
+import {
+  isStoredEpub,
+  locationOf,
+  type BookLocation,
+  type InEpub,
+  type InPdf,
+  type StoredEpub,
+} from "./locations";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
 import { featuredNote, somethingNew, type FinishedBook } from "./finished";
 import {
@@ -39,13 +46,16 @@ import {
   type PlacedHighlight,
 } from "./highlights";
 import {
-  placeOf,
+  epubReading,
   highlightPlace,
+  pdfReading,
+  placeOf,
+  placeOnPage,
   progressAt,
-  readingBook,
   type OpenAt,
   type OpenOutcome,
   type ScreenChange,
+  type ScreenPlace,
 } from "./reading";
 import type { PendingChange } from "./pending-changes";
 import {
@@ -66,11 +76,11 @@ import {
   openDatabase,
   type BookRecord,
   type BookTextRecord,
-  type EpubTextRecord,
   type FieldChange,
   isHere,
   isListed,
   isSupportedKind,
+  readablePosition,
   type ReadingPositionRecord,
 } from "./storage";
 
@@ -156,11 +166,14 @@ export interface Library {
    */
   open(bookId: string, at?: OpenAt): Promise<OpenOutcome>;
   /**
-   * Save where the reader is in an EPUB Book: the CFI of the Screen's first
-   * character, and whether a Page turn brought it there.
+   * Save where the reader is in a Book: where the Screen's first character is,
+   * and whether a Page turn brought it there. A location of another kind than
+   * the Book's is not saved.
    */
   recordPosition(
-    position: { bookId: string; cause: ScreenChange } & StoredEpub<InEpub<BookLocation>>,
+    position: { bookId: string; cause: ScreenChange } & (
+      StoredEpub<InEpub<BookLocation>> | InPdf<BookLocation>
+    ),
   ): Promise<void>;
   /** A Book's Bookmarks, in the order their places come in the Book. */
   bookmarks(bookId: string): Promise<InEpub<Bookmark>[]>;
@@ -335,7 +348,7 @@ export interface OpenLibraryOptions {
 }
 
 const DEFAULT_NAME = "margin";
-const EPUB_TYPE = "application/epub+zip";
+const FILE_TYPE = { epub: "application/epub+zip", pdf: "application/pdf" } as const;
 
 type ImportedFacts = ({ kind: "epub" } & BookFacts) | ({ kind: "pdf" } & PdfFacts);
 
@@ -595,21 +608,19 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
    */
   async function savePosition({
     bookId,
-    text,
-    cfi,
+    location,
+    place,
     at,
   }: {
     bookId: string;
-    text: EpubTextRecord;
-    cfi: string;
+    location: BookLocation;
+    place: ScreenPlace;
     at: number;
   }): Promise<void> {
-    const progress = progressAt(placeOf({ ...text, cfi }));
     await db.readingPositions.put({
       bookId,
-      kind: "epub",
-      cfi,
-      ...progress,
+      ...progressAt(place),
+      ...location,
       updatedAt: at,
       recordedOn: { kind: "this-device" },
     });
@@ -618,14 +629,15 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
 
   /** Move a Book's Reading position to where opening it `at` asks; the Reading position asks for no move. */
   async function moveReadingPosition({
-    bookId,
+    record,
     text,
     at,
   }: {
-    bookId: string;
-    text: EpubTextRecord;
+    record: BookRecord;
+    text: BookTextRecord;
     at: OpenAt;
   }): Promise<void> {
+    const bookId = record.id;
     switch (at.kind) {
       case "reading-position":
         return;
@@ -635,9 +647,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         await db.readingPositions.delete(bookId);
         return;
       case "chapter": {
-        const chapter = text.chapters[at.chapter - 1];
-        if (!chapter) return;
-        await savePosition({ bookId, text, cfi: chapter.start, at: Date.now() });
+        const location = chapterStart({ text, chapter: at.chapter });
+        const place = location && placeIn({ record, text, location });
+        if (place) await savePosition({ bookId, location, place, at: Date.now() });
         return;
       }
       default: {
@@ -841,53 +853,69 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          // A PDF can't be shown yet, so asking to open it isn't opening it.
-          if (!record || !isHere(record) || record.kind === "pdf") return;
+          if (!record || !isHere(record)) return;
           await db.books.update(bookId, { lastOpenedAt: stamp() });
-          const epubText = epubTextOf(text);
-          if (epubText) await moveReadingPosition({ bookId, text: epubText, at });
+          if (text) await moveReadingPosition({ record, text, at });
         }),
       );
       if (at.kind === "chapter") sync.changed("soon");
-      const [record, stored, position] = await Promise.all([
+      const [record, text, stored] = await Promise.all([
         db.books.get(bookId),
         db.bookTexts.get(bookId),
         db.readingPositions.get(bookId),
       ]);
-      const text = epubTextOf(stored);
+      const position = readablePosition(stored);
       if (!record || !isListed(record)) return { status: "failed", reason: "not-found" };
       const book = toBook({ record, position });
       if (book.kind === "unsupported") return { status: "failed", reason: "unsupported", book };
-      if (book.kind === "pdf") return { status: "failed", reason: "no-pdf-reader", book };
       if (!text) return { status: "failed", reason: "not-found" };
-      const file = await fileStore.read(bookFileKey(record), EPUB_TYPE);
+      const file = await fileStore.read(bookFileKey(record), FILE_TYPE[book.kind]);
       if (!file) return { status: "failed", reason: "missing-file", book };
+      if (book.kind === "pdf" && text.kind === "pdf") {
+        const { chapters } = text;
+        const at = position?.kind === "pdf" ? position : null;
+        return {
+          status: "opened",
+          reading: pdfReading({
+            book,
+            file,
+            chapters,
+            position: at && { kind: "pdf", page: at.page, offset: at.offset },
+          }),
+        };
+      }
+      // Its file and its text are stored together, so they are of one kind.
+      if (book.kind === "pdf" || text.kind === "pdf") {
+        return { status: "failed", reason: "not-found" };
+      }
       return {
         status: "opened",
-        reading: readingBook({
+        reading: epubReading({
           book,
           file,
           chapters: text.chapters,
           positions: text.positions,
-          position: position?.cfi ?? null,
+          position: position && position.kind !== "pdf" ? position.cfi : null,
         }),
       };
     },
-    async recordPosition({ bookId, cfi, cause }) {
+    async recordPosition({ bookId, cause, ...at }) {
+      const location = locationOf(at);
       const recorded = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.readingPositions, db.outbox, async () => {
-          const [record, stored, saved] = await Promise.all([
+          const [record, text, saved] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
             db.readingPositions.get(bookId),
           ]);
-          const text = epubTextOf(stored);
           if (!record || !isHere(record) || !text) return false;
+          const place = placeIn({ record, text, location });
+          if (!place) return false;
           // Laying out again shows the Screen holding the saved position, which
-          // may start earlier; keeping the saved CFI stops it drifting back.
+          // may start earlier; keeping the saved position stops it drifting back.
           if (cause === "layout" && saved) return false;
           const now = Date.now();
-          await savePosition({ bookId, text, cfi, at: now });
+          await savePosition({ bookId, location, place, at: now });
           const status = statusAfter({ status: record.status, cause });
           if (status !== record.status) {
             await changeStatus({ bookId, status, finishedAt: null, at: now });
@@ -900,7 +928,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async bookmarks(bookId) {
       await writes;
       const records = await db.bookmarks.where("bookId").equals(bookId).toArray();
-      const kept = records.filter((record) => !isDeleted(record));
+      // PDF Bookmarks are kept, not shown yet (#159).
+      const kept = records
+        .filter((record) => !isDeleted(record))
+        .filter((row) => isStoredEpub(row));
       return inBookOrder(
         kept.map(({ deletedAt: _deletedAt, origin: _origin, ...bookmark }) => ({
           ...bookmark,
@@ -1136,6 +1167,42 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   };
 }
 
+/** Where a chapter (by its number in the contents, from 1) starts, or null when there is none. */
+function chapterStart({
+  text,
+  chapter,
+}: {
+  text: BookTextRecord;
+  chapter: number;
+}): BookLocation | null {
+  if (text.kind === "pdf") {
+    const page = text.chapters[chapter - 1]?.page;
+    return page === undefined ? null : { kind: "pdf", page, offset: 0 };
+  }
+  const cfi = text.chapters[chapter - 1]?.start;
+  return cfi === undefined ? null : { kind: "epub", cfi };
+}
+
+/** Where a location is in a Book, or null when it isn't of the Book's kind. */
+function placeIn({
+  record,
+  text,
+  location,
+}: {
+  record: BookRecord;
+  text: BookTextRecord;
+  location: BookLocation;
+}): ScreenPlace | null {
+  if (text.kind === "pdf") {
+    const { chapters } = text;
+    const { pageCount } = record;
+    return location.kind === "pdf"
+      ? placeOnPage({ chapters, pageCount, page: location.page })
+      : null;
+  }
+  return location.kind === "epub" ? placeOf({ ...text, cfi: location.cfi }) : null;
+}
+
 /** Listed Books, the one added first first. */
 function inAddedOrder(listed: readonly { record: BookRecord; book: Book }[]): Book[] {
   return [...listed].sort((a, b) => a.record.addedAt - b.record.addedAt).map(({ book }) => book);
@@ -1216,11 +1283,12 @@ function changedHere(at: number): FieldChange {
 
 function toBook({
   record,
-  position,
+  position: stored,
 }: {
   record: BookRecord;
   position: ReadingPositionRecord | undefined;
 }): Book {
+  const position = readablePosition(stored);
   const {
     id,
     contentHash,

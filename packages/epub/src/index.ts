@@ -31,6 +31,7 @@ export {
   MARGIN_NOTES_MIN_WIDTH,
   PAGE_TURN_STYLES,
   showBook,
+  SPREAD_MIN_WIDTH,
   WIDE_MIN_WIDTH,
   type BookStyle,
   type BookView,

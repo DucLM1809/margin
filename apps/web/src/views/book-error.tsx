@@ -19,6 +19,8 @@ export type BookProblem =
   | OpenFailure
   /** The Book's file won't lay out. */
   | { status: "failed"; reason: "damaged"; book: Book }
+  /** What shows the Book didn't load, or stopped: its file may be fine. */
+  | { status: "failed"; reason: "engine-not-loaded" }
   /** Storage failed while opening the Book. */
   | { status: "failed"; reason: "unreadable" };
 
@@ -27,7 +29,7 @@ const REASON: Record<BookProblem["reason"], MessageKey> = {
   "missing-file": "bookError.missingFile",
   damaged: "bookError.damaged",
   unreadable: "bookError.unreadable",
-  "no-pdf-reader": "book.noPdfReader",
+  "engine-not-loaded": "bookError.engineNotLoaded",
   unsupported: "book.unsupported",
 };
 
@@ -56,11 +58,11 @@ function ProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
-    case "no-pdf-reader":
     case "unsupported":
       return <KnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
     case "unreadable":
+    case "engine-not-loaded":
       return (
         <div className="flex w-[min(100%,640px)] flex-col gap-3.5 self-center">
           <ErrorAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
@@ -137,11 +139,11 @@ function PhoneProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
-    case "no-pdf-reader":
     case "unsupported":
       return <PhoneKnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
     case "unreadable":
+    case "engine-not-loaded":
       return (
         <>
           <PhoneAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />

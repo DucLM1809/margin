@@ -1,7 +1,7 @@
 import {
   isSearchable,
   SEARCH_LIMIT,
-  type ReadingBook,
+  type EpubReading,
   type InEpub,
   type SearchHit,
   type SearchResults,
@@ -34,7 +34,7 @@ export function BookSearch({
   onPick,
   onClose,
 }: {
-  reading: ReadingBook;
+  reading: EpubReading;
   phone: boolean;
   /** The query search opens with, from the address. */
   initialQuery: string;

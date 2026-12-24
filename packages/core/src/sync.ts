@@ -4,8 +4,6 @@ import type { ApiSession, AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
-  EpubLocation,
-  EpubRange,
   isNewerChange,
   PullResponse,
   PushedBookmark,
@@ -23,20 +21,26 @@ import {
   type ChangeStamp,
   type PushedBookChange,
   type PushedHighlightChange,
-  type PulledLocation,
   type PushRequest,
   type SyncedBook,
   type SyncedBookmark,
   type SyncedBookStatus,
   type SyncedHighlight,
+  SyncedLocation,
+  SyncedRange,
   type SyncedReadingPosition,
-  type SyncedRange,
   type SyncedReadingSetting,
 } from "./api/sync";
 import { generatedCover } from "./book";
 import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
-import type { BookLocation, InEpub } from "./locations";
+import {
+  isStoredEpub,
+  locationOf,
+  storedKind,
+  type BookLocation,
+  type TextRange,
+} from "./locations";
 import type { PendingChange } from "./pending-changes";
 import {
   parseSharedReadingSettings,
@@ -49,6 +53,7 @@ import {
   isDeleted,
   isHere,
   isSupportedKind,
+  readablePosition,
   tablesNamingBooks,
   type BookField,
   type BookmarkRecord,
@@ -104,11 +109,8 @@ export type SyncedChange =
    * other Devices hold its file.
    */
   | { kind: "book-changed"; bookId: string }
-  /**
-   * A Book's Reading position, recorded on another Device: always in an EPUB,
-   * since positions of other kinds are parked, never applied.
-   */
-  | { kind: "reading-position"; bookId: string; cfi: string }
+  /** A Book's Reading position, recorded on another Device. */
+  | { kind: "reading-position"; bookId: string; location: BookLocation }
   /** A Highlight in a Book (or its Note) made, changed or deleted on another Device. */
   | { kind: "highlight"; bookId: string }
   /** A Bookmark in a Book made or deleted on another Device. */
@@ -800,8 +802,10 @@ async function requestOf({
     }
     case "readingPosition": {
       if (!(await withBook(entry.id))) return request;
-      const position = await db.readingPositions.get(entry.id);
-      const pushed = position ? PushedReadingPosition.safeParse(position) : null;
+      const position = readablePosition(await db.readingPositions.get(entry.id));
+      const pushed = position
+        ? PushedReadingPosition.safeParse({ ...position, location: locationOf(position) })
+        : null;
       if (pushed?.success) request.readingPositions.push(pushed.data);
       return request;
     }
@@ -818,7 +822,10 @@ async function requestOf({
     }
     case "bookmark": {
       const bookmark = await db.bookmarks.get(entry.id);
-      const pushed = bookmark ? PushedBookmark.safeParse(bookmark) : null;
+      const pushed =
+        bookmark && storedKind(bookmark) !== null
+          ? PushedBookmark.safeParse({ ...bookmark, location: locationOf(bookmark) })
+          : null;
       if (!bookmark || !pushed?.success || !(await withBook(bookmark.bookId))) {
         return emptyRequest();
       }
@@ -891,11 +898,13 @@ function fieldsOf(kind: Extract<PendingChange, { entity: "highlight" }>["kind"])
 
 /** A Highlight as it is pushed; null for one this Library never makes, which can't sync. */
 function pushedHighlightOf(highlight: HighlightRecord): PushedHighlight | null {
-  const { id, bookId, cfi, text, colour, note, createdAt, place, deletedAt } = highlight;
+  const { id, bookId, text, colour, note, createdAt, place, deletedAt } = highlight;
   const pushed = PushedHighlight.safeParse({
     id,
     bookId,
-    cfi,
+    location: isStoredEpub(highlight)
+      ? { kind: "epub", cfi: highlight.cfi }
+      : { kind: highlight.kind, start: highlight.start, end: highlight.end },
     text,
     colour,
     note,
@@ -1284,8 +1293,8 @@ async function applyPosition({
   /** This Device's id, for positions recorded here. */
   deviceId: DeviceId;
 }): Promise<SyncedChange[]> {
-  const location = epubLocationOf(position.location);
-  if (location === null) {
+  const location = SyncedLocation.safeParse(position.location).data;
+  if (!location) {
     await db.unknownLocations.put({
       entity: "readingPosition",
       id: position.bookId,
@@ -1293,6 +1302,7 @@ async function applyPosition({
     });
     return [];
   }
+  await db.unknownLocations.delete(["readingPosition", position.bookId]);
   const local = await db.readingPositions.get(position.bookId);
   if (local && !isNewerChange({ change: position, than: positionStampOf({ local, deviceId }) })) {
     return [];
@@ -1300,27 +1310,24 @@ async function applyPosition({
   const { bookId, chapter, page, fraction, updatedAt } = position;
   await db.readingPositions.put({
     bookId,
-    ...location,
     chapter,
     page,
     fraction,
+    ...location,
     updatedAt,
     recordedOn:
       position.deviceId === deviceId
         ? { kind: "this-device" }
         : { kind: "other-device", deviceId: position.deviceId, deviceKind: position.deviceKind },
   });
-  return [{ kind: "reading-position", bookId, cfi: location.cfi }];
+  return [{ kind: "reading-position", bookId, location }];
 }
 
-function epubLocationOf(location: PulledLocation): InEpub<BookLocation> | null {
-  const epub = EpubLocation.safeParse(location);
-  return epub.success ? epub.data : null;
-}
-
-function epubRangeOf(location: PulledLocation): InEpub<SyncedRange> | null {
-  const epub = EpubRange.safeParse(location);
-  return epub.success ? epub.data : null;
+/** A synced range as a Highlight keeps it; null for a CFI that isn't a range. */
+function textRangeOf(location: SyncedRange): TextRange | null {
+  if (location.kind === "pdf") return location;
+  const { kind, cfi } = location;
+  return isRangeCfi(cfi) ? { kind, cfi } : null;
 }
 
 /** When, and on which Device, a Reading position here was recorded. */
@@ -1363,11 +1370,12 @@ async function applyHighlight({
   const changed: SyncedChange[] = [{ kind: "highlight", bookId: highlight.bookId }];
   // Ids this Library never makes name no Highlight here, and can't be kept.
   if (!isHighlightId(highlight.id)) return [];
-  const location = epubRangeOf(highlight.location);
-  if (location === null) {
+  const location = SyncedRange.safeParse(highlight.location).data;
+  if (!location) {
     await db.unknownLocations.put({ entity: "highlight", id: highlight.id, record: highlight });
     return [];
   }
+  await db.unknownLocations.delete(["highlight", highlight.id]);
   const local = await db.highlights.get(highlight.id);
   if (!local) {
     const record = newHighlightRecord({ highlight, location, deviceId });
@@ -1392,20 +1400,20 @@ async function applyHighlight({
  */
 function newHighlightRecord({
   highlight,
-  location: { cfi },
+  location,
   deviceId,
 }: {
   highlight: SyncedHighlight;
-  location: InEpub<SyncedRange>;
+  location: SyncedRange;
   deviceId: DeviceId;
 }): HighlightRecord | null {
   const { id, bookId, text, createdAt, place, colour, note, deletedAt } = highlight;
-  if (deletedAt !== null || !isHighlightId(id) || !isRangeCfi(cfi)) return null;
+  const range = textRangeOf(location);
+  if (deletedAt !== null || !isHighlightId(id) || !range) return null;
   return {
     id,
     bookId,
-    kind: "epub",
-    cfi,
+    ...range,
     text,
     colour: colour.value,
     note: note.value,
@@ -1469,11 +1477,12 @@ async function applyBookmark({
   bookmark: SyncedBookmark;
 }): Promise<SyncedChange[]> {
   const changed: SyncedChange[] = [{ kind: "bookmark", bookId: bookmark.bookId }];
-  const location = epubLocationOf(bookmark.location);
-  if (location === null) {
+  const location = SyncedLocation.safeParse(bookmark.location).data;
+  if (!location) {
     await db.unknownLocations.put({ entity: "bookmark", id: bookmark.id, record: bookmark });
     return [];
   }
+  await db.unknownLocations.delete(["bookmark", bookmark.id]);
   const local = await db.bookmarks.get(bookmark.id);
   if (!local) {
     if (bookmark.deletedAt !== null) return [];

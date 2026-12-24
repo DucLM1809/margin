@@ -6,7 +6,6 @@ import vercel from "../vercel.json" with { type: "json" };
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
-import { openDetail } from "./library";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -487,25 +486,6 @@ test("a dropped PDF is queued, named after its file when it has no title", async
   );
 });
 
-test("an imported PDF Book says Margin can't show PDFs yet, wherever it is opened", async ({
-  page,
-}) => {
-  const notYet = page.getByText("Margin can’t show PDFs yet. This Book is safe in your library.");
-  await page.goto("/library");
-  await chooseFile(page, TEXT_PDF);
-
-  await openDetail(page, TEXT_PDF_TITLE);
-  await expect(notYet).toBeVisible();
-  await expect(mainAction(page)).toHaveCount(0);
-  await expectNoSeriousAxeIssues(page);
-
-  await page.goto(page.url().replace("/book/", "/read/"));
-  await expect(
-    page.getByRole("heading", { name: `${TEXT_PDF_TITLE} can’t be opened` }),
-  ).toBeVisible();
-  await expect(notYet).toBeVisible();
-});
-
 test.describe("The PDF engine", () => {
   const isEngineFile = (url: string) =>
     /pdf-engine|pdf\.worker|\.(bcmap|pfb|wasm)$/.test(new URL(url).pathname);
@@ -546,13 +526,17 @@ test.describe("The PDF engine", () => {
     await addBooks(page).click();
     await chooseFiles(page, UNTITLED_PDF);
     await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
+    await page.goto("/library");
+    await bookCard(page, "text-without-outline").getByRole("link").first().click();
+    await mainAction(page).click();
+    await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 3");
   });
 
   test.describe("under a policy that forbids eval", () => {
     // Off, so the test can add the policy to every file as it is served.
     test.use({ serviceWorkers: "block" });
 
-    test("parses in a worker, and runs no script a PDF carries", async ({ page }) => {
+    test("parses and shows a PDF in a worker, and runs no script it carries", async ({ page }) => {
       // The policy the deployed worker is served with, here on every file.
       const [workerRule] = vercel.headers;
       const policy = workerRule?.headers.find(({ key }) => key === "Content-Security-Policy");
@@ -605,10 +589,16 @@ test.describe("The PDF engine", () => {
 
       await expect(bookCard(page, "A PDF That Runs Scripts")).toBeVisible();
       await expect(bookCard(page, "A PDF That Runs Scripts").locator("img")).toBeVisible();
-      expect(workers).toEqual([expect.stringContaining("pdf.worker")]);
-      expect(probed).toEqual(["worker eval refused"]);
-      expect(dialogs).toEqual([]);
       expect(await page.title()).toBe(title);
+
+      await bookCard(page, "A PDF That Runs Scripts").getByRole("link").first().click();
+      await mainAction(page).click();
+      await expect(page.getByRole("contentinfo")).toContainText("Page 1 of ");
+      // One to import it, one to show it.
+      const worker = expect.stringContaining("pdf.worker");
+      expect(workers).toEqual([worker, worker]);
+      expect(probed).toEqual(["worker eval refused", "worker eval refused"]);
+      expect(dialogs).toEqual([]);
       expect(requested.filter((url) => /sandbox|quickjs/.test(url))).toEqual([]);
       expect(refused).toEqual([]);
     });

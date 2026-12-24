@@ -10,7 +10,8 @@ import {
 export type { ScreenChange };
 import type { Book, Chapter, EpubBook, PdfBook, ReadingProgress, UnsupportedBook } from "./book";
 import type { HighlightPlace } from "./highlights";
-import type { InEpub, TextRange } from "./locations";
+import type { PdfChapter } from "@margin/pdf";
+import type { BookLocation, InEpub, InPdf, TextRange } from "./locations";
 
 /**
  * One place Search in book found the query, a Search match: its text with
@@ -30,7 +31,7 @@ export type SearchHit = Omit<TextHit, "cfi"> &
  */
 export type SearchResults = Omit<TextHits, "hits"> & { hits: InEpub<SearchHit>[] };
 
-/** Where a Screen sits in its Book, from the CFI of its first character. */
+/** Where a Screen sits in its Book, from its first character. */
 export interface ScreenPlace {
   /** The Page of the Screen's first character (ADR-0002). */
   page: number;
@@ -44,18 +45,34 @@ export interface ScreenPlace {
   fraction: number;
 }
 
-/** What the reader needs to show a Book. */
-export interface ReadingBook {
-  book: EpubBook;
-  /** The EPUB file. */
+/** What the reader needs to show a Book, by its kind. */
+export type ReadingBook = EpubReading | PdfReading;
+
+interface ReadingFacts {
+  /** The Book's file. */
   file: Blob;
-  chapters: Chapter[];
-  /** CFI of the Reading position to open at, or null to open at the Book's start. */
-  position: string | null;
   /** The chapter and Page the Book opens at, to show while its pages are laid out. */
   opening: ReadingProgress;
   /** How many Pages the Book has (ADR-0002); at least 1. */
   pageCount: number;
+}
+
+export interface PdfReading extends ReadingFacts {
+  kind: "pdf";
+  book: PdfBook;
+  chapters: PdfChapter[];
+  /** The Reading position to open at, or null to open at the Book's start. */
+  position: InPdf<BookLocation> | null;
+  /** Where the Screen starting with this Page is in the Book. */
+  locate(page: number): ScreenPlace;
+}
+
+export interface EpubReading extends ReadingFacts {
+  kind: "epub";
+  book: EpubBook;
+  chapters: Chapter[];
+  /** CFI of the Reading position to open at, or null to open at the Book's start. */
+  position: string | null;
   /** Where the Screen starting at this CFI is in the Book. */
   locate(cfi: string): ScreenPlace;
   /**
@@ -78,9 +95,6 @@ export type OpenFailure =
   | { status: "failed"; reason: "not-found" }
   /** The Book's file is no longer on this Device. */
   | { status: "failed"; reason: "missing-file"; book: Book }
-  // shortcut: PDF Books import before Margin can show them; drop this reason once the PDF reader ships (#157).
-  /** The Book is a PDF, which this version imports but can't show yet. */
-  | { status: "failed"; reason: "no-pdf-reader"; book: PdfBook }
   /** The Book is of a kind this version of Margin can't open: it needs updating. */
   | { status: "failed"; reason: "unsupported"; book: UnsupportedBook };
 
@@ -95,7 +109,7 @@ export type OpenOutcome = { status: "opened"; reading: ReadingBook } | OpenFailu
 export type OpenAt =
   { kind: "reading-position" } | { kind: "start" } | { kind: "chapter"; chapter: number };
 
-export function readingBook({
+export function epubReading({
   book,
   file,
   chapters,
@@ -107,7 +121,7 @@ export function readingBook({
   chapters: Chapter[];
   positions: readonly string[];
   position: string | null;
-}): ReadingBook {
+}): EpubReading {
   let text: Promise<SearchableText> | null = null;
   const locate = (cfi: string) => placeOf({ chapters, positions, cfi });
   const placed = (hit: TextHit): InEpub<SearchHit> => {
@@ -115,6 +129,7 @@ export function readingBook({
     return { ...hit, kind: "epub", page, chapter: chapter?.title ?? null };
   };
   return {
+    kind: "epub",
     book,
     file,
     chapters,
@@ -133,6 +148,26 @@ export function readingBook({
       const { hits, capped } = (await text).find(query);
       return { hits: hits.map(placed), capped };
     },
+  };
+}
+
+export function pdfReading({
+  book,
+  file,
+  chapters,
+  position,
+}: Pick<PdfReading, "book" | "file" | "chapters" | "position">): PdfReading {
+  const { pageCount } = book;
+  const locate = (page: number) => placeOnPage({ chapters, pageCount, page });
+  return {
+    kind: "pdf",
+    book,
+    file,
+    chapters,
+    position,
+    opening: progressAt(locate(position?.page ?? 1)),
+    pageCount,
+    locate,
   };
 }
 
@@ -161,8 +196,23 @@ export function placeOf({
   positions: readonly string[];
   cfi: string;
 }): ScreenPlace {
-  const pageCount = Math.max(1, positions.length);
-  const page = pageContaining({ positions, cfi });
+  return placeOnPage({
+    chapters,
+    page: pageContaining({ positions, cfi }),
+    pageCount: Math.max(1, positions.length),
+  });
+}
+
+/** Where a Screen starting on a Page is in a Book. */
+export function placeOnPage({
+  chapters,
+  page,
+  pageCount,
+}: {
+  chapters: readonly ChapterStart[];
+  page: number;
+  pageCount: number;
+}): ScreenPlace {
   return {
     page,
     pageCount,
@@ -170,6 +220,9 @@ export function placeOf({
     fraction: pageCount > 1 ? (page - 1) / (pageCount - 1) : 0,
   };
 }
+
+/** What places a chapter in its Book, whatever the Book's kind. */
+type ChapterStart = Pick<Chapter, "title" | "page">;
 
 /**
  * The chapter a Page is in: the one starting latest at or before it (the last
@@ -181,11 +234,11 @@ function chapterAround({
   page,
   pageCount,
 }: {
-  chapters: readonly Chapter[];
+  chapters: readonly ChapterStart[];
   page: number;
   pageCount: number;
 }): ScreenPlace["chapter"] {
-  let current: { chapter: Chapter; number: number } | null = null;
+  let current: { chapter: ChapterStart; number: number } | null = null;
   let nextStart = pageCount + 1;
   for (const [index, chapter] of chapters.entries()) {
     if (chapter.page <= page) {

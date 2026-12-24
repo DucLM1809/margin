@@ -317,7 +317,8 @@ function BookBand({ book, onFavorite }: { book: Book; onFavorite: (favorite: boo
 
 function MainAction({ book, className }: { book: Book; className: string }) {
   switch (book.kind) {
-    case "epub": {
+    case "epub":
+    case "pdf": {
       const main = MAIN_ACTION[book.status];
       return (
         <Link
@@ -332,10 +333,8 @@ function MainAction({ book, className }: { book: Book; className: string }) {
         </Link>
       );
     }
-    case "pdf":
-      return <CantRead reason="book.noPdfReader" />;
     case "unsupported":
-      return <CantRead reason="book.unsupported" />;
+      return <CantRead />;
     default: {
       const _exhaustive: never = book;
       return _exhaustive;
@@ -344,8 +343,8 @@ function MainAction({ book, className }: { book: Book; className: string }) {
 }
 
 /** Why a Book can't be read, in place of the action that would read it. */
-function CantRead({ reason }: { reason: MessageKey }) {
-  return <p className="m-0 text-[17px] leading-snug font-bold">{t(reason)}</p>;
+function CantRead() {
+  return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;
 }
 
 /** How many chapters, Pages and Highlights the Book has. */

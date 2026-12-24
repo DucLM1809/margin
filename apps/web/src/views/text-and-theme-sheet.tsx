@@ -1,4 +1,4 @@
-import type { ReadingSettings } from "@margin/core";
+import type { ReadingBook, ReadingSettings } from "@margin/core";
 import { BottomSheet } from "@margin/ui";
 import { t } from "../i18n/t";
 import {
@@ -17,15 +17,19 @@ const FIELDS: readonly SettingField[] = [
   "pageTurn",
 ];
 
+/** A PDF's pages are fixed: only what is around them and how they turn can change. */
+const PDF_FIELDS: readonly SettingField[] = ["theme", "pageTurn"];
+
 /**
- * The Text & theme sheet: every Reading setting, applied to the Book as it
- * changes, so the text keeps reflowing behind it. A popover under its toggle
+ * The Text & theme sheet: every Reading setting that applies to the Book's
+ * kind, applied to it as it changes, so the text keeps reflowing behind it. A popover under its toggle
  * on wide windows, a bottom sheet below that, and on phones (ReaderType) the
  * modal bottom sheet over a scrim.
  */
 export function TextAndThemeSheet({
   id,
   placement,
+  bookKind,
   settings,
   onChange,
   reducedMotion,
@@ -33,6 +37,7 @@ export function TextAndThemeSheet({
 }: {
   id: string;
   placement: Extract<SheetPlacement, "popover" | "bottom"> | "phone";
+  bookKind: ReadingBook["kind"];
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
@@ -40,7 +45,8 @@ export function TextAndThemeSheet({
 }) {
   const controls = (
     <ReadingSettingsControls
-      fields={FIELDS}
+      fields={bookKind === "pdf" ? PDF_FIELDS : FIELDS}
+      curlShowsAsFade={bookKind === "pdf"}
       settings={settings}
       onChange={onChange}
       reducedMotion={reducedMotion}
