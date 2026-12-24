@@ -101,6 +101,27 @@ test("the mark stays on its words when the window changes", async ({ page }) => 
   await expectOnHeading(page);
 });
 
+test("the mark stays on its words while zoomed", async ({ page }) => {
+  await importAndOpen(page, TEXT_PDF);
+  await jumpTo(page, "letter 2");
+  await expectOnHeading(page);
+  const before = await markOn(page, 5).boundingBox();
+  if (!before) throw new Error("Not marked");
+
+  await page.keyboard.press("+");
+  await page.keyboard.press("+");
+  // The heading is at the top left of its Page, out of sight now. Held down, a key stops at the edge.
+  for (const key of ["ArrowUp", "ArrowLeft"]) {
+    for (let repeat = 0; repeat < 15; repeat++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  }
+
+  await expect
+    .poll(async () => (await markOn(page, 5).boundingBox())?.width)
+    .toBeCloseTo(before.width * 1.5625, 0);
+  await expectOnHeading(page);
+});
+
 test("a match over two lines is marked on both, on the right of a Spread too", async ({ page }) => {
   await importAndOpen(page, TEXT_PDF);
 
