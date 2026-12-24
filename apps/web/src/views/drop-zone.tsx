@@ -1,4 +1,5 @@
 import { EPUB_FILE_ACCEPT } from "@margin/epub";
+import { PDF_FILE_ACCEPT } from "@margin/pdf";
 import { Button, cn, type ButtonProps } from "@margin/ui";
 import { useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -6,10 +7,11 @@ import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 
 const IMPORT_PATH = "/import";
+const BOOK_FILE_ACCEPT = `${EPUB_FILE_ACCEPT},${PDF_FILE_ACCEPT}`;
 
 /** What the import view is told when it is opened by a drop or a pick. */
 interface ImportRouteState {
-  /** Names of the files left out for not being EPUBs. */
+  /** Names of the files left out for not being EPUBs or PDFs. */
   leftOut: string[];
 }
 
@@ -23,25 +25,29 @@ export function parseImportRouteState(state: unknown): ImportRouteState {
   return { leftOut: leftOut.filter((name): name is string => typeof name === "string") };
 }
 
-/** Whether a file looks like an EPUB by its name or type; the import queue checks its bytes. */
-function isEpubFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith(".epub") || file.type === "application/epub+zip";
+/** Whether a file looks like an EPUB or a PDF by its name or type; the import queue checks its bytes. */
+function isBookFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  // The accept list's entries are extensions (".pdf") and media types.
+  return BOOK_FILE_ACCEPT.split(",").some((accepted) =>
+    accepted.startsWith(".") ? name.endsWith(accepted) : file.type === accepted,
+  );
 }
 
 /**
- * Queue the EPUBs among some files and show the import queue. Returns the
- * names of the files left out for not being EPUBs.
+ * Queue the EPUBs and PDFs among some files and show the import queue. Returns the
+ * names of the files left out for not being EPUBs or PDFs.
  */
 function useImport(): (files: readonly File[]) => string[] {
   const { importFiles } = useLibrary();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   return (files) => {
-    const epubs = files.filter((file) => isEpubFile(file));
-    const leftOut = files.filter((file) => !isEpubFile(file)).map((file) => file.name);
-    if (epubs.length === 0) return leftOut;
+    const books = files.filter((file) => isBookFile(file));
+    const leftOut = files.filter((file) => !isBookFile(file)).map((file) => file.name);
+    if (books.length === 0) return leftOut;
     // Failures show in the queue; the promise has nothing more to say.
-    void importFiles(epubs).catch(() => {});
+    void importFiles(books).catch(() => {});
     if (pathname !== IMPORT_PATH) {
       void navigate(IMPORT_PATH, { state: { leftOut } satisfies ImportRouteState });
     }
@@ -56,11 +62,11 @@ type DropTargetProps = Pick<
 >;
 
 /**
- * Take .epub files dropped on an element, or handed over by a picker, and
+ * Take EPUB and PDF files dropped on an element, or handed over by a picker, and
  * queue them for import. Reports whether files are being dragged over the
- * element, and the names of the files left out for not being EPUBs.
+ * element, and the names of the files left out for not being EPUBs or PDFs.
  */
-export function useEpubDrop(initialLeftOut: readonly string[] = []): {
+export function useBookDrop(initialLeftOut: readonly string[] = []): {
   dragging: boolean;
   leftOut: readonly string[];
   take: (files: readonly File[]) => void;
@@ -106,10 +112,10 @@ export function useEpubDrop(initialLeftOut: readonly string[] = []): {
 }
 
 /**
- * The system file picker for .epub files: `picker` is its hidden input, to
+ * The system file picker for EPUB and PDF files: `picker` is its hidden input, to
  * put in the page, and `choose` opens it; chosen files go to `take`.
  */
-export function useEpubPicker(take: (files: readonly File[]) => void): {
+export function useBookPicker(take: (files: readonly File[]) => void): {
   picker: ReactNode;
   choose: () => void;
 } {
@@ -119,7 +125,7 @@ export function useEpubPicker(take: (files: readonly File[]) => void): {
       <input
         ref={input}
         type="file"
-        accept={EPUB_FILE_ACCEPT}
+        accept={BOOK_FILE_ACCEPT}
         multiple
         hidden
         onChange={(event) => {
@@ -135,7 +141,7 @@ export function useEpubPicker(take: (files: readonly File[]) => void): {
 }
 
 /**
- * Takes .epub files dropped anywhere on it, or chosen with its "Choose files"
+ * Takes EPUB and PDF files dropped anywhere on it, or chosen with its "Choose files"
  * picker, and queues them for import. Other files are left out with a message.
  */
 export function DropZone({
@@ -155,8 +161,8 @@ export function DropZone({
   /** Heading and words shown above the "Choose files" button. */
   children: ReactNode;
 }) {
-  const { dragging, leftOut, take, dropTarget } = useEpubDrop(initialLeftOut);
-  const { picker, choose } = useEpubPicker(take);
+  const { dragging, leftOut, take, dropTarget } = useBookDrop(initialLeftOut);
+  const { picker, choose } = useBookPicker(take);
 
   return (
     <section
@@ -180,7 +186,7 @@ export function DropZone({
   );
 }
 
-/** Says which dropped or chosen files were left out for not being EPUBs. */
+/** Says which dropped or chosen files were left out for not being EPUBs or PDFs. */
 export function LeftOut({ names, className }: { names: readonly string[]; className?: string }) {
   const [first] = names;
   if (first === undefined) return null;

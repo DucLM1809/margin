@@ -31,8 +31,8 @@ export function notesHeading(page: Page) {
 
 /**
  * The empty library's file picker button: "Choose files" in the desktop drop
- * zone, "Choose EPUB files" under the phone's Add books (LibraryEmpty).
+ * zone, "Choose EPUB or PDF files" under the phone's Add books (LibraryEmpty).
  */
 export function chooseFilesButton(page: Page) {
-  return page.getByRole("button", { name: /^Choose (EPUB )?files/ });
+  return page.getByRole("button", { name: /^Choose (EPUB or PDF )?files/ });
 }

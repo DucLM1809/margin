@@ -27,6 +27,7 @@ const REASON: Record<BookProblem["reason"], MessageKey> = {
   "missing-file": "bookError.missingFile",
   damaged: "bookError.damaged",
   unreadable: "bookError.unreadable",
+  "no-pdf-reader": "book.noPdfReader",
   unsupported: "book.unsupported",
 };
 
@@ -55,6 +56,7 @@ function ProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
+    case "no-pdf-reader":
     case "unsupported":
       return <KnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
@@ -135,6 +137,7 @@ function PhoneProblemDetails({ problem }: { problem: BookProblem }) {
   switch (problem.reason) {
     case "missing-file":
     case "damaged":
+    case "no-pdf-reader":
     case "unsupported":
       return <PhoneKnownBookError book={problem.book} reason={REASON[problem.reason]} />;
     case "not-found":
