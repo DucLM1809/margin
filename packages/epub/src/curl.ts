@@ -11,7 +11,7 @@ const CURL_DURATION = 380;
 
 const REST_BEFORE_PREPARING = 100;
 
-const LONGEST_WAIT_FOR_IDLE = 500;
+const LONGEST_WAIT_FOR_IDLE = 200;
 
 export type TurnDirection = "forward" | "back";
 

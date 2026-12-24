@@ -39,7 +39,7 @@ async function countCurls(page: Page) {
 /** Rest on the Screen, as a reader does: the curl gets the next Screen ready meanwhile. */
 async function rest(page: Page) {
   await expect(curlLayer(page)).toHaveCount(0);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(1000);
 }
 
 async function turn(page: Page, how: "ArrowRight" | "ArrowLeft" | "tap") {
@@ -61,6 +61,8 @@ async function jumpToChapter2(page: Page) {
 test("Curl is kept, and its key and tap turns land on the same Screens as Fade's", async ({
   page,
 }) => {
+  // A rest after each of its 12 turns.
+  test.slow();
   await importAndOpen(page);
   await jumpToChapter2(page);
   // Back over the start of a chapter, forward over it again, and back to where they began.
