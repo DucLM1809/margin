@@ -215,7 +215,7 @@ test("Contents jumps to a chapter; Bookmarks lists them, or says there are none"
 test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("sheets rise without animation and Pages turn with None", async ({ page }) => {
+  test("sheets rise without animation and None turns Pages at once", async ({ page }) => {
     await importBooks(page, TIME_MACHINE);
     await openBook(page);
     await goToChapter(page, "I");
@@ -229,8 +229,11 @@ test.describe("with reduced motion", () => {
       await expect(sheet).toBeHidden();
     }
 
-    // Fade, the default Page turn, gives way to None: the Screen changes at once.
-    // Two Screens, as a phone's Screen may hold less than a Page.
+    await topBar(page).getByRole("button", { name: "Text and theme", exact: true }).click();
+    await choose(page, { setting: "Page turn", option: "None" });
+    await page.keyboard.press("Escape");
+    await expect(textAndTheme(page)).toBeHidden();
+    // The Screen changes at once. Two Screens, as a phone's Screen may hold less than a Page.
     for (let turn = 0; turn < 2; turn++) {
       await page.getByRole("button", { name: "Next screen" }).click();
       expect(
