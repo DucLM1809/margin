@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import vercel from "../vercel.json" with { type: "json" };
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
@@ -551,15 +553,22 @@ test.describe("The PDF engine", () => {
     test.use({ serviceWorkers: "block" });
 
     test("parses in a worker, and runs no script a PDF carries", async ({ page }) => {
+      // The policy the deployed worker is served with, here on every file.
+      const [workerRule] = vercel.headers;
+      const policy = workerRule?.headers.find(({ key }) => key === "Content-Security-Policy");
+      assert(workerRule && policy, "vercel.json has no policy for the PDF worker");
+      const isWorker = (url: string) =>
+        new RegExp(`^${workerRule.source}$`).test(new URL(url).pathname);
       await page.route("**/*", async (route) => {
         const response = await route.fetch();
-        await route.fulfill({
-          response,
-          headers: {
-            ...response.headers(),
-            "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'",
-          },
-        });
+        const headers = { ...response.headers(), "content-security-policy": policy.value };
+        if (!isWorker(route.request().url())) return route.fulfill({ response, headers });
+        const probe = `try { eval("true"); console.log("worker eval ran"); } catch { console.log("worker eval refused"); }`;
+        return route.fulfill({ response, headers, body: `${probe}\n${await response.text()}` });
+      });
+      const probed: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().startsWith("worker eval")) probed.push(message.text());
       });
       const dialogs: string[] = [];
       page.on("dialog", (dialog) => {
@@ -597,6 +606,7 @@ test.describe("The PDF engine", () => {
       await expect(bookCard(page, "A PDF That Runs Scripts")).toBeVisible();
       await expect(bookCard(page, "A PDF That Runs Scripts").locator("img")).toBeVisible();
       expect(workers).toEqual([expect.stringContaining("pdf.worker")]);
+      expect(probed).toEqual(["worker eval refused"]);
       expect(dialogs).toEqual([]);
       expect(await page.title()).toBe(title);
       expect(requested.filter((url) => /sandbox|quickjs/.test(url))).toEqual([]);
