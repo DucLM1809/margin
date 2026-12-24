@@ -17,12 +17,14 @@ interface Spot {
 
 const pageFrame = (page: Page) => page.getByTestId("page-frame");
 
-async function boxOf(page: Page, target: "frame" | "sheet") {
-  const locator =
-    target === "frame" ? pageFrame(page) : pageFrame(page).locator("[data-page] canvas").first();
-  const box = await locator.boundingBox();
-  if (!box) throw new Error(`No ${target}`);
-  return box;
+/** Measured in one go: a Page's canvas is swapped for a sharper one once the zoom rests. */
+function boxOf(page: Page, target: "frame" | "sheet") {
+  return pageFrame(page).evaluate((frame, wanted) => {
+    const element = wanted === "frame" ? frame : frame.querySelector("[data-page] canvas");
+    if (!element) throw new Error(`No ${wanted}`);
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y, width, height };
+  }, target);
 }
 
 /** Follows how much larger than now the Page is shown. */
@@ -326,14 +328,11 @@ test("draws the zoomed page sharp, inverted at Night, and at its own size again 
   await page.keyboard.press("Escape");
   /** Canvas pixels for each pixel of the display. */
   const density = () =>
-    pageFrame(page)
-      .locator("[data-page] canvas")
-      .first()
-      .evaluate((canvas) =>
-        canvas instanceof HTMLCanvasElement
-          ? canvas.width / canvas.getBoundingClientRect().width / window.devicePixelRatio
-          : 0,
-      );
+    pageFrame(page).evaluate((frame) => {
+      const canvas = frame.querySelector<HTMLCanvasElement>("[data-page] canvas");
+      if (!canvas) throw new Error("No sheet");
+      return canvas.width / canvas.getBoundingClientRect().width / window.devicePixelRatio;
+    });
   await expect.poll(density).toBeCloseTo(1, 1);
 
   for (let press = 0; press < 3; press++) await page.keyboard.press("+");
