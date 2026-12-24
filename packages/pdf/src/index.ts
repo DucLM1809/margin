@@ -4,8 +4,10 @@
  * read (ADR-0010).
  */
 import type { PdfFacts } from "./pdf-engine";
+import type { PdfView, ViewPdfOptions } from "./pdf-view";
 
 export type { PdfChapter, PdfFacts } from "./pdf-engine";
+export type { PdfScreen, PdfStyle, PdfView } from "./pdf-view";
 
 /**
  * Why a PDF can't become a Book: it can't be read, it needs a password or key,
@@ -26,6 +28,11 @@ export class PdfRejection extends Error {
 export interface InspectOptions {
   /** Called as the Pages are read, with the share read so far, from 0 to 1. */
   onProgress?: (fraction: number) => void;
+}
+
+export interface ShowPdfOptions extends ViewPdfOptions {
+  /** The PDF file. */
+  file: Blob;
 }
 
 /** What a file picker should accept: PDF files. */
@@ -50,4 +57,18 @@ export async function inspectPdf(file: Blob, options: InspectOptions = {}): Prom
   const outcome = await engine.inspect(file, options);
   if (outcome.status === "rejected") throw new PdfRejection(outcome.code, { cause: outcome.cause });
   return outcome.facts;
+}
+
+/**
+ * Show a PDF file in Screens inside a container element. Rejects with a
+ * PdfRejection for a file that can't be shown, and with any other error when
+ * pdf.js couldn't be loaded or stopped working.
+ */
+export async function showPdf(options: ShowPdfOptions): Promise<PdfView> {
+  const engine = await import("./pdf-engine");
+  const showing = await engine.show(options);
+  if (showing.status === "rejected") {
+    throw new PdfRejection(showing.code, { cause: showing.cause });
+  }
+  return showing.view;
 }

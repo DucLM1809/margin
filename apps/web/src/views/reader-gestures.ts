@@ -1,5 +1,6 @@
-import type { BookView, HighlightHit, Point, TextSelection } from "@margin/epub";
+import type { HighlightHit, Point, TextSelection } from "@margin/epub";
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import type { ReadingView } from "../show-reading";
 
 /** Shortest horizontal touch drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
@@ -45,7 +46,7 @@ export function useReaderGestures({
   onOpenHighlight,
   onDismiss,
 }: {
-  view: { readonly current: BookView | null };
+  view: { readonly current: ReadingView | null };
   popoverOpen: boolean;
   onForward: () => void;
   onBack: () => void;

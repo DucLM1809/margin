@@ -32,12 +32,15 @@ export function ReadingSettingsControls({
   settings,
   onChange,
   reducedMotion,
+  curlShowsAsFade = false,
   look = "tiles",
 }: {
   fields: readonly SettingField[];
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  /** Whether these are for a Book that can't curl, a PDF. */
+  curlShowsAsFade?: boolean;
   look?: ControlsLook;
 }) {
   return (
@@ -49,6 +52,7 @@ export function ReadingSettingsControls({
           settings={settings}
           onChange={onChange}
           reducedMotion={reducedMotion}
+          curlShowsAsFade={curlShowsAsFade}
           look={look}
         />
       ))}
@@ -68,12 +72,14 @@ function Field({
   settings,
   onChange,
   reducedMotion,
+  curlShowsAsFade,
   look,
 }: {
   field: SettingField;
   settings: ReadingSettings;
   onChange: (settings: ReadingSettings) => void;
   reducedMotion: boolean;
+  curlShowsAsFade: boolean;
   look: ControlsLook;
 }) {
   switch (field) {
@@ -198,9 +204,13 @@ function Field({
           value={settings.pageTurn}
           onChange={(pageTurn) => onChange({ ...settings, pageTurn })}
           description={
-            reducedMotion && settings.pageTurn === "curl"
-              ? t("settings.pageTurn.reducedMotion")
-              : null
+            settings.pageTurn !== "curl"
+              ? null
+              : reducedMotion
+                ? t("settings.pageTurn.reducedMotion")
+                : curlShowsAsFade
+                  ? t("settings.pageTurn.pdf")
+                  : null
           }
         />
       );
