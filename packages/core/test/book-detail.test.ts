@@ -212,7 +212,9 @@ describe("opening a Book somewhere other than its Reading position", () => {
 
     const outcome = await library.open(book.id, { kind: "chapter", chapter: 2 });
 
-    if (outcome.status !== "opened") throw new Error("Not opened");
+    if (outcome.status !== "opened" || outcome.reading.kind !== "epub") {
+      throw new Error("Not opened");
+    }
     expect(outcome.reading.position).toBe(outcome.reading.chapters[1]?.start);
     expect(outcome.reading.opening).toEqual({ chapter: 2, page: 4, fraction: 3 / 6 });
     const detail = await detailOf(library, book.id);
@@ -228,7 +230,9 @@ describe("opening a Book somewhere other than its Reading position", () => {
 
     const outcome = await library.open(book.id, { kind: "chapter", chapter: 9 });
 
-    if (outcome.status !== "opened") throw new Error("Not opened");
+    if (outcome.status !== "opened" || outcome.reading.kind !== "epub") {
+      throw new Error("Not opened");
+    }
     expect(outcome.reading.position).toBe(cfi);
   });
 });

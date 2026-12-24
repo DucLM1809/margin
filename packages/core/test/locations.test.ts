@@ -1,3 +1,4 @@
+import { Dexie } from "dexie";
 import { describe, expect, it } from "vitest";
 import {
   isHighlightId,
@@ -7,6 +8,8 @@ import {
   type SearchHit,
   type TextRange,
 } from "../src/index";
+import { buildEpub } from "./epub-builder";
+import { freshLibrary, importOne, openOne } from "./library-helper";
 
 const CFI = "epubcfi(/6/2!/4/2/1:0)";
 const RANGE = "epubcfi(/6/2!/4/2,/1:0,/1:5)";
@@ -83,5 +86,80 @@ describe("a location keyed by Book kind", () => {
       chapter: null,
     };
     expect([bookmark.kind, highlight.kind, hit.kind]).toEqual(["pdf", "pdf", "pdf"]);
+  });
+});
+
+describe("a stored row", () => {
+  /** An EPUB Book with a Highlight, Bookmark and Reading position stored with these location fields. */
+  async function libraryWithRows({ kind }: { kind?: string }) {
+    const name = `test-${crypto.randomUUID()}`;
+    const library = await freshLibrary(name);
+    const book = await importOne(
+      library,
+      buildEpub({ chapters: [{ title: "One", body: "<p>Some text</p>" }] }),
+    );
+    const id = crypto.randomUUID();
+    const of = { bookId: book.id, ...(kind === undefined ? {} : { kind }) };
+    const raw = new Dexie(name);
+    await raw.open();
+    await raw.table("highlights").add({
+      ...of,
+      id,
+      cfi: RANGE,
+      colour: "YELLOW",
+      text: "Some",
+      note: null,
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+      origin: "synced",
+    });
+    await raw.table("bookmarks").add({
+      ...of,
+      id,
+      cfi: CFI,
+      page: 1,
+      snippet: "Some",
+      createdAt: 1,
+      deletedAt: null,
+      origin: "synced",
+    });
+    await raw.table("readingPositions").add({
+      ...of,
+      cfi: CFI,
+      chapter: 1,
+      page: 1,
+      fraction: 0,
+      updatedAt: 1,
+      recordedOn: { kind: "this-device" },
+    });
+    return { library, raw, bookId: book.id };
+  }
+
+  it("without a kind reads as an EPUB's", async () => {
+    const { library, raw, bookId } = await libraryWithRows({});
+    raw.close();
+
+    expect(await library.highlights(bookId)).toMatchObject([{ kind: "epub", cfi: RANGE }]);
+    expect(await library.bookmarks(bookId)).toMatchObject([{ kind: "epub", cfi: CFI }]);
+    expect((await openOne(library, bookId)).position).toBe(CFI);
+    expect(await library.books()).toMatchObject([{ progress: { page: 1 } }]);
+  });
+
+  it("of a kind this version can't read is left out, and kept", async () => {
+    const { library, raw, bookId } = await libraryWithRows({ kind: "djvu" });
+
+    expect(await library.highlights(bookId)).toEqual([]);
+    expect(await library.highlightsByBook()).toEqual([]);
+    expect(await library.bookmarks(bookId)).toEqual([]);
+    expect((await openOne(library, bookId)).position).toBeNull();
+    expect(await library.books()).toMatchObject([{ progress: null, lastRead: null }]);
+    // Laying the Book out doesn't write over it.
+    await library.recordPosition({ bookId, cfi: CFI, cause: "layout" });
+
+    for (const table of ["highlights", "bookmarks", "readingPositions"]) {
+      expect(await raw.table(table).toArray()).toMatchObject([{ kind: "djvu" }]);
+    }
+    raw.close();
   });
 });

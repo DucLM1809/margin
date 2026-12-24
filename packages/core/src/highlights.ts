@@ -1,7 +1,7 @@
 import { isRangeCfi } from "@margin/epub";
 import { HIGHLIGHT_COLOURS } from "./api/sync";
 import type { Book } from "./book";
-import type { InEpub, StoredEpub, TextRange } from "./locations";
+import { storedKind, type InEpub, type StoredEpub, type TextRange } from "./locations";
 
 export { HIGHLIGHT_COLOURS };
 export type HighlightColour = (typeof HIGHLIGHT_COLOURS)[number];
@@ -82,8 +82,8 @@ export function inDrawingOrder<T extends Highlight>(highlights: readonly T[]): T
 }
 
 /**
- * A Highlight from a stored row, or null when the row isn't a whole one. Rows
- * hold EPUB Highlights only (StoredEpub), so a row without a kind is one too.
+ * A Highlight from a stored row, or null when the row isn't a whole one, or
+ * isn't in an EPUB (see storedKind): PDF Highlights are kept, not shown yet.
  */
 export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
   if (typeof stored !== "object" || stored === null) return null;
@@ -105,7 +105,7 @@ export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
     typeof id !== "string" ||
     !isHighlightId(id) ||
     typeof bookId !== "string" ||
-    (kind !== undefined && kind !== "epub") ||
+    storedKind({ kind }) !== "epub" ||
     typeof cfi !== "string" ||
     !isRangeCfi(cfi) ||
     knownColour === undefined ||

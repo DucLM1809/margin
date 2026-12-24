@@ -328,21 +328,4 @@ describe("A PDF Book in the library", () => {
     expect(await library.cover(book.id)).not.toBeNull();
     expect(await library.chapters(book.id)).toHaveLength(6);
   });
-
-  it("can't be opened yet, and trying doesn't count as reading it", async () => {
-    const library = await freshLibrary();
-    const book = await importOne(library, await fixture("text-with-outline.pdf"));
-
-    expect(await library.open(book.id)).toEqual({
-      status: "failed",
-      reason: "no-pdf-reader",
-      book,
-    });
-    expect(await library.open(book.id, { kind: "chapter", chapter: 5 })).toMatchObject({
-      reason: "no-pdf-reader",
-    });
-
-    expect(await library.recent()).toEqual([]);
-    expect(await library.books()).toEqual([book]);
-  });
 });

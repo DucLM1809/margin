@@ -2,9 +2,9 @@ import { afterEach, vi } from "vitest";
 import {
   openLibrary,
   type Book,
+  type EpubReading,
   type Library,
   type OpenLibraryOptions,
-  type ReadingBook,
 } from "../src/index";
 
 const opened = new Map<string, Library[]>();
@@ -41,9 +41,10 @@ export async function importOne(library: Library, file: File): Promise<Book> {
   return outcome.book;
 }
 
-/** Open a Book that must open, and return what the reader gets. */
-export async function openOne(library: Library, bookId: string): Promise<ReadingBook> {
+/** Open an EPUB Book that must open, and return what the reader gets. */
+export async function openOne(library: Library, bookId: string): Promise<EpubReading> {
   const outcome = await library.open(bookId);
   if (outcome.status !== "opened") throw new Error(`Open failed: ${JSON.stringify(outcome)}`);
+  if (outcome.reading.kind !== "epub") throw new Error("Not an EPUB Book");
   return outcome.reading;
 }
