@@ -25,6 +25,10 @@ export interface PdfMatch {
 export interface PdfScreen {
   /** The first Page on it. */
   page: number;
+  /** The last Page on it: the first again, but in a Spread. */
+  lastPage: number;
+  /** The first Page's text; empty when it has none. */
+  text: string;
   /** Turned to, jumped to, or laid out again with neither (opened, resized). */
   cause: "page-turn" | "jump" | "layout";
   /** Whether this is the Book's last Screen. */
@@ -84,6 +88,8 @@ interface Sheet {
   paper: HTMLElement;
   /** Settles once it is drawn, or can't be: then it stays blank. */
   ready: Promise<void>;
+  /** The Page's text, once it is ready. */
+  readonly text: string;
   setNight(night: boolean): void;
   /** Draw it again for a zoom; it keeps the drawing it has until then. */
   drawFor(zoom: number): Promise<void>;
@@ -192,7 +198,13 @@ export async function viewPdf({
     if (cause === "layout" && shown.join() === showing.join()) zoom.relayout();
     else zoom.reset();
     showing = shown;
-    onRelocate({ page: first, cause, atEnd: shown.includes(pdf.numPages) });
+    onRelocate({
+      page: first,
+      lastPage: shown.at(-1) ?? first,
+      text: sheetOf(first).text,
+      cause,
+      atEnd: shown.includes(pdf.numPages),
+    });
     const kept = new Set(
       [first, first + fit.perScreen, first - fit.perScreen].flatMap((near) => pagesWith(near)),
     );
@@ -376,6 +388,9 @@ function drawSheet({
     setNight(next) {
       night = next;
       applyNight();
+    },
+    get text() {
+      return words.textContent;
     },
     get drawnFor() {
       return drawnFor;
