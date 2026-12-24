@@ -105,7 +105,12 @@ describe("the Account", () => {
       cfi: cfiAt({ spine: 0, offset: 1200 }),
       cause: "page-turn",
     });
-    await library.addBookmark({ bookId: book.id, cfi: cfiAt({ spine: 1, offset: 0 }), text: "x" });
+    await library.addBookmark({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt({ spine: 1, offset: 0 }),
+      text: "x",
+    });
     const highlight = await library.addHighlight({
       bookId: book.id,
       cfi: passage(),

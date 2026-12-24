@@ -1,4 +1,4 @@
-import type { Book, Bookmark, Chapter, InEpub } from "@margin/core";
+import type { Book, Bookmark, ContentsEntry } from "@margin/core";
 import { BottomSheet, cn } from "@margin/ui";
 import { useEffect, useRef, useState } from "react";
 import { t, tPlural } from "../i18n/t";
@@ -20,17 +20,20 @@ export function ContentsSheet({
   chapters,
   currentChapter,
   bookmarks,
-  onGoTo,
+  onGoToChapter,
+  onGoToBookmark,
   onClose,
 }: {
   id: string;
   placement: Extract<SheetPlacement, "side" | "bottom">;
-  chapters: readonly Chapter[];
+  chapters: readonly ContentsEntry[];
   /** Number of the chapter the Screen is in (from 1), or null before the first. */
   currentChapter: number | null;
-  bookmarks: readonly InEpub<Bookmark>[];
-  /** Show the Screen holding this CFI. */
-  onGoTo: (cfi: string) => void;
+  bookmarks: readonly Bookmark[];
+  /** Show the Screen a chapter (by its number, from 1) starts on. */
+  onGoToChapter: (chapter: number) => void;
+  /** Show the Screen holding a Bookmark. */
+  onGoToBookmark: (bookmark: Bookmark) => void;
   onClose: () => void;
 }) {
   return (
@@ -53,13 +56,13 @@ export function ContentsSheet({
             {chapters.map((chapter, index) => {
               const current = index + 1 === currentChapter;
               return (
-                <li key={`${index}-${chapter.start}`}>
+                <li key={`${index}-${chapter.page}`}>
                   <button
                     type="button"
                     aria-current={current ? "true" : undefined}
                     className={cn(ROW, current && "font-semibold")}
                     style={{ paddingInlineStart: `${8 + Math.min(chapter.depth, 3) * 16}px` }}
-                    onClick={() => onGoTo(chapter.start)}
+                    onClick={() => onGoToChapter(index + 1)}
                   >
                     <span className="min-w-0 flex-1">
                       {chapter.title || t("contents.untitled")}
@@ -95,12 +98,14 @@ export function ContentsSheet({
                 <button
                   type="button"
                   className={cn(ROW, "flex-col items-start gap-0.5")}
-                  onClick={() => onGoTo(bookmark.cfi)}
+                  onClick={() => onGoToBookmark(bookmark)}
                 >
                   <span className="text-sm font-semibold tabular-nums">
                     {t("contents.page", { page: bookmark.page })}
                   </span>
-                  <span className="line-clamp-2 text-sm text-ink-2">{bookmark.snippet}</span>
+                  {bookmark.snippet ? (
+                    <span className="line-clamp-2 text-sm text-ink-2">{bookmark.snippet}</span>
+                  ) : null}
                 </button>
               </li>
             ))}
@@ -135,19 +140,22 @@ export function PhoneContentsSheet({
   currentChapter,
   bookmarks,
   chapterOf,
-  onGoTo,
+  onGoToChapter,
+  onGoToBookmark,
   onClose,
 }: {
   id: string;
   book: Book;
-  chapters: readonly Chapter[];
+  chapters: readonly ContentsEntry[];
   /** Number of the chapter the Screen is in (from 1), or null before the first. */
   currentChapter: number | null;
-  bookmarks: readonly InEpub<Bookmark>[];
-  /** Title of the chapter a CFI is in, or null before the first. */
-  chapterOf: (cfi: string) => string | null;
-  /** Show the Screen holding this CFI. */
-  onGoTo: (cfi: string) => void;
+  bookmarks: readonly Bookmark[];
+  /** Title of the chapter a Bookmark is in, or null before the first. */
+  chapterOf: (bookmark: Bookmark) => string | null;
+  /** Show the Screen a chapter (by its number, from 1) starts on. */
+  onGoToChapter: (chapter: number) => void;
+  /** Show the Screen holding a Bookmark. */
+  onGoToBookmark: (bookmark: Bookmark) => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<ContentsTab>("chapters");
@@ -218,13 +226,13 @@ export function PhoneContentsSheet({
               {chapters.map((chapter, index) => {
                 const current = index + 1 === currentChapter;
                 return (
-                  <li key={`${index}-${chapter.start}`}>
+                  <li key={`${index}-${chapter.page}`}>
                     <button
                       type="button"
                       aria-current={current ? "true" : undefined}
                       className={cn(PHONE_ROW, "min-h-[54px] text-base")}
                       style={{ paddingInlineStart: `${4 + Math.min(chapter.depth, 3) * 16}px` }}
-                      onClick={() => onGoTo(chapter.start)}
+                      onClick={() => onGoToChapter(index + 1)}
                     >
                       <span className={cn("min-w-0 flex-1", current && "font-bold")}>
                         {chapter.title || t("contents.untitled")}
@@ -264,13 +272,13 @@ export function PhoneContentsSheet({
         ) : (
           <ol className="m-0 list-none p-0">
             {bookmarks.map((bookmark) => {
-              const chapter = chapterOf(bookmark.cfi);
+              const chapter = chapterOf(bookmark);
               return (
                 <li key={bookmark.id}>
                   <button
                     type="button"
                     className={cn(PHONE_ROW, "min-h-16 gap-3 py-2")}
-                    onClick={() => onGoTo(bookmark.cfi)}
+                    onClick={() => onGoToBookmark(bookmark)}
                   >
                     <svg
                       aria-hidden="true"
@@ -290,7 +298,9 @@ export function PhoneContentsSheet({
                               page: bookmark.page,
                             })}
                       </span>
-                      <span className="truncate text-sm text-ink-2">{bookmark.snippet}</span>
+                      {bookmark.snippet ? (
+                        <span className="truncate text-sm text-ink-2">{bookmark.snippet}</span>
+                      ) : null}
                     </span>
                   </button>
                 </li>

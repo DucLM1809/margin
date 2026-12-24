@@ -2,7 +2,9 @@ import { Dexie } from "dexie";
 import { describe, expect, it } from "vitest";
 import { isOnScreen } from "../src/index";
 import { buildEpub, cfiAt, text } from "./epub-builder";
+import { fixture } from "./fixtures";
 import { freshLibrary, importOne, openOne } from "./library-helper";
+import { buildPdf } from "./pdf-builder";
 
 // Three chapters: "One" fills Pages 1–3, "Two" Pages 4–5, "Three" Pages 6–7.
 const THREE_CHAPTERS = {
@@ -123,7 +125,12 @@ describe("Bookmarks", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const cfi = cfiAt({ spine: 1, offset: 1500 });
 
-    await library.addBookmark({ bookId: book.id, cfi, text: "  It was a  dark\nnight. " });
+    await library.addBookmark({
+      bookId: book.id,
+      kind: "epub",
+      cfi,
+      text: "  It was a  dark\nnight. ",
+    });
 
     expect(await library.bookmarks(book.id)).toMatchObject([
       { bookId: book.id, cfi, page: 5, snippet: "It was a dark night." },
@@ -137,6 +144,7 @@ describe("Bookmarks", () => {
 
     await library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 0 }),
       text: words,
     });
@@ -155,14 +163,12 @@ describe("Bookmarks", () => {
     const middle = cfiAt({ spine: 1, offset: 5 });
 
     for (const cfi of [late, early, middle]) {
-      await library.addBookmark({ bookId: book.id, cfi, text: "x" });
+      await library.addBookmark({ bookId: book.id, kind: "epub", cfi, text: "x" });
     }
 
-    expect((await library.bookmarks(book.id)).map((bookmark) => bookmark.cfi)).toEqual([
-      early,
-      middle,
-      late,
-    ]);
+    expect(await library.bookmarks(book.id)).toMatchObject(
+      [early, middle, late].map((cfi) => ({ cfi })),
+    );
   });
 
   it("belong to their own Book", async () => {
@@ -172,6 +178,7 @@ describe("Bookmarks", () => {
 
     await library.addBookmark({
       bookId: marked.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1 }),
       text: "x",
     });
@@ -184,16 +191,17 @@ describe("Bookmarks", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const kept = cfiAt({ spine: 0, offset: 1 });
-    await library.addBookmark({ bookId: book.id, cfi: kept, text: "kept" });
+    await library.addBookmark({ bookId: book.id, kind: "epub", cfi: kept, text: "kept" });
     const removed = await library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 1 }),
       text: "removed",
     });
 
     await library.removeBookmark(removed?.id ?? "");
 
-    expect((await library.bookmarks(book.id)).map((bookmark) => bookmark.cfi)).toEqual([kept]);
+    expect(await library.bookmarks(book.id)).toMatchObject([{ cfi: kept }]);
   });
 
   it("survive closing and reopening the library", async () => {
@@ -201,7 +209,7 @@ describe("Bookmarks", () => {
     const first = await freshLibrary(name);
     const book = await importOne(first, buildEpub(THREE_CHAPTERS));
     const cfi = cfiAt({ spine: 2, offset: 0 });
-    await first.addBookmark({ bookId: book.id, cfi, text: "Three begins" });
+    await first.addBookmark({ bookId: book.id, kind: "epub", cfi, text: "Three begins" });
     first.close();
 
     const second = await freshLibrary(name);
@@ -215,7 +223,12 @@ describe("Bookmarks", () => {
     const library = await freshLibrary();
 
     expect(
-      await library.addBookmark({ bookId: "nope", cfi: cfiAt({ spine: 0, offset: 0 }), text: "x" }),
+      await library.addBookmark({
+        bookId: "nope",
+        kind: "epub",
+        cfi: cfiAt({ spine: 0, offset: 0 }),
+        text: "x",
+      }),
     ).toBeNull();
     expect(await library.bookmarks("nope")).toEqual([]);
   });
@@ -224,23 +237,147 @@ describe("Bookmarks", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
 
-    void library.addBookmark({ bookId: book.id, cfi: cfiAt({ spine: 0, offset: 0 }), text: "x" });
+    void library.addBookmark({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt({ spine: 0, offset: 0 }),
+      text: "x",
+    });
 
     expect(await library.bookmarks(book.id)).toHaveLength(1);
   });
 });
 
+describe("Contents of a PDF Book", () => {
+  it("come from its outline, flattened, each at the Page it points to", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, await fixture("text-with-outline.pdf"));
+
+    expect(await library.chapters(book.id)).toEqual([
+      { title: "Title page", depth: 0, page: 1 },
+      { title: "Letters", depth: 0, page: 2 },
+      { title: "Letter 1", depth: 1, page: 2 },
+      { title: "Letter 2", depth: 1, page: 5 },
+      { title: "Chapter 1", depth: 0, page: 8 },
+      { title: "Chapter 2", depth: 0, page: 12 },
+    ]);
+  });
+
+  it("are none without an outline", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, await fixture("text-without-outline.pdf"));
+
+    expect(await library.chapters(book.id)).toEqual([]);
+  });
+
+  it("leave out entries that point nowhere, keeping those under them", async () => {
+    const library = await freshLibrary();
+    const file = buildPdf(
+      [["One"], ["Two"]],
+      [
+        { title: "No destination", children: [{ title: "Under it", dest: "[6 0 R /Fit]" }] },
+        { title: "No such name", dest: "(nowhere)" },
+        { title: "No such Page", dest: "[99 0 R /Fit]" },
+        { title: "Past the end", dest: "[7 /Fit]" },
+        { title: "By number", dest: "[0 /Fit]" },
+      ],
+    );
+    const book = await importOne(library, file);
+
+    expect(await library.chapters(book.id)).toEqual([
+      { title: "Under it", depth: 1, page: 2 },
+      { title: "By number", depth: 0, page: 1 },
+    ]);
+  });
+});
+
+describe("Bookmarks in a PDF Book", () => {
+  it("keep their PDF location, Page and snippet over a reopening, in Book order", async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    const first = await freshLibrary(name);
+    const { id: bookId } = await importOne(first, await fixture("text-with-outline.pdf"));
+    // A PDF's text may hold control characters, which the API refuses.
+    const later = await first.addBookmark({
+      bookId,
+      kind: "pdf",
+      page: 12,
+      offset: 0,
+      text: "Chapter 2\nWe were\u0000brought up  together.",
+    });
+    for (const { page, offset } of [
+      { page: 5, offset: 30 },
+      { page: 5, offset: 0 },
+    ]) {
+      await first.addBookmark({ bookId, kind: "pdf", page, offset, text: "" });
+    }
+    first.close();
+
+    const library = await freshLibrary(name);
+
+    const saved = await library.bookmarks(bookId);
+    expect(saved).toMatchObject([
+      { kind: "pdf", page: 5, offset: 0, snippet: "" },
+      { kind: "pdf", page: 5, offset: 30, snippet: "" },
+      {
+        bookId,
+        kind: "pdf",
+        page: 12,
+        offset: 0,
+        snippet: "Chapter 2 We were brought up together.",
+      },
+    ]);
+    expect(saved[2]).toEqual(later);
+    await library.removeBookmark(later?.id ?? "");
+    expect(await library.bookmarks(bookId)).toHaveLength(2);
+  });
+
+  it("never take a CFI, nor an EPUB's a PDF location", async () => {
+    const library = await freshLibrary();
+    const pdf = await importOne(library, await fixture("text-without-outline.pdf"));
+    const epub = await importOne(library, buildEpub(THREE_CHAPTERS));
+
+    expect(
+      await library.addBookmark({
+        bookId: pdf.id,
+        kind: "epub",
+        cfi: cfiAt({ spine: 0, offset: 0 }),
+        text: "x",
+      }),
+    ).toBeNull();
+    expect(
+      await library.addBookmark({ bookId: epub.id, kind: "pdf", page: 1, offset: 0, text: "x" }),
+    ).toBeNull();
+    expect(await library.bookmarks(pdf.id)).toEqual([]);
+    expect(await library.bookmarks(epub.id)).toEqual([]);
+  });
+});
+
 describe("whether a Bookmark is on a Screen", () => {
-  const screen = { start: cfiAt({ spine: 1, offset: 100 }), end: cfiAt({ spine: 1, offset: 900 }) };
+  const screen = {
+    kind: "epub",
+    start: cfiAt({ spine: 1, offset: 100 }),
+    end: cfiAt({ spine: 1, offset: 900 }),
+  } as const;
+  const isOn = (cfi: string) => isOnScreen({ at: { kind: "epub", cfi }, screen });
 
   it("is on the Screen from its first character up to its end", () => {
-    expect(isOnScreen({ cfi: screen.start, screen })).toBe(true);
-    expect(isOnScreen({ cfi: cfiAt({ spine: 1, offset: 500 }), screen })).toBe(true);
+    expect(isOn(screen.start)).toBe(true);
+    expect(isOn(cfiAt({ spine: 1, offset: 500 }))).toBe(true);
   });
 
   it("is off the Screen before its start or from its end on", () => {
-    expect(isOnScreen({ cfi: cfiAt({ spine: 1, offset: 99 }), screen })).toBe(false);
-    expect(isOnScreen({ cfi: screen.end, screen })).toBe(false);
-    expect(isOnScreen({ cfi: cfiAt({ spine: 0, offset: 500 }), screen })).toBe(false);
+    expect(isOn(cfiAt({ spine: 1, offset: 99 }))).toBe(false);
+    expect(isOn(screen.end)).toBe(false);
+    expect(isOn(cfiAt({ spine: 0, offset: 500 }))).toBe(false);
+  });
+
+  it("is on a PDF's Screen anywhere on its Pages, and on no EPUB's", () => {
+    const spread = { kind: "pdf", first: 5, last: 6 } as const;
+    const shown = (page: number) =>
+      isOnScreen({ at: { kind: "pdf", page, offset: 900 }, screen: spread });
+
+    expect([4, 5, 6, 7].map(shown)).toEqual([false, true, true, false]);
+    expect(isOnScreen({ at: { kind: "epub", cfi: screen.start }, screen: spread })).toBe(false);
+    expect(isOnScreen({ at: { kind: "pdf", page: 5, offset: 0 }, screen })).toBe(false);
   });
 });

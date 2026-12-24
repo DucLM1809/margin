@@ -90,6 +90,7 @@ describe("changes waiting to sync", () => {
     const book = await importOne(library, buildEpub(TWO_CHAPTERS));
     const bookmark = await library.addBookmark({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 0 }),
       text: "Opening words",
     });

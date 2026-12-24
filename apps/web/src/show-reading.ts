@@ -25,11 +25,10 @@ export type ReadingView = Omit<BookView, "goTo" | "follow" | "showSearchMatch"> 
 };
 
 /** A Screen the reader moved to. */
-export interface ShownScreen extends Pick<Relocation, "cause" | "atEnd"> {
+export interface ShownScreen extends Pick<Relocation, "text" | "cause" | "atEnd"> {
   location: BookLocation;
   place: ScreenPlace;
-  /** Its ends and text, to bookmark it by; null in a PDF Book, which has no Bookmarks yet (#159). */
-  range: (ScreenRange & { text: string }) | null;
+  range: ScreenRange;
 }
 
 /** Whether a Book couldn't be shown because the PDF engine didn't load, which says nothing about its file. */
@@ -65,7 +64,8 @@ export async function showReading({
       onRelocate({
         location: { kind: "epub", cfi },
         place: reading.locate(cfi),
-        range: { start: cfi, end, text },
+        range: { kind: "epub", start: cfi, end },
+        text,
         cause,
         atEnd,
       }),
@@ -99,11 +99,12 @@ async function showPdfReading({
     page: reading.position?.page ?? null,
     style: pdfStyleOf(style),
     spreadMinWidth: SPREAD_MIN_WIDTH,
-    onRelocate: ({ page, cause, atEnd }) =>
+    onRelocate: ({ page, lastPage, text, cause, atEnd }) =>
       onRelocate({
         location: { kind: "pdf", page, offset: 0 },
         place: reading.locate(page),
-        range: null,
+        range: { kind: "pdf", first: page, last: lastPage },
+        text,
         cause,
         atEnd,
       }),
@@ -141,6 +142,22 @@ function pdfStyleOf({ tone, pageTurn, selection }: BookStyle): PdfStyle {
   return { night: tone === "dark", fade: pageTurn !== "none", selection };
 }
 
+/** Where a chapter (by its number in the contents, from 1) starts. */
+export function chapterStart({
+  reading,
+  number,
+}: {
+  reading: ReadingBook;
+  number: number;
+}): BookLocation | null {
+  if (reading.kind === "pdf") {
+    const chapter = reading.chapters[number - 1];
+    return chapter ? { kind: "pdf", page: chapter.page, offset: 0 } : null;
+  }
+  const chapter = reading.chapters[number - 1];
+  return chapter ? { kind: "epub", cfi: chapter.start } : null;
+}
+
 /** Where a Page of a chapter starts, both counted from 1, given the Screen showing in that chapter. */
 export function pageInChapterStart({
   reading,
@@ -153,12 +170,10 @@ export function pageInChapterStart({
 }): BookLocation | null {
   const { chapter } = place;
   if (!chapter) return null;
+  // An EPUB chapter's first Page may start in the chapter before: go to where this one starts.
+  if (pageInChapter <= 1) return chapterStart({ reading, number: chapter.number });
   const page = place.page - chapter.page + pageInChapter;
   if (reading.kind === "pdf") return { kind: "pdf", page, offset: 0 };
-  // The chapter's first Page may start in the chapter before: go to where this one starts.
-  const cfi =
-    pageInChapter <= 1
-      ? (reading.chapters[chapter.number - 1]?.start ?? null)
-      : reading.pageStart(page);
+  const cfi = reading.pageStart(page);
   return cfi === null ? null : { kind: "epub", cfi };
 }

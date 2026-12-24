@@ -338,7 +338,7 @@ export const en = {
   "finished.somethingNew": "Start something new",
   "contents.close": "Close contents",
   "contents.chapters": "Chapters",
-  "contents.noChapters": "This book has no list of chapters.",
+  "contents.noChapters": "No contents",
   "contents.untitled": "Untitled chapter",
   "contents.reading": "Reading",
   "contents.page": "Page {page}",
