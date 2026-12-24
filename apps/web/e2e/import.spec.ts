@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { chooseFilesButton, isDesktop } from "./app-layout";
@@ -22,6 +22,7 @@ const UNTITLED_PDF = path.join(PDFS, "text-without-outline.pdf");
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 const MOSTLY_SCANNED_PDF = path.join(PDFS, "mostly-scanned.pdf");
 const LOCKED_PDF = path.join(PDFS, "locked.pdf");
+const SCRIPTED_PDF = path.join(PDFS, "synthetic/scripted.pdf");
 const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 
 /** Pick files through the "Choose files" button on screen. */
@@ -501,4 +502,107 @@ test("an imported PDF Book says Margin can't show PDFs yet, wherever it is opene
     page.getByRole("heading", { name: `${TEXT_PDF_TITLE} can’t be opened` }),
   ).toBeVisible();
   await expect(notYet).toBeVisible();
+});
+
+test.describe("The PDF engine", () => {
+  const isEngineFile = (url: string) =>
+    /pdf-engine|pdf\.worker|\.(bcmap|pfb|ttf|wasm)$/.test(new URL(url).pathname);
+
+  test("is downloaded for the first PDF, and kept for the next with no network", async ({
+    page,
+    context,
+  }) => {
+    const engineFiles: string[] = [];
+    // The service worker's own requests too, so its precache counts.
+    const note = (request: Request) => {
+      if (isEngineFile(request.url())) engineFiles.push(request.url());
+    };
+    context.on("request", note);
+    await page.goto("/library");
+    // The app shell is precached and the service worker is in charge of the page.
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+
+    await chooseFile(page, TIME_MACHINE);
+    await bookCard(page, "The Time Machine").getByRole("link").first().click();
+    await mainAction(page).click();
+    await expect(page.getByRole("contentinfo")).toContainText("Page ");
+    expect(engineFiles).toEqual([]);
+
+    await page.goto("/library");
+    await addBooks(page).click();
+    await chooseFile(page, TEXT_PDF);
+    expect(engineFiles).toContainEqual(expect.stringContaining("pdf-engine"));
+    expect(engineFiles).toContainEqual(expect.stringContaining("pdf.worker"));
+
+    await context.setOffline(true);
+    await page.goto("/library");
+    await addBooks(page).click();
+    await chooseFiles(page, UNTITLED_PDF);
+    await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
+  });
+
+  test.describe("under a policy that forbids eval", () => {
+    // Off, so the test can add the policy to every file as it is served.
+    test.use({ serviceWorkers: "block" });
+
+    test("parses in a worker, and runs no script a PDF carries", async ({ page }) => {
+      await page.route("**/*", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          headers: {
+            ...response.headers(),
+            "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'",
+          },
+        });
+      });
+      const dialogs: string[] = [];
+      page.on("dialog", (dialog) => {
+        dialogs.push(dialog.message());
+        void dialog.dismiss();
+      });
+      const workers: string[] = [];
+      page.on("worker", (worker) => workers.push(worker.url()));
+      const requested: string[] = [];
+      page.on("request", (request) => requested.push(request.url()));
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) refused.push(message.text());
+      });
+      await page.goto("/library");
+      const title = await page.title();
+      // The policy is in force; checked from a timer, as Playwright's own calls are let through.
+      const evalAllowed = await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => {
+              try {
+                // The policy makes this throw.
+                resolve(eval("true"));
+              } catch {
+                resolve(false);
+              }
+            });
+          }),
+      );
+      expect(evalAllowed).toBe(false);
+      refused.length = 0;
+
+      await chooseFile(page, SCRIPTED_PDF);
+
+      await expect(bookCard(page, "A PDF That Runs Scripts")).toBeVisible();
+      await expect(bookCard(page, "A PDF That Runs Scripts").locator("img")).toBeVisible();
+      expect(workers).toEqual([expect.stringContaining("pdf.worker")]);
+      expect(dialogs).toEqual([]);
+      expect(await page.title()).toBe(title);
+      expect(requested.filter((url) => /sandbox|quickjs/.test(url))).toEqual([]);
+      expect(refused).toEqual([]);
+    });
+  });
 });
