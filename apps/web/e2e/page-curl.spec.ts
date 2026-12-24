@@ -71,6 +71,8 @@ test("Curl is kept, and its key and tap turns land on the same Screens as Fade's
   expect(withFade.at(-1)).toBe(start);
 
   await chooseInReader(page, "Curl");
+  // The choice is saved in the background.
+  await rest(page);
   await page.reload();
   await expect(footer(page)).toContainText("Page ");
   const curls = await countCurls(page);
