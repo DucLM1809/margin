@@ -2,7 +2,7 @@ import type { Section } from "foliate-js/epub.js";
 import type { Paginator } from "foliate-js/paginator.js";
 import type { Point } from "./overlay";
 
-// The Curl Page turn (#164, #165): the Screen before is cut off along a fold, over a
+// The Curl Page turn (#164, #165, #166): the Screen before is cut off along a fold, over a
 // second copy of the Book (a twin) already showing the Screen after. The Book's
 // text stays live DOM; a canvas over it draws only the paper's back and the
 // shadows. Twins run no script and take no input (ADR-0003, ADR-0004).
@@ -390,8 +390,7 @@ export function createCurl({
     },
     grab({ direction, at, go }) {
       const able = readyTo(direction);
-      // shortcut: a Spread's leaf isn't held, its drags turn as swipes do, upgrade with #166.
-      if (!able || able.ready.leaf) return null;
+      if (!able) return null;
       const { left, top } = container.getBoundingClientRect();
       const inPage = ({ x, y }: Point): Point => ({ x: x - left, y: y - top });
       const start = inPage(at);
@@ -405,21 +404,22 @@ export function createCurl({
         try {
           await able.place();
           if (!turning.hurried) {
-            const { size, draw, show } = lay(able.ready);
+            const { size, spine, draw, show } = lay(able.ready);
             const { width } = size;
-            const grip = () => gripUnder({ direction, start, finger, size });
+            const over = turnedOver({ size, spine });
+            const grip = () => gripUnder({ direction, start, finger, size, spine });
             show(grip());
             redraw = () => draw(grip());
             const completes = await released;
             redraw = null;
             const { grabbed, held } = grip();
             const end = {
-              x: completes === (direction === "forward") ? -width : width,
+              x: completes === (direction === "forward") ? over : width,
               y: grabbed.y,
             };
             await play({
               turning,
-              duration: Math.max(CURL_DURATION * (Math.abs(end.x - held.x) / (2 * width)), 1),
+              duration: Math.max(CURL_DURATION * (Math.abs(end.x - held.x) / (width - over)), 1),
               frame: (elapsed) => {
                 const share = easeOut(elapsed);
                 const x = held.x + (end.x - held.x) * share;
@@ -514,27 +514,35 @@ function gripOnItsOwn({
   };
 }
 
+/** Where the page's far edge lies once it is turned right over its spine. */
+const turnedOver = ({ size: { width }, spine }: { size: Size; spine: number }) => 2 * spine - width;
+
 /**
- * The page under a finger. Going forward the finger holds the page's edge;
- * going back it holds the fold, so the page comes in from the left. Either
- * starts flat wherever the finger did, and meets the finger further on.
+ * The page under a finger. The finger holds the page's edge, but going back to
+ * a single Screen that edge is out of sight: there it holds the fold, so the
+ * page comes in from the left. Either way the page starts flat wherever the
+ * finger did, and meets the finger further on.
  */
 function gripUnder({
   direction,
   start,
   finger,
-  size: { width, height },
+  size,
+  spine,
 }: {
   direction: TurnDirection;
   start: Point;
   finger: Point;
   size: Size;
+  spine: number;
 }): Grip {
+  const { width, height } = size;
+  const over = turnedOver({ size, spine });
   const x =
     direction === "forward"
       ? (width * finger.x) / Math.max(start.x, 1)
-      : -width + (2 * width * (finger.x - start.x)) / Math.max(width - start.x, 1);
-  const heldX = clamp({ value: x, from: -width, to: width });
+      : over + ((width - over) * (finger.x - start.x)) / Math.max(width - start.x, 1);
+  const heldX = clamp({ value: x, from: over, to: width });
   const top = start.y < height * CORNER_ZONE;
   // Held by the middle of its edge, the whole edge comes over: the fold stays upright.
   if (!top && start.y <= height * (1 - CORNER_ZONE)) {
@@ -549,7 +557,7 @@ function gripUnder({
     to: pulled,
   });
   // A page turned right over lies straight, so the lift goes as it gets there.
-  const straightened = Math.min(1, (width + heldX) / width);
+  const straightened = Math.min(1, (2 * (heldX - over)) / (width - over));
   return { grabbed, held: { x: heldX, y: grabbed.y + intoPage * lift * straightened } };
 }
 
