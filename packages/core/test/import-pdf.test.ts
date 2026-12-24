@@ -1,11 +1,9 @@
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { buildEpub } from "./epub-builder";
 import { fixture, type FixtureName } from "./fixtures";
 import { freshLibrary, importOne } from "./library-helper";
 
-// Worked out apart from Margin's code: metadata, outline, Page counts and which
-// Pages have text with pypdf, content hashes with `shasum -a 256` (see
-// fixtures/pdf/README.md).
+// Worked out with pypdf and shasum, not Margin's code (see fixtures/pdf/README.md).
 const FIXTURES: {
   name: FixtureName;
   title: string;
@@ -13,7 +11,6 @@ const FIXTURES: {
   language: string | null;
   pageCount: number;
   contentHash: string;
-  /** Each outline entry, indented by depth: its Page and title. */
   outline: string[];
 }[] = [
   {
@@ -33,7 +30,6 @@ const FIXTURES: {
     ],
   },
   {
-    // No metadata: named after its file.
     name: "text-without-outline.pdf",
     title: "text-without-outline",
     author: null,
@@ -110,6 +106,25 @@ describe("Importing a PDF", () => {
     expect(red).toBeLessThan(60);
     expect(green).toBeGreaterThan(red);
     expect(blue).toBeLessThan(80);
+  });
+
+  it("gets a Generated cover when its first Page can't be drawn", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const library = await freshLibrary();
+
+    const book = await importOne(library, await fixture("text-with-outline.pdf"));
+
+    expect(book.cover).toMatchObject({ kind: "generated" });
+    expect(await library.cover(book.id)).toBeNull();
+  });
+
+  it("goes on in a hidden tab, where the browser paints no frames", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+    const library = await freshLibrary();
+
+    const book = await importOne(library, await fixture("text-with-outline.pdf"));
+
+    expect(book.cover).toEqual({ kind: "image" });
   });
 
   it("reports how far through its Pages it has read", async () => {

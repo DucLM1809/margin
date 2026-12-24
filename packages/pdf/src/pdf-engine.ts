@@ -1,9 +1,4 @@
-/**
- * The part of the engine that carries pdf.js, loaded on its own chunk when a
- * PDF is read. Embedded scripts never run: pdf.js runs them only in a separate
- * sandbox module (`pdf.sandbox`), which is never loaded here, and this version
- * has no `eval` (ADR-0010).
- */
+// Embedded scripts never run: only pdf.js's `pdf.sandbox` module runs them, and it is never loaded (ADR-0010).
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -41,7 +36,6 @@ export interface InspectOptions {
   onProgress?: (fraction: number) => void;
 }
 
-/** The largest a cover is drawn, in pixels. */
 const COVER = { width: 640, height: 960 };
 
 GlobalWorkerOptions.workerSrc = new URL(
@@ -49,7 +43,7 @@ GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).href;
 
-/** Where a file pdf.js asks for is served; Vite lists each folder's files from the template. */
+/** Vite lists each folder's files from its template. */
 function assetUrl({ kind, filename }: AssetRequest): URL {
   const [, name, extension] = /^(.+)\.(\w+)$/.exec(filename) ?? [];
   switch (`${kind}.${extension}`) {
@@ -85,7 +79,6 @@ interface AssetRequest {
   filename: string;
 }
 
-/** Read a PDF file; see `inspectPdf` in the package's entry. */
 export async function inspectPdf(
   file: Blob,
   { onProgress = () => {} }: InspectOptions = {},
@@ -147,7 +140,6 @@ export async function inspectPdf(
   }
 }
 
-/** A file of pdf.js's own didn't load: nothing is wrong with the PDF. */
 class EngineFileMissing extends Error {
   constructor(options: ErrorOptions) {
     super("A PDF engine file didn't load", options);
@@ -186,7 +178,6 @@ async function readMetadata(
   };
 }
 
-/** A metadata value as one line of text, or null when there is none. */
 function textOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
   return value.replace(/[\p{Cc}\s]+/gu, " ").trim() || null;
@@ -194,7 +185,6 @@ function textOf(value: unknown): string | null {
 
 type OutlineItem = Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>[number];
 
-/** The outline, flattened; entries that point to no Page (a web link, a broken one) are left out. */
 async function readOutline(pdf: PDFDocumentProxy): Promise<PdfChapter[]> {
   // An outline that can't be read isn't worth losing the Book for.
   const outline: OutlineItem[] | null = await pdf.getOutline().catch(() => null);
@@ -246,7 +236,6 @@ function isPageReference(value: unknown): value is { num: number; gen: number } 
   );
 }
 
-/** The first Page as a JPEG, as large as fits COVER. */
 async function drawCover(pdf: PDFDocumentProxy): Promise<Blob | null> {
   const page = await pdf.getPage(1);
   const size = page.getViewport({ scale: 1 });
@@ -255,7 +244,8 @@ async function drawCover(pdf: PDFDocumentProxy): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(viewport.width));
   canvas.height = Math.max(1, Math.round(viewport.height));
-  await page.render({ canvas, viewport }).promise;
+  // Other intents draw on animation frames, which a hidden tab never gets: the queue would stall.
+  await page.render({ canvas, viewport, intent: "print" }).promise;
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
 }
 
