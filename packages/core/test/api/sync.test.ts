@@ -11,7 +11,13 @@ import {
   SYNC_PATH,
   type PushRequest,
 } from "../../src/api";
-import { browseShelf, shelfCounts, type Library, type SyncedChange } from "../../src/index";
+import {
+  browseShelf,
+  shelfCounts,
+  type Book,
+  type Library,
+  type SyncedChange,
+} from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
 import { importOne, openOne } from "../library-helper";
@@ -64,6 +70,25 @@ async function syncAll(...devices: TestDevice[]): Promise<void> {
   }
 }
 
+/**
+ * Import a file on the laptop, then on the phone. The laptop's Book is sent
+ * first: when the phone's gets there before it, the laptop's takes that id.
+ */
+async function importOnBoth({
+  laptop,
+  phone,
+  file,
+}: {
+  laptop: TestDevice;
+  phone: TestDevice;
+  file: File;
+}): Promise<Book> {
+  const book = await importOne(laptop.library, file);
+  expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+  await importOne(phone.library, file);
+  return book;
+}
+
 /** The CFI a Book opens at on a Device. */
 async function openedAt(library: Library, bookId: string): Promise<string | null> {
   return (await openOne(library, bookId)).position;
@@ -93,8 +118,7 @@ describe("Sync between two Devices on one Account", () => {
   it("opens a Book at the Reading position recorded on the other Device", async () => {
     const [laptop, phone] = await twoDevices();
     const file = await fixture("mary-shelley_frankenstein.epub");
-    const onLaptop = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const onLaptop = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const onPhone = await onlyBook(phone.library);
     const { chapters } = await openOne(laptop.library, onLaptop.id);
@@ -113,8 +137,7 @@ describe("Sync between two Devices on one Account", () => {
   it("brings a Reading position over on its own, and says so", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const changes = syncedChanges(phone.library);
     const cfi = cfiAt({ spine: 1, offset: 1500 });
@@ -135,8 +158,7 @@ describe("Sync between two Devices on one Account", () => {
   it("keeps the newest Reading position, whichever Device sends it first", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const older = cfiAt({ spine: 0, offset: 2000 });
     const newer = cfiAt({ spine: 2, offset: 100 });
@@ -159,9 +181,10 @@ describe("Sync between two Devices on one Account", () => {
     const [laptop, phone] = await twoDevices();
     const first = buildEpub(BOOK);
     const second = buildEpub({ ...BOOK, title: "Three More Chapters" });
-    const books = [await importOne(laptop.library, first), await importOne(laptop.library, second)];
-    await importOne(phone.library, first);
-    await importOne(phone.library, second);
+    const books = [
+      await importOnBoth({ laptop, phone, file: first }),
+      await importOnBoth({ laptop, phone, file: second }),
+    ];
     await syncAll(laptop, phone);
     const fromLaptop = cfiAt({ spine: 0, offset: 2000 });
     const fromPhone = cfiAt({ spine: 2, offset: 100 });
@@ -197,8 +220,7 @@ describe("Sync between two Devices on one Account", () => {
   it("refreshes a session that ran out while offline before sending", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const cfi = cfiAt({ spine: 1, offset: 1500 });
     await laptop.goOffline();
@@ -225,8 +247,7 @@ describe("Sync between two Devices on one Account", () => {
   it("sends a Reading position recorded offline once the network is back", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const cfi = cfiAt({ spine: 1, offset: 1500 });
 
@@ -383,9 +404,8 @@ describe("A change the API refuses", () => {
   it("stays on this Device without stopping the changes after it", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     const other = await importOne(laptop.library, buildEpub({ ...BOOK, title: "Another Book" }));
-    await importOne(phone.library, file);
     await syncAll(laptop, phone);
     // A record no Library makes, waiting to sync: the other Book's id with
     // another file. The API will never take it.
@@ -446,8 +466,7 @@ describe("Favorites and Book status", () => {
   async function sharedBook() {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     return { laptop, phone, book, file };
   }
@@ -616,8 +635,7 @@ describe("Where and when a Book was last read", () => {
   it("names the other Device's kind, and lists a Book read only there among the recent ones", async () => {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     const before = Date.now();
 
@@ -673,8 +691,7 @@ describe("Highlights, Notes and Bookmarks", () => {
   async function sharedBook() {
     const [laptop, phone] = await twoDevices();
     const file = buildEpub(BOOK);
-    const book = await importOne(laptop.library, file);
-    await importOne(phone.library, file);
+    const book = await importOnBoth({ laptop, phone, file });
     await syncAll(laptop, phone);
     return { laptop, phone, book };
   }
