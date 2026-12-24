@@ -9,7 +9,8 @@ const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 
-const chooseEpubFiles = (page: Page) => page.getByRole("button", { name: "Choose EPUB files" });
+const chooseBookFiles = (page: Page) =>
+  page.getByRole("button", { name: "Choose EPUB or PDF files" });
 const addBooks = (page: Page) => page.getByRole("button", { name: "Add books", exact: true });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Add books" });
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
@@ -34,15 +35,15 @@ async function openSheet(page: Page) {
   );
 }
 
-/** Pick files with "Choose EPUB files", wherever it is on screen. */
+/** Pick files with "Choose EPUB or PDF files", wherever it is on screen. */
 async function chooseFiles(page: Page, files: string | string[]) {
   const chooser = page.waitForEvent("filechooser");
-  await chooseEpubFiles(page).click();
+  await chooseBookFiles(page).click();
   await (await chooser).setFiles(files);
 }
 
 test.describe("the Add books sheet", () => {
-  test("opens from the header and offers Choose EPUB files, which imports as today", async ({
+  test("opens from the header and offers Choose EPUB or PDF files, which imports as today", async ({
     page,
   }) => {
     await importBooks(page, [NO_COVER]);
@@ -53,7 +54,7 @@ test.describe("the Add books sheet", () => {
     await expect(sheet(page)).toBeVisible();
     await expect(addBooks(page)).toHaveAttribute("aria-expanded", "true");
     await expect(sheet(page).getByRole("heading", { name: "Add books" })).toBeVisible();
-    await expect(chooseEpubFiles(page)).toBeFocused();
+    await expect(chooseBookFiles(page)).toBeFocused();
     // Folder import and OPDS stay hidden.
     await expect(sheet(page).getByText("Import a folder")).toHaveCount(0);
     await expect(sheet(page).getByText("Browse a catalog")).toHaveCount(0);
@@ -132,7 +133,7 @@ test.describe("the Add books sheet closes", () => {
 
   test("keeps Tab inside it while open", async ({ page }) => {
     await addBooks(page).click();
-    await expect(chooseEpubFiles(page)).toBeFocused();
+    await expect(chooseBookFiles(page)).toBeFocused();
     for (let step = 0; step < 4; step++) {
       await page.keyboard.press("Tab");
       expect(await sheet(page).evaluate((dialog) => dialog.contains(document.activeElement))).toBe(
@@ -230,13 +231,13 @@ test("the library: title, summary, search, the Continue reading card, chips and 
   await expect(page).toHaveURL(/\/read\//);
 });
 
-test("the empty library offers Choose EPUB files under Add books", async ({ page }) => {
+test("the empty library offers Choose EPUB or PDF files under Add books", async ({ page }) => {
   await page.goto("/library");
 
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
   await expect(page.getByText("No books yet")).toBeVisible();
   const add = page.getByRole("region", { name: "Add books" });
-  await expect(add.getByRole("button", { name: "Choose EPUB files" })).toBeVisible();
+  await expect(add.getByRole("button", { name: "Choose EPUB or PDF files" })).toBeVisible();
   await expect(add).toContainText("Books stay on this device.");
   await expect(add.getByText("Import a folder")).toHaveCount(0);
   await expect(add.getByText("Browse a catalog")).toHaveCount(0);
@@ -245,7 +246,7 @@ test("the empty library offers Choose EPUB files under Add books", async ({ page
 
   await chooseFiles(page, NOT_EPUB);
   await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
   );
   await expect(page).toHaveURL(/\/library$/);
   await expectNoSeriousAxeIssues(page);

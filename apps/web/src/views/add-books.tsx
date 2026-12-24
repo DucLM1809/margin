@@ -1,16 +1,16 @@
 import { BottomSheet, cn } from "@margin/ui";
 import { t } from "../i18n/t";
-import { LeftOut, useEpubDrop, useEpubPicker } from "./drop-zone";
+import { LeftOut, useBookDrop, useBookPicker } from "./drop-zone";
 
 /**
  * The phone artboards' ways to add books (Main's Add books sheet,
- * LibraryEmpty): Choose EPUB files, which opens the picker, over the note
+ * LibraryEmpty): Choose EPUB or PDF files, which opens the picker, over the note
  * that Books stay on this device. Folder import and OPDS stay hidden, as on
  * desktop. Files dropped on it are taken too, for a narrow desktop window.
  */
 export function AddBooksOptions({ className }: { className?: string }) {
-  const { dragging, leftOut, take, dropTarget } = useEpubDrop();
-  const { picker, choose } = useEpubPicker(take);
+  const { dragging, leftOut, take, dropTarget } = useBookDrop();
+  const { picker, choose } = useBookPicker(take);
   return (
     <div
       {...dropTarget}
@@ -44,8 +44,8 @@ export function AddBooksOptions({ className }: { className?: string }) {
           </svg>
         </span>
         <span className="flex flex-col gap-0.5">
-          <span className="text-base font-bold">{t("import.chooseEpubFiles")}</span>
-          <span className="text-sm text-ink-2">{t("import.chooseEpubFiles.detail")}</span>
+          <span className="text-base font-bold">{t("import.chooseBookFiles")}</span>
+          <span className="text-sm text-ink-2">{t("import.chooseBookFiles.detail")}</span>
         </span>
       </button>
       <LeftOut names={leftOut} className="mt-1" />

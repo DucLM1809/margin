@@ -72,7 +72,7 @@ test(
     await expect(main.getByText("Margin", { exact: true })).toBeVisible();
     await expect(main.getByText("with room in the margin")).toBeVisible();
     await expect(main.getByText(/DRM-free EPUBs\. They stay on this device/)).toBeVisible();
-    await expect(page.getByText("Works with DRM-free EPUB 2 and EPUB 3")).toHaveCount(0);
+    await expect(page.getByText("Works with DRM-free EPUB 2, EPUB 3 and PDF files")).toHaveCount(0);
   },
 );
 
@@ -140,7 +140,9 @@ test("“Add your first book” leads to the empty library with import options",
   await expect(page).toHaveURL("/library");
   await expect(page.getByText("No books yet")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: isDesktop(page) ? "Drop .epub files here" : "Add books" }),
+    page.getByRole("heading", {
+      name: isDesktop(page) ? "Drop EPUB or PDF files here" : "Add books",
+    }),
   ).toBeVisible();
   await expect(chooseFilesButton(page)).toBeVisible();
 });

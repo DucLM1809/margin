@@ -7,7 +7,7 @@ const TITLE = "A Book from a Later Margin";
 const UPDATE = "Update Margin to open this Book.";
 
 // Runs in the page, once the library has opened its database: opening it first would make a bare one.
-function storePdfBook({ id, title }: { id: string; title: string }) {
+function storeLaterBook({ id, title }: { id: string; title: string }) {
   return new Promise<void>((resolve, reject) => {
     const request = indexedDB.open("margin");
     request.onerror = () => reject(new Error("Couldn't open the library"));
@@ -21,7 +21,7 @@ function storePdfBook({ id, title }: { id: string; title: string }) {
         .put({
           id,
           contentHash: "f".repeat(64),
-          kind: "pdf",
+          kind: "djvu",
           title,
           author: "Ann Author",
           language: null,
@@ -48,11 +48,11 @@ function storePdfBook({ id, title }: { id: string; title: string }) {
   });
 }
 
-async function withPdfBook(page: Page): Promise<string> {
+async function withLaterBook(page: Page): Promise<string> {
   const id = crypto.randomUUID();
   await page.goto("/library");
   await expect(chooseFilesButton(page)).toBeVisible();
-  await page.evaluate(storePdfBook, { id, title: TITLE });
+  await page.evaluate(storeLaterBook, { id, title: TITLE });
   await page.reload();
   return id;
 }
@@ -60,7 +60,7 @@ async function withPdfBook(page: Page): Promise<string> {
 test("a Book of a kind this version can't open is listed, and opening it says to update Margin", async ({
   page,
 }) => {
-  const id = await withPdfBook(page);
+  const id = await withLaterBook(page);
 
   await expect(bookCards(page).filter({ hasText: TITLE })).toHaveCount(1);
   await openDetail(page, TITLE);

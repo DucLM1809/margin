@@ -9,7 +9,7 @@ One DRM-free file in the user's library, identified across devices by the hash o
 _Avoid_: Title, ebook, file
 
 **Unsupported Book**:
-A Book of a kind this version of Margin can't open (a PDF before PDF Books ship, or a later version's kind), known only through Sync: listed with its title, author and Generated cover, it can be made a Favorite, marked Finished and Removed here, and opening it says "Update Margin to open this Book".
+A Book of a kind this version of Margin can't open (a later version's kind), known only through Sync: listed with its title, author and Generated cover, it can be made a Favorite, marked Finished and Removed here, and opening it says "Update Margin to open this Book".
 _Avoid_: Unknown book, locked book
 
 **Book status**:

@@ -7,7 +7,7 @@ async function expectEmptyLibrary(page: Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
   await expect(page.getByText("No books yet")).toBeVisible();
   // The desktop artboards' drop zone, or the phone's Add books (LibraryEmpty).
-  const ways = isDesktop(page) ? "Drop .epub files here" : "Add books";
+  const ways = isDesktop(page) ? "Drop EPUB or PDF files here" : "Add books";
   await expect(page.getByRole("heading", { name: ways })).toBeVisible();
 }
 

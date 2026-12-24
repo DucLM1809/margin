@@ -19,6 +19,7 @@
     "@margin/api": "workspace:*",
     "@margin/core": "workspace:*",
     "@margin/epub": "workspace:*",
+    "@margin/pdf": "workspace:*",
     "@margin/tokens": "workspace:*",
     "@margin/ui": "workspace:*",
     "react": "19.3.1",

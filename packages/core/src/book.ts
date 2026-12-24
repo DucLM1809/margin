@@ -1,6 +1,9 @@
+import type { Chapter } from "@margin/epub";
 import type { DeviceKind } from "./api/auth";
 
 export type { Chapter } from "@margin/epub";
+
+export type ContentsEntry = Pick<Chapter, "title" | "depth" | "page">;
 
 /** Where the reader is with a Book (see CONTEXT.md). */
 export type BookStatus = "NEW" | "READING" | "FINISHED";
@@ -39,16 +42,18 @@ export type ReadOn =
   | { kind: "other-device"; deviceKind: DeviceKind | null };
 
 /**
- * A Book in the user's library (see CONTEXT.md): an EPUB this version reads,
- * or one of a kind it can't open.
+ * A Book in the user's library (see CONTEXT.md): an EPUB this version reads, a
+ * PDF it imports, or one of a kind it can't open.
  */
-export type Book = EpubBook | UnsupportedBook;
+export type Book = EpubBook | PdfBook | UnsupportedBook;
 
 export type EpubBook = BookFacts & { kind: "epub" };
 
+export type PdfBook = BookFacts & { kind: "pdf" };
+
 /**
- * A Book of a kind this version of Margin can't open (a PDF, or a later
- * version's kind), known from Sync: listed, but never handed to the reader.
+ * A Book of a kind this version of Margin can't open (a later version's),
+ * known from Sync: listed, but never handed to the reader.
  */
 export type UnsupportedBook = BookFacts & { kind: "unsupported" };
 
@@ -60,7 +65,7 @@ interface BookFacts {
   author: string | null;
   language: string | null;
   chapterCount: number;
-  /** Pages of 1,024 characters (ADR-0002). */
+  /** Pages of 1,024 characters in an EPUB, the file's own in a PDF (ADR-0002). */
   pageCount: number;
   cover: BookCover;
   status: BookStatus;

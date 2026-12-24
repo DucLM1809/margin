@@ -31,7 +31,7 @@ import { FLOATING_TOAST, useToast } from "../use-toast";
 import { AddBooksOptions, AddBooksSheet } from "./add-books";
 import { AppShell, TITLE_HEADING, useDesktopLayout } from "./app-shell";
 import { Cover } from "./cover";
-import { DropZone, useEpubDrop, useEpubPicker } from "./drop-zone";
+import { DropZone, useBookDrop, useBookPicker } from "./drop-zone";
 import { LibraryLoadError, PhoneLibraryError } from "./library-load-error";
 import { BookProgress, PHONE_SHELF_GRID, Shelf, SHELF_GRID } from "./shelf";
 import { Underline } from "./underline";
@@ -530,8 +530,8 @@ function BrowseShelf({
  */
 function OtherDevices({ books }: { books: Book[] }) {
   const desktop = useDesktopLayout();
-  const { take } = useEpubDrop();
-  const { picker, choose } = useEpubPicker(take);
+  const { take } = useBookDrop();
+  const { picker, choose } = useBookPicker(take);
   return (
     <section aria-labelledby="other-devices-heading" className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
@@ -840,7 +840,7 @@ function LibraryHeader({
 }
 
 /**
- * Add books, opened under the header: drop .epub files on it or choose them.
+ * Add books, opened under the header: drop EPUB or PDF files on it or choose them.
  * Escape closes it and hands focus back to the toggle.
  */
 function AddBooksPanel({ onClose }: { onClose: () => void }) {

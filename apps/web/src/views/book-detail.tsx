@@ -332,13 +332,20 @@ function MainAction({ book, className }: { book: Book; className: string }) {
         </Link>
       );
     }
+    case "pdf":
+      return <CantRead reason="book.noPdfReader" />;
     case "unsupported":
-      return <p className="m-0 text-[17px] leading-snug font-bold">{t("book.unsupported")}</p>;
+      return <CantRead reason="book.unsupported" />;
     default: {
       const _exhaustive: never = book;
       return _exhaustive;
     }
   }
+}
+
+/** Why a Book can't be read, in place of the action that would read it. */
+function CantRead({ reason }: { reason: MessageKey }) {
+  return <p className="m-0 text-[17px] leading-snug font-bold">{t(reason)}</p>;
 }
 
 /** How many chapters, Pages and Highlights the Book has. */
@@ -403,7 +410,7 @@ function BookContents({ bookId, chapters }: { bookId: string; chapters: BookDeta
       ) : (
         <ol className="m-0 list-none border-t border-line p-0">
           {chapters.map((chapter, index) => (
-            <li key={`${index}-${chapter.start}`} className="border-b border-line-soft">
+            <li key={`${index}-${chapter.page}`} className="border-b border-line-soft">
               <Link
                 to={readerAt({ bookId, at: { kind: "chapter", chapter: index + 1 } })}
                 className="flex min-h-11 items-center gap-3 rounded-sm py-2 pr-2 text-[15px] text-ink no-underline hover:bg-hover"
