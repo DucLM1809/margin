@@ -30,7 +30,12 @@ async function readBook(library: Library): Promise<{ file: File; book: Book }> {
   await openOne(library, book.id);
   await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
   await library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
-  await library.addBookmark({ bookId: book.id, cfi: cfiAt(LATER), text: "A later place" });
+  await library.addBookmark({
+    bookId: book.id,
+    kind: "epub",
+    cfi: cfiAt(LATER),
+    text: "A later place",
+  });
   await library.setFavorite({ bookId: book.id, favorite: true });
   return { file, book };
 }
@@ -117,7 +122,12 @@ describe("Remove", () => {
     await library.markFinished(book.id);
     await library.setFavorite({ bookId: book.id, favorite: false });
     expect(
-      await library.addBookmark({ bookId: book.id, cfi: cfiAt(START), text: "Too late" }),
+      await library.addBookmark({
+        bookId: book.id,
+        kind: "epub",
+        cfi: cfiAt(START),
+        text: "Too late",
+      }),
     ).toBeNull();
 
     expect((await library.import([file]))[0]).toEqual({

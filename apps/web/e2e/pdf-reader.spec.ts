@@ -186,12 +186,9 @@ test(
   },
 );
 
-test("hides the settings and controls that do nothing in a PDF, and shows them in an EPUB", async ({
-  page,
-}) => {
+test("hides the settings that do nothing in a PDF, and shows them in an EPUB", async ({ page }) => {
   await importBooks(page, [TEXT_PDF, NUMBERED]);
   const settings = ["Text size", "Typeface", "Line spacing", "Margins"];
-  const controls = ["Contents", "Bookmark this screen"];
 
   for (const { title, count } of [
     { title: "Numbered Lines", count: 1 },
@@ -199,9 +196,6 @@ test("hides the settings and controls that do nothing in a PDF, and shows them i
   ]) {
     await page.goto("/library");
     await openBook(page, title);
-    for (const name of controls) {
-      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(count);
-    }
     const sheet = await openTextAndTheme(page);
     for (const name of settings)
       await expect(sheet.getByRole("group", { name })).toHaveCount(count);

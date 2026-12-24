@@ -21,8 +21,8 @@ import {
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import {
-  isStoredEpub,
   locationOf,
+  storedKind,
   type BookLocation,
   type InEpub,
   type InPdf,
@@ -176,14 +176,13 @@ export interface Library {
     ),
   ): Promise<void>;
   /** A Book's Bookmarks, in the order their places come in the Book. */
-  bookmarks(bookId: string): Promise<InEpub<Bookmark>[]>;
+  bookmarks(bookId: string): Promise<Bookmark[]>;
   /**
-   * Bookmark the Screen of an EPUB Book starting at a CFI, keeping a snippet
-   * of its text. Returns the Bookmark, or null when the Book isn't in the library.
+   * Bookmark the Screen starting at a location, keeping a snippet of its text.
+   * Returns the Bookmark, or null when the Book isn't in the library or the
+   * location is of another kind than the Book's.
    */
-  addBookmark(
-    bookmark: { bookId: string; text: string } & StoredEpub<InEpub<BookLocation>>,
-  ): Promise<InEpub<Bookmark> | null>;
+  addBookmark(bookmark: { bookId: string; text: string } & BookLocation): Promise<Bookmark | null>;
   /** Delete a Bookmark. */
   removeBookmark(bookmarkId: string): Promise<void>;
   /**
@@ -928,34 +927,32 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async bookmarks(bookId) {
       await writes;
       const records = await db.bookmarks.where("bookId").equals(bookId).toArray();
-      // PDF Bookmarks are kept, not shown yet (#159).
-      const kept = records
-        .filter((record) => !isDeleted(record))
-        .filter((row) => isStoredEpub(row));
+      const kept = records.filter((record) => !isDeleted(record) && storedKind(record) !== null);
       return inBookOrder(
         kept.map(({ deletedAt: _deletedAt, origin: _origin, ...bookmark }) => ({
           ...bookmark,
-          kind: "epub" as const,
+          ...locationOf(bookmark),
         })),
       );
     },
-    async addBookmark({ bookId, cfi, text }) {
+    async addBookmark({ bookId, text, ...at }) {
+      const location = locationOf(at);
       const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.bookmarks, db.outbox, async () => {
           const [record, stored] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          const bookText = epubTextOf(stored);
-          if (!record || !isHere(record) || !bookText) return null;
-          const bookmark: InEpub<Bookmark> = {
+          if (!record || !isHere(record) || !stored) return null;
+          const place = placeIn({ record, text: stored, location });
+          if (!place) return null;
+          const bookmark: Bookmark = {
             id: crypto.randomUUID(),
             bookId,
-            kind: "epub",
-            cfi,
-            page: placeOf({ ...bookText, cfi }).page,
+            page: place.page,
             snippet: snippetOf(text),
             createdAt: Date.now(),
+            ...location,
           };
           await db.bookmarks.add({ ...bookmark, deletedAt: null, origin: "made-here" });
           await db.outbox.add({
