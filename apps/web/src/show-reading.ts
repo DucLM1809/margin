@@ -1,4 +1,11 @@
-import type { BookLocation, PdfReading, ReadingBook, ScreenPlace, ScreenRange } from "@margin/core";
+import type {
+  BookLocation,
+  PdfReading,
+  ReadingBook,
+  ScreenPlace,
+  ScreenRange,
+  TextRange,
+} from "@margin/core";
 import {
   showBook,
   SPREAD_MIN_WIDTH,
@@ -9,11 +16,12 @@ import {
 import { PdfRejection, showPdf, type PdfStyle, type PdfZoom } from "@margin/pdf";
 
 /** A Book shown in the reader, whatever its kind: the EPUB engine's view, moved by BookLocations. */
-export type ReadingView = Omit<BookView, "goTo" | "follow"> & {
+export type ReadingView = Omit<BookView, "goTo" | "follow" | "showSearchMatch"> & {
   goTo(location: BookLocation): Promise<void>;
   follow(location: BookLocation): Promise<void>;
   /** Null in an EPUB Book, whose text size does that. */
   zoom: PdfZoom | null;
+  showSearchMatch(match: TextRange): void;
 };
 
 /** A Screen the reader moved to. */
@@ -68,6 +76,9 @@ export async function showReading({
     zoom: null,
     goTo: async (at) => (at.kind === "epub" ? view.goTo(at.cfi) : undefined),
     follow: async (at) => (at.kind === "epub" ? view.follow(at.cfi) : undefined),
+    showSearchMatch: (match) => {
+      if (match.kind === "epub") view.showSearchMatch(match.cfi);
+    },
   };
 }
 
@@ -108,7 +119,13 @@ async function showPdfReading({
       return Promise.resolve();
     },
     destroy: () => view.destroy(),
-    // A PDF's text can't be selected, highlighted or searched yet (#160, #161).
+    showSearchMatch: (match) => {
+      if (match.kind !== "pdf") return;
+      const { start, end } = match;
+      view.showSearchMatch({ page: start.page, from: start.offset, to: end.offset });
+    },
+    clearSearchMatch: () => view.clearSearchMatch(),
+    // A PDF's text can't be selected or highlighted yet (#161).
     select: () => null,
     selectWords: () => null,
     wordsOnScreen: () => 0,
@@ -116,14 +133,12 @@ async function showPdfReading({
     setHighlights: () => {},
     highlightAt: () => null,
     highlightPlaces: () => [],
-    showSearchMatch: () => {},
-    clearSearchMatch: () => {},
   };
 }
 
 /** Curl draws an EPUB's text, so in a PDF it shows as Fade. */
-function pdfStyleOf({ tone, pageTurn }: BookStyle): PdfStyle {
-  return { night: tone === "dark", fade: pageTurn !== "none" };
+function pdfStyleOf({ tone, pageTurn, selection }: BookStyle): PdfStyle {
+  return { night: tone === "dark", fade: pageTurn !== "none", selection };
 }
 
 /** Where a Page of a chapter starts, both counted from 1, given the Screen showing in that chapter. */

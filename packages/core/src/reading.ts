@@ -2,7 +2,7 @@ import {
   pageContaining,
   readSearchableText,
   type ScreenChange,
-  type SearchableText,
+  type HitText,
   type TextHit,
   type TextHits,
 } from "@margin/epub";
@@ -12,12 +12,13 @@ import type { Book, Chapter, EpubBook, PdfBook, ReadingProgress, UnsupportedBook
 import type { HighlightPlace } from "./highlights";
 import type { PdfChapter } from "@margin/pdf";
 import type { BookLocation, InEpub, InPdf, TextRange } from "./locations";
+import { readSearchablePdf } from "./pdf-search";
 
 /**
  * One place Search in book found the query, a Search match: its text with
  * context, chapter and Page, and where the match is in the Book.
  */
-export type SearchHit = Omit<TextHit, "cfi"> &
+export type SearchHit = HitText &
   TextRange & {
     /** The Page the match starts on (ADR-0002). */
     page: number;
@@ -26,10 +27,10 @@ export type SearchHit = Omit<TextHit, "cfi"> &
   };
 
 /**
- * What Search in book found in an EPUB: at most SEARCH_LIMIT hits in reading
- * order, and whether there were more ("showing first 200").
+ * What Search in book found: at most SEARCH_LIMIT hits in reading order, and
+ * whether there were more ("showing first 200").
  */
-export type SearchResults = Omit<TextHits, "hits"> & { hits: InEpub<SearchHit>[] };
+export type SearchResults<Hit extends SearchHit = SearchHit> = TextHits<Hit>;
 
 /** Where a Screen sits in its Book, from its first character. */
 export interface ScreenPlace {
@@ -55,6 +56,13 @@ interface ReadingFacts {
   opening: ReadingProgress;
   /** How many Pages the Book has (ADR-0002); at least 1. */
   pageCount: number;
+  /**
+   * Search in book: where the Book's text holds the query, ignoring case,
+   * accents and runs of whitespace, within one paragraph of an EPUB or one Page
+   * of a PDF at a time. Finds nothing for a query too short to search
+   * (`isSearchable`). The first search reads the Book's text; later ones reuse it.
+   */
+  search(query: string): Promise<SearchResults>;
 }
 
 export interface PdfReading extends ReadingFacts {
@@ -65,6 +73,7 @@ export interface PdfReading extends ReadingFacts {
   position: InPdf<BookLocation> | null;
   /** Where the Screen starting with this Page is in the Book. */
   locate(page: number): ScreenPlace;
+  search(query: string): Promise<SearchResults<InPdf<SearchHit>>>;
 }
 
 export interface EpubReading extends ReadingFacts {
@@ -80,13 +89,7 @@ export interface EpubReading extends ReadingFacts {
    * after the last is taken as that one. Null for a Book with no counted text.
    */
   pageStart(page: number): string | null;
-  /**
-   * Search in book: where the Book's text holds the query, ignoring case,
-   * accents and runs of whitespace, within one paragraph at a time. Finds
-   * nothing for a query too short to search (`isSearchable`). The first search
-   * reads the Book's text; later ones reuse it.
-   */
-  search(query: string): Promise<SearchResults>;
+  search(query: string): Promise<SearchResults<InEpub<SearchHit>>>;
 }
 
 /** Why a Book can't be opened, with the Book when the library knows it. */
@@ -109,6 +112,16 @@ export type OpenOutcome = { status: "opened"; reading: ReadingBook } | OpenFailu
 export type OpenAt =
   { kind: "reading-position" } | { kind: "start" } | { kind: "chapter"; chapter: number };
 
+/** Read something once and keep it; a read that failed is tried again by the next call. */
+function keepOnceRead<T>(read: () => Promise<T>): () => Promise<T> {
+  let kept: Promise<T> | null = null;
+  return () =>
+    (kept ??= read().catch((error: unknown) => {
+      kept = null;
+      throw error;
+    }));
+}
+
 export function epubReading({
   book,
   file,
@@ -122,7 +135,7 @@ export function epubReading({
   positions: readonly string[];
   position: string | null;
 }): EpubReading {
-  let text: Promise<SearchableText> | null = null;
+  const text = keepOnceRead(() => readSearchableText(file));
   const locate = (cfi: string) => placeOf({ chapters, positions, cfi });
   const placed = (hit: TextHit): InEpub<SearchHit> => {
     const { page, chapter } = locate(hit.cfi);
@@ -140,12 +153,7 @@ export function epubReading({
     locate,
     pageStart: (page) => positions[Math.min(Math.max(page, 1), positions.length) - 1] ?? null,
     async search(query) {
-      // A failed read is tried again by the next search.
-      text ??= readSearchableText(file).catch((error: unknown) => {
-        text = null;
-        throw error;
-      });
-      const { hits, capped } = (await text).find(query);
+      const { hits, capped } = (await text()).find(query);
       return { hits: hits.map(placed), capped };
     },
   };
@@ -158,6 +166,7 @@ export function pdfReading({
   position,
 }: Pick<PdfReading, "book" | "file" | "chapters" | "position">): PdfReading {
   const { pageCount } = book;
+  const text = keepOnceRead(() => readSearchablePdf(file));
   const locate = (page: number) => placeOnPage({ chapters, pageCount, page });
   return {
     kind: "pdf",
@@ -168,6 +177,16 @@ export function pdfReading({
     opening: progressAt(locate(position?.page ?? 1)),
     pageCount,
     locate,
+    async search(query) {
+      const { hits, capped } = (await text()).find(query);
+      return {
+        hits: hits.map((hit) => {
+          const { page, chapter } = locate(hit.start.page);
+          return { ...hit, page, chapter: chapter?.title ?? null };
+        }),
+        capped,
+      };
+    },
   };
 }
 

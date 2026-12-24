@@ -2,6 +2,7 @@
 import { PasswordException, type PDFDocumentProxy } from "pdfjs-dist";
 import type { InspectOptions, PdfRejectionCode, ShowPdfOptions } from "./index";
 import { openPdf, type OpenedPdf } from "./open-pdf";
+import { pageTexts, type PdfPageText } from "./page-text";
 import { viewPdf, type PdfView } from "./pdf-view";
 
 /** One entry in a PDF's outline, in the outline's order. */
@@ -88,6 +89,24 @@ export async function show({ file, ...options }: ShowPdfOptions): Promise<PdfSho
   } catch (error) {
     await opened.close();
     throw error;
+  }
+}
+
+/** Read a PDF's text, Page by Page, in a worker of its own. */
+export async function* readText(file: Blob): AsyncGenerator<PdfPageText> {
+  const opened = openPdf(await file.arrayBuffer());
+  try {
+    const pages = pageTexts(await Promise.race([opened.task.promise, opened.failed]));
+    for (;;) {
+      const next = await Promise.race([pages.next(), opened.failed]);
+      if (next.done) break;
+      opened.progressed();
+      yield next.value;
+    }
+    // Character maps that didn't load leave text out, which would pass for no matches.
+    if (opened.missing.includes("cMapUrl")) throw new EngineFileMissing();
+  } finally {
+    await opened.close();
   }
 }
 

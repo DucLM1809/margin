@@ -4,10 +4,12 @@
  * read (ADR-0010).
  */
 import type { PdfFacts } from "./pdf-engine";
+import type { PdfPageText } from "./page-text";
 import type { PdfView, ViewPdfOptions } from "./pdf-view";
 
 export type { PdfChapter, PdfFacts } from "./pdf-engine";
-export type { PdfScreen, PdfStyle, PdfView } from "./pdf-view";
+export type { PdfPageText } from "./page-text";
+export type { PdfMatch, PdfScreen, PdfStyle, PdfView } from "./pdf-view";
 export type { PdfZoom } from "./pdf-zoom";
 
 /**
@@ -58,6 +60,12 @@ export async function inspectPdf(file: Blob, options: InspectOptions = {}): Prom
   const outcome = await engine.inspect(file, options);
   if (outcome.status === "rejected") throw new PdfRejection(outcome.code, { cause: outcome.cause });
   return outcome.facts;
+}
+
+/** Read a PDF file's text, Page by Page. Throws when it can't be read, or pdf.js can't be loaded. */
+export async function* readPdfText(file: Blob): AsyncGenerator<PdfPageText> {
+  const engine = await import("./pdf-engine");
+  yield* engine.readText(file);
 }
 
 /**
