@@ -18,11 +18,29 @@ export const swatch = (bar: ReturnType<typeof selectionBar>, colour: string) =>
 
 /** The iframe holding the Book's current section. */
 export async function bookFrame(page: Page): Promise<Frame> {
-  const current = () => page.frames().findLast((frame) => frame.url().startsWith("blob:"));
-  await expect.poll(() => current() !== undefined).toBe(true);
-  const frame = current();
-  if (!frame) throw new Error("No book frame");
-  return frame;
+  const found: { frame: Frame | undefined } = { frame: undefined };
+  await expect.poll(async () => (found.frame = await shownFrame(page)) !== undefined).toBe(true);
+  if (!found.frame) throw new Error("No book frame");
+  return found.frame;
+}
+
+/** The newest Book frame, past the hidden copies the Curl page-turn style keeps (packages/epub/src/curl.ts). */
+async function shownFrame(page: Page): Promise<Frame | undefined> {
+  for (const frame of page.frames().toReversed()) {
+    if (!frame.url().startsWith("blob:")) continue;
+    try {
+      const copy = await (
+        await frame.frameElement()
+      ).evaluate((element) => {
+        const root = element.getRootNode();
+        return root instanceof ShadowRoot && root.host.hasAttribute("data-curl-twin");
+      });
+      if (!copy) return frame;
+    } catch {
+      // Detached by a section change.
+    }
+  }
+  return undefined;
 }
 
 /** Where some words of a numbered line are on screen, in the page's viewport. */

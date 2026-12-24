@@ -26,7 +26,6 @@ type ControlsLook = "tiles" | "plain";
  * The Reading settings controls, shared by Text & theme and Settings: a
  * Stepper for text size, buttons for typeface, tiles for theme and Segmented
  * controls for the rest. Each change applies at once through `onChange`.
- * Under reduced motion the Page turn shows None and can't change.
  */
 export function ReadingSettingsControls({
   fields,
@@ -196,10 +195,13 @@ function Field({
             value: pageTurn,
             label: t(`settings.pageTurn.${pageTurn}`),
           }))}
-          value={reducedMotion ? "none" : settings.pageTurn}
+          value={settings.pageTurn}
           onChange={(pageTurn) => onChange({ ...settings, pageTurn })}
-          disabled={reducedMotion}
-          description={reducedMotion ? t("settings.pageTurn.reducedMotion") : null}
+          description={
+            reducedMotion && settings.pageTurn === "curl"
+              ? t("settings.pageTurn.reducedMotion")
+              : null
+          }
         />
       );
     default: {

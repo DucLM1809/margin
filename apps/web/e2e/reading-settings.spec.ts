@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Frame, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { bookFrame } from "./highlighting";
 import { TEXT_SIZES, THEMES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 import { isDesktop } from "./app-layout";
@@ -19,15 +20,6 @@ const samplePage = (page: Page) => page.getByRole("img", { name: "Sample page" }
 async function openSheet(page: Page) {
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet(page)).toBeVisible();
-}
-
-/** The iframe holding the Book's current section. */
-async function bookFrame(page: Page): Promise<Frame> {
-  const current = () => page.frames().findLast((frame) => frame.url().startsWith("blob:"));
-  await expect.poll(() => current() !== undefined).toBe(true);
-  const frame = current();
-  if (!frame) throw new Error("No book frame");
-  return frame;
 }
 
 /** How the Book's text is set right now, or null while a section is swapped in. */
@@ -540,22 +532,26 @@ test("a Fade Page turn fades, and None turns with no animation", async ({ page }
   expect(await animations()).toBe(before);
 });
 
-test("under reduced motion the Page turn is None and nothing animates", async ({ page }) => {
+test("under reduced motion Fade still fades, None turns at once, and either can be chosen", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await importBooks(page, NUMBERED);
   await openBook(page, "Numbered Lines");
   const animations = await countPageAnimations(page);
 
   await turnForward(page);
-  await turnForward(page);
-  expect(await animations()).toBe(0);
+  expect(await animations()).toBeGreaterThan(0);
 
   await openSheet(page);
-  const pageTurn = group(page, "Page turn");
-  await expect(pageTurn.getByRole("radio", { name: "None" })).toBeChecked();
-  await expect(pageTurn.getByRole("radio", { name: "Fade" })).toBeDisabled();
-  await expect(pageTurn).toContainText("reduced motion");
   await expect(sheet(page)).toHaveCSS("animation-name", "none");
+  await expect(group(page, "Page turn").getByRole("radio", { name: "Fade" })).toBeChecked();
+  await choose(page, { setting: "Page turn", option: "None" });
+  await page.keyboard.press("Escape");
+  const before = await animations();
+  await turnForward(page);
+  await turnForward(page);
+  expect(await animations()).toBe(before);
 });
 
 for (const theme of ["Day", "Paper", "Night"] as const) {

@@ -33,11 +33,11 @@ describe("Reading settings", () => {
     expect(READER_THEMES).toEqual(["day", "paper", "night"]);
     expect(LINE_SPACINGS).toEqual(["compact", "normal", "airy"]);
     expect(MARGINS).toEqual(["narrow", "normal", "wide"]);
-    expect(PAGE_TURN_STYLES).toEqual(["fade", "none"]);
+    expect(PAGE_TURN_STYLES).toEqual(["curl", "fade", "none"]);
   });
 
-  it("offer the page-turn styles Sync carries, but Curl, which Sync takes first (#164)", () => {
-    expect(SYNCED_PAGE_TURN_STYLES).toEqual([...PAGE_TURN_STYLES, "curl"]);
+  it("offer exactly the page-turn styles Sync carries", () => {
+    expect(SYNCED_PAGE_TURN_STYLES).toEqual(PAGE_TURN_STYLES);
   });
 
   it("turn line spacing and margins into line heights and widths", () => {

@@ -405,10 +405,10 @@ export const en = {
   "settings.margins.normal": "Normal",
   "settings.margins.wide": "Wide",
   "settings.pageTurn": "Page turn",
+  "settings.pageTurn.curl": "Curl",
   "settings.pageTurn.fade": "Fade",
   "settings.pageTurn.none": "None",
-  "settings.pageTurn.reducedMotion":
-    "Your device asks for reduced motion, so Page turns have no animation.",
+  "settings.pageTurn.reducedMotion": "Your device asks for reduced motion, so Curl shows as Fade.",
   "library.loading": "Loading your library",
   "libraryError.title": "Your library didn’t load",
   "libraryError.body":

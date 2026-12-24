@@ -126,7 +126,7 @@ declare module "foliate-js/paginator.js" {
 
   /** The `<foliate-paginator>` element: lays out one section at a time in CSS columns. */
   export class Paginator extends HTMLElement {
-    open(book: EPUB): void;
+    open(book: Pick<EPUB, "sections"> & Partial<Pick<EPUB, "transformTarget">>): void;
     goTo(target: {
       index: number;
       anchor?: number | ((doc: Document) => Range | Element | number | null);
@@ -135,6 +135,12 @@ declare module "foliate-js/paginator.js" {
     readonly atEnd: boolean;
     /** Whether the first Screen of the first linear section is showing. */
     readonly atStart: boolean;
+    /** The Screen (or Spread) showing, counted from 1 in its section. */
+    readonly page: number;
+    /** How many Screens (or Spreads) the section takes, with an empty one at each end. */
+    readonly pages: number;
+    /** Columns side by side: 2 in a Spread. Undefined until a section is laid out. */
+    readonly columnCount: number;
     next(): Promise<void>;
     prev(): Promise<void>;
     /** The section showing: its index in the spine, its document and its Overlayer, once attached. */

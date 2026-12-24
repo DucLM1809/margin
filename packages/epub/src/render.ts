@@ -1,4 +1,4 @@
-import { EPUB } from "foliate-js/epub.js";
+import { EPUB, type Section } from "foliate-js/epub.js";
 import { fromRange, joinIndir } from "foliate-js/epubcfi.js";
 import { Overlayer } from "foliate-js/overlayer.js";
 import "foliate-js/paginator.js";
@@ -18,9 +18,11 @@ import {
   type Box,
   type Point,
 } from "./overlay";
+import { createCurl, type Curl, type CurlLook, type TurnDirection } from "./curl";
 import { EpubRejection } from "./inspect";
 import { isRangeCfi, type RangeCfi } from "./positions";
 import { headOf } from "./section";
+import { sharedSections } from "./sections";
 import { zipLoader } from "./zip";
 
 /**
@@ -100,8 +102,8 @@ export interface Relocation {
   atEnd: boolean;
 }
 
-/** How a Page turn looks: a short fade (FADE_DURATION), or none. */
-export const PAGE_TURN_STYLES = ["fade", "none"] as const;
+/** How a Page turn looks: the page curling over like paper, a short fade (FADE_DURATION), or none. */
+export const PAGE_TURN_STYLES = ["curl", "fade", "none"] as const;
 export type PageTurnStyle = (typeof PAGE_TURN_STYLES)[number];
 
 /** How a Book's text looks: the Reading settings, as CSS values. */
@@ -119,8 +121,10 @@ export interface BookStyle {
   lineHeight: number;
   /** Space between each Screen's text and its left and right edges (px). */
   margin: number;
-  /** CSS colour of the text; the background is the container's. */
+  /** CSS colour of the text. */
   color: string;
+  /** CSS colour of the page: the container's background, which a curling page takes with it. */
+  paper: string;
   /**
    * Whether the page is light with darker text, or dark with lighter text.
    * Highlights and the selection are drawn behind the text either way: their
@@ -351,10 +355,16 @@ export async function showBook({
   let book: EPUB | undefined;
   const paginator = document.createElement("foliate-paginator");
   let style = initialStyle;
-  const resize = new ResizeObserver(() => fitLayout({ paginator, container, style }));
+  const resize = new ResizeObserver(() => {
+    for (const shown of [paginator, ...(curl?.twins() ?? [])]) {
+      fitLayout({ paginator: shown, container, style });
+    }
+  });
 
   const destroy = () => {
     resize.disconnect();
+    curl?.destroy();
+    curl = null;
     paginator.removeEventListener("relocate", relocate);
     paginator.removeEventListener("create-overlayer", attachOverlayer);
     if (paginator.isConnected) {
@@ -384,6 +394,7 @@ export async function showBook({
       cause: detail.reason === "anchor" ? "layout" : (moving ?? "layout"),
       atEnd: paginator.atEnd,
     });
+    curl?.prepare();
   }
   // Set while a Page turn, jump or follow is under way: the Screen changes it causes are that.
   let moving: ScreenChange | null = null;
@@ -407,31 +418,34 @@ export async function showBook({
   }
 
   /** Draw the Highlights in a section, then the Search match and the selection over them. */
-  function drawAll({
-    overlayer,
-    doc,
-    index,
-  }: {
-    overlayer: Overlayer;
-    doc: Document;
-    index: number;
-  }) {
-    for (const { id } of drawn) overlayer.remove(highlightKey(id));
+  function drawAll(section: DrawnSection) {
+    section.overlayer.remove(SELECTION_KEY);
+    drawn = drawSaved(section);
+    if (selection) {
+      section.overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
+    }
+  }
+  // The Highlights drawn in the section showing, in drawing order, each with its text.
+  let drawn: DrawnRange[] = [];
+  const drawnOn = new WeakMap<Overlayer, DrawnRange[]>();
+
+  /** Draw all but the selection, which belongs to the Screen showing alone. */
+  function drawSaved({ overlayer, doc, index }: DrawnSection): DrawnRange[] {
+    overlayer.element.style.mixBlendMode = blendOf(style);
+    for (const { id } of drawnOn.get(overlayer) ?? []) overlayer.remove(highlightKey(id));
     overlayer.remove(SEARCH_MATCH_KEY);
-    overlayer.remove(SELECTION_KEY);
-    drawn = [];
+    const now: DrawnRange[] = [];
     for (const { id, cfi, fill } of highlights) {
       const range = rangeIn({ cfi, doc, index });
       if (!range) continue;
       overlayer.add(highlightKey(id), range, drawFill, { fill });
-      drawn.push({ id, range });
+      now.push({ id, range });
     }
     const match = searchMatch && rangeIn({ cfi: searchMatch, doc, index });
     if (match) overlayer.add(SEARCH_MATCH_KEY, match, drawSelection, style.selection);
-    if (selection) overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
+    drawnOn.set(overlayer, now);
+    return now;
   }
-  // The Highlights drawn in the section showing, in drawing order, each with its text.
-  let drawn: { id: string; range: Range }[] = [];
 
   /** Where a CFI points in a section's document, if it is in that section and still resolves. */
   function rangeIn({ cfi, doc, index }: { cfi: RangeCfi; doc: Document; index: number }) {
@@ -447,18 +461,50 @@ export async function showBook({
   }
 
   function attachOverlayer(event: Event) {
-    const detail = detailOf(event);
-    if (!isOverlayerRequest(detail)) return;
-    const overlayer = new Overlayer(detail.doc);
-    overlayer.element.style.mixBlendMode = blendOf(style);
-    detail.attach(overlayer);
+    const section = withOverlayer(event);
+    if (!section) return;
     selection = null;
-    drawn = [];
-    drawAll({ overlayer, doc: detail.doc, index: detail.index });
+    drawAll(section);
   }
 
+  let curl: Curl | null = null;
+  let look: CurlLook = { css: ["", ""], paper: style.paper, tone: style.tone };
+
+  function attachTwinOverlayer(event: Event) {
+    const section = withOverlayer(event);
+    if (section) drawSaved(section);
+  }
+
+  function refreshTwins() {
+    for (const { overlayer, doc, index } of curl?.twins().flatMap((t) => t.getContents()) ?? []) {
+      if (overlayer) drawSaved({ overlayer, doc, index });
+    }
+  }
+
+  function applyStyle({ sections, fontFaces }: { sections: Section[]; fontFaces: string }) {
+    look = { css: readingCss({ style, fontFaces }), paper: style.paper, tone: style.tone };
+    paginator.setStyles(look.css);
+    if (style.pageTurn !== "curl") {
+      curl?.destroy();
+      curl = null;
+      return;
+    }
+    curl ??= createCurl({
+      container,
+      book: paginator,
+      sections,
+      look: () => look,
+      fit: (twin) => fitLayout({ paginator: twin, container, style }),
+      onOverlayer: attachTwinOverlayer,
+    });
+    refreshTwins();
+    curl.prepare();
+  }
+
+  let sections: Section[];
   try {
     book = await new EPUB(await zipLoader(zip)).init();
+    sections = sharedSections(book);
     book.transformTarget.addEventListener("data", lockDownContent);
 
     paginator.setAttribute("margin", `${BLOCK_MARGIN}px`);
@@ -466,8 +512,8 @@ export async function showBook({
     paginator.addEventListener("relocate", relocate);
     paginator.addEventListener("create-overlayer", attachOverlayer);
     container.append(paginator);
-    paginator.open(book);
-    paginator.setStyles(readingCss({ style, fontFaces: await withBlobFonts(style.fontFaces) }));
+    paginator.open({ sections, transformTarget: book.transformTarget });
+    applyStyle({ sections, fontFaces: await withBlobFonts(style.fontFaces) });
     resize.observe(container);
 
     await paginator.goTo(startOf({ book, position }));
@@ -482,12 +528,14 @@ export async function showBook({
   let moves = Promise.resolve();
   let waiting = 0;
   const move = ({ cause, go }: { cause: ScreenChange; go: () => Promise<void> }) => {
+    // Nobody waits for a page still curling over.
+    curl?.hurry();
     waiting++;
     moves = moves
       .then(async () => {
         moving = cause;
         try {
-          await go();
+          if (paginator.isConnected) await go();
         } finally {
           moving = null;
         }
@@ -495,11 +543,36 @@ export async function showBook({
       .finally(() => waiting--);
     return moves;
   };
-  const turn = ({ go, canTurn }: { go: () => Promise<void>; canTurn: () => boolean }) => {
+  const turn = ({
+    direction,
+    go,
+    canTurn,
+  }: {
+    direction: TurnDirection;
+    go: () => Promise<void>;
+    canTurn: () => boolean;
+  }) => {
     if (waiting >= 2) return moves;
     return move({
       cause: "page-turn",
-      go: () => (style.pageTurn === "fade" && canTurn() ? fadeAround({ paginator, go }) : go()),
+      go: async () => {
+        if (!canTurn()) return go();
+        switch (style.pageTurn) {
+          case "none":
+            return go();
+          case "fade":
+            return fadeAround({ paginator, go });
+          case "curl":
+            // Another turn is already asked for: skip to it.
+            if (waiting > 1) return go();
+            if (await curl?.turn({ direction, go })) return;
+            return fadeAround({ paginator, go });
+          default: {
+            const _exhaustive: never = style.pageTurn;
+            return _exhaustive;
+          }
+        }
+      },
     });
   };
 
@@ -508,13 +581,16 @@ export async function showBook({
   const setStyle = async (next: BookStyle) => {
     const ticket = ++restyles;
     const fontFaces = await withBlobFonts(next.fontFaces);
+    // A turn still under way would count its Screens in the new layout, and land on another.
+    curl?.hurry();
+    await moves.catch(() => {});
     if (ticket !== restyles || !paginator.isConnected) return;
     style = next;
     const section = currentSection();
     if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
     // foliate-js lays the section out again and goes back to the Screen
     // holding the character the last Screen started with.
-    paginator.setStyles(readingCss({ style, fontFaces }));
+    applyStyle({ sections, fontFaces });
     fitLayout({ paginator, container, style });
   };
 
@@ -539,8 +615,18 @@ export async function showBook({
   };
 
   return {
-    next: () => turn({ go: () => paginator.next(), canTurn: () => !paginator.atEnd }),
-    prev: () => turn({ go: () => paginator.prev(), canTurn: () => !paginator.atStart }),
+    next: () =>
+      turn({
+        direction: "forward",
+        go: () => paginator.next(),
+        canTurn: () => !paginator.atEnd,
+      }),
+    prev: () =>
+      turn({
+        direction: "back",
+        go: () => paginator.prev(),
+        canTurn: () => !paginator.atStart,
+      }),
     goTo: (cfi) =>
       move({ cause: "jump", go: () => paginator.goTo(startOf({ book, position: cfi })) }),
     follow: (cfi) =>
@@ -591,6 +677,7 @@ export async function showBook({
       highlights = next;
       const section = currentSection();
       if (section) drawAll(section);
+      refreshTwins();
     },
     highlightPlaces() {
       const section = currentSection();
@@ -614,10 +701,12 @@ export async function showBook({
       searchMatch = cfi;
       const section = currentSection();
       if (section) drawAll(section);
+      refreshTwins();
     },
     clearSearchMatch() {
       searchMatch = null;
       currentSection()?.overlayer.remove(SEARCH_MATCH_KEY);
+      refreshTwins();
     },
     highlightAt(point) {
       const section = currentSection();
@@ -667,6 +756,28 @@ const highlightKey = (id: string) => `${HIGHLIGHT_PREFIX}${id}`;
  */
 function blendOf(style: BookStyle): "darken" | "lighten" {
   return style.tone === "light" ? "darken" : "lighten";
+}
+
+/** A section showing, and what draws over its text. */
+interface DrawnSection {
+  overlayer: Overlayer;
+  doc: Document;
+  index: number;
+}
+
+/** A Highlight drawn, and its text. */
+interface DrawnRange {
+  id: string;
+  range: Range;
+}
+
+/** Gives the section a `create-overlayer` event names its Overlayer. */
+function withOverlayer(event: Event): DrawnSection | null {
+  const detail = detailOf(event);
+  if (!isOverlayerRequest(detail)) return null;
+  const overlayer = new Overlayer(detail.doc);
+  detail.attach(overlayer);
+  return { overlayer, doc: detail.doc, index: detail.index };
 }
 
 /** What foliate-js's `create-overlayer` event carries: a section's document and how to attach one. */

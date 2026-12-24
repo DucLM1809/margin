@@ -12,9 +12,7 @@ export interface SegmentedControlProps<T extends string | number> {
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  /** Shows the choice but blocks changing it. */
-  disabled?: boolean;
-  /** A note under the segments, announced with the group (why it is disabled, say). */
+  /** A note under the segments, announced with the group. */
   description?: string | null;
   /** How the chosen segment shows: raised on the card colour, or filled with ink (phone Settings). */
   chosen?: "raised" | "ink";
@@ -29,7 +27,6 @@ export function SegmentedControl<T extends string | number>({
   options,
   value,
   onChange,
-  disabled = false,
   description = null,
   chosen = "raised",
 }: SegmentedControlProps<T>) {
@@ -37,7 +34,6 @@ export function SegmentedControl<T extends string | number>({
   const descriptionId = `${group}-description`;
   return (
     <fieldset
-      disabled={disabled}
       aria-describedby={description ? descriptionId : undefined}
       className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
     >
@@ -52,17 +48,13 @@ export function SegmentedControl<T extends string | number>({
                 ? "hover:bg-hover has-checked:bg-card has-checked:font-bold has-checked:shadow-raised has-checked:hover:bg-card"
                 : "font-semibold hover:bg-hover has-checked:bg-ink has-checked:text-on-ink has-checked:hover:bg-ink",
               "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
-              "has-disabled:cursor-not-allowed has-disabled:hover:bg-transparent",
-              chosen === "raised"
-                ? "has-disabled:has-checked:hover:bg-card"
-                : "has-disabled:has-checked:hover:bg-ink",
             )}
           >
             <input
               type="radio"
               name={group}
               // Scroll margin: scrolled into view in a sheet, the label's focus ring shows whole.
-              className="absolute inset-0 m-0 scroll-m-2 cursor-pointer appearance-none rounded-md opacity-0 disabled:cursor-not-allowed"
+              className="absolute inset-0 m-0 scroll-m-2 cursor-pointer appearance-none rounded-md opacity-0"
               checked={option.value === value}
               onChange={() => onChange(option.value)}
             />

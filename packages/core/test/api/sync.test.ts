@@ -1268,8 +1268,28 @@ async function laterDevice(email: string) {
   };
 }
 
+describe("The Curl page-turn style", () => {
+  it("chosen on one Device reads back as Curl there and applies on the other", async () => {
+    const email = newAddress();
+    const [laptop, phone] = [await freshDevice(), await freshDevice()];
+    await signIn(laptop.library, email);
+    await signIn(phone.library, email);
+
+    await laptop.library.saveReadingSettings({ pageTurn: "curl" });
+    await syncAll(laptop, phone);
+
+    expect((await laptop.library.readingSettings()).pageTurn).toBe("curl");
+    expect((await phone.library.readingSettings()).pageTurn).toBe("curl");
+  });
+});
+
 describe("A page-turn style this Device doesn't know", () => {
-  async function pulledCurl() {
+  const realFetch = window.fetch.bind(window);
+  afterEach(() => {
+    window.fetch = realFetch;
+  });
+
+  async function pulledFlip() {
     const email = newAddress();
     const device = await freshDevice();
     await signIn(device.library, email);
@@ -1281,7 +1301,14 @@ describe("A page-turn style this Device doesn't know", () => {
         { setting: "theme", value: "night", updatedAt },
       ],
     });
+    // The API refuses a style it doesn't know: write a later API's into the pull.
+    window.fetch = async (...request) => {
+      const response = await realFetch(...request);
+      const body = await response.text();
+      return new Response(body === "" ? null : body.replaceAll('"curl"', '"flip"'), response);
+    };
     await syncAll(device);
+    window.fetch = realFetch;
     await nextMillisecond();
     const kept = async () =>
       (await later.pull()).readingSettings.find(({ setting }) => setting === "pageTurn")?.value;
@@ -1289,7 +1316,7 @@ describe("A page-turn style this Device doesn't know", () => {
   }
 
   it("shows as Fade, and the rest of the pull applies", async () => {
-    const { device } = await pulledCurl();
+    const { device } = await pulledFlip();
 
     expect(await device.library.readingSettings()).toMatchObject({
       theme: "night",
@@ -1319,7 +1346,7 @@ describe("A page-turn style this Device doesn't know", () => {
   });
 
   it("stays the Account's when another setting is changed here", async () => {
-    const { device, kept } = await pulledCurl();
+    const { device, kept } = await pulledFlip();
 
     await device.library.saveReadingSettings({ theme: "day", textSize: 22 });
     await syncAll(device);
@@ -1329,7 +1356,7 @@ describe("A page-turn style this Device doesn't know", () => {
   });
 
   it("gives way to a style chosen here", async () => {
-    const { device, kept } = await pulledCurl();
+    const { device, kept } = await pulledFlip();
 
     await device.library.saveReadingSettings({ pageTurn: "none" });
     await syncAll(device);
@@ -1339,7 +1366,7 @@ describe("A page-turn style this Device doesn't know", () => {
   });
 
   it("gives way to Fade chosen here, as in a tab still showing the style before the pull", async () => {
-    const { device, kept } = await pulledCurl();
+    const { device, kept } = await pulledFlip();
 
     await device.library.saveReadingSettings({ pageTurn: "fade" });
     await syncAll(device);
