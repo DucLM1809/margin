@@ -14,7 +14,16 @@ const PAPER = "#f3ece0";
 const API_URL = process.env["MARGIN_API_URL"] ?? "http://127.0.0.1:3000";
 const apiProxy = { "/api": API_URL };
 
+// Only a reader who imports a PDF downloads these files (ADR-0010).
+const PDF_ENGINE_CODE = "**/pdf-engine-*.js";
+const PDF_ENGINE_FILES =
+  /\/assets\/(?:pdf-engine-[^/]+\.js|pdf\.worker[^/]+\.mjs|[^/]+\.(?:bcmap|pfb|wasm))$/;
+
 export default defineConfig({
+  build: {
+    // Vite inlines small files as data: URLs; the PDF engine has over a hundred, each rarely needed.
+    assetsInlineLimit: (file) => (file.includes("/pdfjs-dist/") ? false : undefined),
+  },
   server: { proxy: apiProxy },
   preview: { proxy: apiProxy },
   plugins: [
@@ -44,6 +53,19 @@ export default defineConfig({
       workbox: {
         // App shell plus Latin font files, so the app opens with no network.
         globPatterns: ["**/*.{js,css,html,svg}", "**/*-latin-*.woff2"],
+        globIgnores: [PDF_ENGINE_CODE],
+        // Kept once used, so later PDFs import with no network.
+        runtimeCaching: [
+          {
+            urlPattern: PDF_ENGINE_FILES,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "pdf-engine",
+              expiration: { maxEntries: 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         clientsClaim: true,

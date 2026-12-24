@@ -7,14 +7,14 @@ import { t, tPlural } from "../i18n/t";
 import { useLibrary } from "../library-context";
 import { AppShell, TITLE_HEADING, useDesktopLayout, type Layout } from "./app-shell";
 import { Cover } from "./cover";
-import { LeftOut, parseImportRouteState, useEpubDrop } from "./drop-zone";
+import { LeftOut, parseImportRouteState, useBookDrop } from "./drop-zone";
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
 /**
  * DesktopImporting, "Adding books": the import queue as a table, one row per
  * file, under a header with the summary and the way back to the library. The
- * whole screen takes more dropped .epub files. On a phone (Importing) the
+ * whole screen takes more dropped files. On a phone (Importing) the
  * header has a back link above it, Go to library stays at the bottom of the
  * window in place of the tab bar, and the rows stack.
  */
@@ -22,7 +22,7 @@ export function ImportView() {
   const desktop = useDesktopLayout();
   const { imports } = useLibrary();
   const { leftOut: initialLeftOut } = parseImportRouteState(useLocation().state);
-  const { dragging, leftOut, dropTarget } = useEpubDrop(initialLeftOut);
+  const { dragging, leftOut, dropTarget } = useBookDrop(initialLeftOut);
   const added = imports.filter((item) => item.status === "added").length;
   const toLibrary = useRef<HTMLAnchorElement>(null);
 
@@ -415,6 +415,10 @@ function failureMessage(reason: ImportFailure): MessageKey {
       return "import.failed.fixed-layout";
     case "not-epub":
       return "import.failed.not-epub";
+    case "locked":
+      return "import.failed.locked";
+    case "scanned":
+      return "import.failed.scanned";
     case "duplicate":
       return "import.failed.duplicate";
     case "unexpected":

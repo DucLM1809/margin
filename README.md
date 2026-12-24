@@ -14,9 +14,11 @@ pnpm workspace driven by Turborepo.
 | `apps/api`        | `@margin/api`    | Sync API: NestJS, Prisma, Postgres (ADR-0006)   |
 | `packages/core`   | `@margin/core`   | Domain logic: Book, library, storage; Vitest    |
 | `packages/epub`   | `@margin/epub`   | EPUB inspection and Page positions (foliate-js) |
+| `packages/pdf`    | `@margin/pdf`    | PDF inspection for Import (pdf.js)              |
 | `packages/ui`     | `@margin/ui`     | Shared UI components                            |
 | `packages/tokens` | `@margin/tokens` | CSS design tokens and theme                     |
 | `fixtures/epub`   | —                | Sample EPUB files used by tests                 |
+| `fixtures/pdf`    | —                | Sample PDF files used by tests                  |
 | `docs/adr`        | —                | Architecture decision records                   |
 | `docs/agents`     | —                | How coding agents should work in this repo      |
 | `.claude`         | —                | Shared Claude Code settings, rules and hooks    |

@@ -1,5 +1,6 @@
 import { Dexie, type EntityTable } from "dexie";
 import type { Chapter } from "@margin/epub";
+import type { PdfChapter } from "@margin/pdf";
 import type { DeviceId, DeviceKind } from "./api/auth";
 import type {
   PushedBookChange,
@@ -73,8 +74,9 @@ export function isHere(record: BookRecord): boolean {
   return record.presence.kind === "here";
 }
 
-export function isEpub(record: BookRecord): boolean {
-  return record.kind === "epub";
+/** Whether a Book is of a kind this version can import. */
+export function isSupportedKind(kind: string): kind is "epub" | "pdf" {
+  return kind === "epub" || kind === "pdf";
 }
 
 /**
@@ -82,15 +84,28 @@ export function isEpub(record: BookRecord): boolean {
  * kind this version can't open (so never imported here) and not Removed.
  */
 export function isListed(record: BookRecord): boolean {
-  return isHere(record) || (!isEpub(record) && record.presence.kind === "elsewhere");
+  return isHere(record) || (!isSupportedKind(record.kind) && record.presence.kind === "elsewhere");
 }
 
-/** What the reader needs from a Book's text, kept apart from the list of Books. */
-export interface BookTextRecord {
+export type BookTextRecord = EpubTextRecord | PdfTextRecord;
+
+export interface EpubTextRecord {
   bookId: string;
+  /** Absent on records stored before PDF Books, all EPUBs. */
+  kind?: "epub";
   chapters: Chapter[];
   /** CFI of each Page's first character; positions[0] is Page 1. */
   positions: string[];
+}
+
+export interface PdfTextRecord {
+  bookId: string;
+  kind: "pdf";
+  chapters: PdfChapter[];
+}
+
+export function epubTextOf(text: BookTextRecord | undefined): EpubTextRecord | undefined {
+  return text?.kind === "pdf" ? undefined : text;
 }
 
 /** A Book's Reading position: one per Book, the latest recorded. */
@@ -508,7 +523,7 @@ function addPlace({
   textOf,
 }: {
   highlight: unknown;
-  textOf: ReadonlyMap<string, BookTextRecord>;
+  textOf: ReadonlyMap<string, EpubTextRecord>;
 }): void {
   if (!isObject(highlight) || "place" in highlight) return;
   const { bookId, cfi } = highlight;
@@ -521,8 +536,8 @@ function addPlace({
   }
 }
 
-/** A stored BookTextRecord, or null when the row isn't a whole one. */
-function parseBookText(stored: unknown): BookTextRecord | null {
+/** An EPUB's stored text, or null when the row isn't a whole one. */
+function parseBookText(stored: unknown): EpubTextRecord | null {
   if (!isObject(stored) || typeof stored.bookId !== "string") return null;
   const { chapters, positions } = stored;
   if (!Array.isArray(chapters) || !Array.isArray(positions)) return null;
@@ -595,7 +610,8 @@ function isNotFound(error: unknown): boolean {
   return error instanceof DOMException && error.name === "NotFoundError";
 }
 
-export const bookFileKey = (contentHash: string) => `${contentHash}.epub`;
+export const bookFileKey = ({ contentHash, kind }: Pick<BookRecord, "contentHash" | "kind">) =>
+  `${contentHash}.${kind}`;
 export const coverFileKey = (contentHash: string) => `${contentHash}.cover`;
 
 /** Ask the browser not to evict the library when space runs low. */

@@ -1,8 +1,12 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import vercel from "../vercel.json" with { type: "json" };
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { mainAction } from "./book-detail-page";
+import { openDetail } from "./library";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -13,6 +17,14 @@ const RENAMED_COPY = path.join(FIXTURES, "synthetic/no-cover-renamed-copy.epub")
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const DAMAGED = path.join(FIXTURES, "synthetic/damaged.epub");
 const FIXED_LAYOUT = path.join(FIXTURES, "synthetic/fixed-layout.epub");
+const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
+const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
+const TEXT_PDF_TITLE = "Frankenstein: Letters and Two Chapters";
+const UNTITLED_PDF = path.join(PDFS, "text-without-outline.pdf");
+const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
+const MOSTLY_SCANNED_PDF = path.join(PDFS, "mostly-scanned.pdf");
+const LOCKED_PDF = path.join(PDFS, "locked.pdf");
+const SCRIPTED_PDF = path.join(PDFS, "synthetic/scripted.pdf");
 const NOT_EPUB = path.join(FIXTURES, "synthetic/not-an-epub.txt");
 
 /** Pick files through the "Choose files" button on screen. */
@@ -54,8 +66,8 @@ async function dropFiles({ target, files }: { target: Locator; files: string[] }
  */
 function emptyShelfDropTarget(page: Page) {
   return isDesktop(page)
-    ? page.getByRole("region", { name: "Drop .epub files here" })
-    : page.getByRole("button", { name: "Choose EPUB files" });
+    ? page.getByRole("region", { name: "Drop EPUB or PDF files here" })
+    : page.getByRole("button", { name: "Choose EPUB or PDF files" });
 }
 
 /** A file's row in the import queue, by its file name, or its Book's title once added. */
@@ -77,7 +89,7 @@ function bookCard(page: Page, title: string) {
   return page.getByRole("list", { name: "Books" }).getByRole("listitem").filter({ hasText: title });
 }
 
-test("Choose files opens a picker for several .epub files", async ({ page }) => {
+test("Choose files opens a picker for several EPUB and PDF files", async ({ page }) => {
   await page.goto("/library");
 
   const chooser = page.waitForEvent("filechooser");
@@ -85,7 +97,9 @@ test("Choose files opens a picker for several .epub files", async ({ page }) => 
 
   const fileChooser = await chooser;
   expect(fileChooser.isMultiple()).toBe(true);
-  expect(await fileChooser.element().getAttribute("accept")).toBe(".epub,application/epub+zip");
+  expect(await fileChooser.element().getAttribute("accept")).toBe(
+    ".epub,application/epub+zip,.pdf,application/pdf",
+  );
 });
 
 test("an imported Book appears on the shelf with its cover, title, author and New", async ({
@@ -246,7 +260,7 @@ test("dropping more files on the Adding books screen queues the EPUBs and leaves
   await chooseFiles(page, NO_COVER);
   await expect(page.getByRole("status")).toHaveText("1 of 1 book added");
   // No separate drop panel: the whole screen takes the files.
-  await expect(page.getByRole("region", { name: "Drop .epub files here" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Drop EPUB or PDF files here" })).toHaveCount(0);
 
   await dropFiles({
     target: page.getByRole("heading", { name: "Adding books" }),
@@ -255,14 +269,14 @@ test("dropping more files on the Adding books screen queues the EPUBs and leaves
 
   await expect(page).toHaveURL(/\/import$/);
   await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
   );
   await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
   await expect(queueRow(page, "not-an-epub.txt")).toHaveCount(0);
 
   await dropFiles({ target: page.locator("main"), files: [NOT_EPUB] });
   await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
   );
 });
 
@@ -311,7 +325,7 @@ test("dropping files anywhere on the empty shelf imports the EPUBs and leaves ou
 
   await expect(page).toHaveURL(/\/import$/);
   await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
   );
   await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
   await expect(queueRow(page, "not-an-epub.txt")).toHaveCount(0);
@@ -323,13 +337,13 @@ test("dropping only files that aren't EPUBs says so and imports nothing", async 
   await dropFiles({ target: emptyShelfDropTarget(page), files: [NOT_EPUB] });
 
   await expect(page.getByRole("alert")).toHaveText(
-    "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
   );
   await expect(page).toHaveURL(/\/library$/);
 });
 
 const addBooks = (page: Page) => page.getByRole("button", { name: "Add books", exact: true });
-const dropPanel = (page: Page) => page.getByRole("region", { name: "Drop .epub files here" });
+const dropPanel = (page: Page) => page.getByRole("region", { name: "Drop EPUB or PDF files here" });
 
 // The desktop artboards' Add books panel; on a phone it is a sheet (phone-library.spec.ts).
 test(
@@ -395,7 +409,7 @@ test(
 
     await dropFiles({ target: dropPanel(page), files: [NOT_EPUB] });
     await expect(dropPanel(page).getByRole("alert")).toHaveText(
-      "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+      "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
     );
     await expect(page).toHaveURL(/\/library$/);
 
@@ -403,8 +417,200 @@ test(
 
     await expect(page).toHaveURL(/\/import$/);
     await expect(page.getByRole("alert")).toHaveText(
-      "not-an-epub.txt isn’t an EPUB, so Margin left it out.",
+      "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
     );
     await expect(queueRow(page, "The Time Machine")).toContainText("Added to your library");
   },
 );
+
+test("PDFs join the same queue as EPUBs, each failure saying why", async ({ page }) => {
+  await page.goto("/library");
+
+  await chooseFiles(page, [
+    TEXT_PDF,
+    MOSTLY_SCANNED_PDF,
+    NO_COVER,
+    LOCKED_PDF,
+    PARTLY_SCANNED_PDF,
+    TEXT_PDF,
+  ]);
+
+  await expect(page.getByRole("status")).toHaveText("3 of 6 books added");
+  const added = queueRow(page, TEXT_PDF_TITLE);
+  await expect(added).toContainText("Added to your library");
+  await expect(added).toContainText("Mary Shelley");
+  await expect
+    .poll(() => added.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+  await expect(queueRow(page, "Partly Scanned")).toContainText("Added to your library");
+  await expect(queueRow(page, "mostly-scanned.pdf")).toContainText(
+    "A scanned PDF: most of its pages are pictures, with no text to search or highlight",
+  );
+  await expect(queueRow(page, "locked.pdf")).toContainText("This PDF is locked");
+  await expect(queueRow(page, "text-with-outline.pdf")).toContainText("Already in your library");
+  await expectNoSeriousAxeIssues(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test("a damaged PDF and a file that is neither kind each say so", async ({ page }) => {
+  await page.goto("/library");
+  const chooser = page.waitForEvent("filechooser");
+  await chooseFilesButton(page).click();
+
+  await (
+    await chooser
+  ).setFiles([
+    {
+      name: "broken.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.7 and no more"),
+    },
+    { name: "letter.pdf", mimeType: "application/pdf", buffer: Buffer.from("Dear reader") },
+  ]);
+
+  await expect(queueRow(page, "broken.pdf")).toContainText(
+    "The file is damaged, so Margin can’t read it",
+  );
+  await expect(queueRow(page, "letter.pdf")).toContainText("Not an EPUB or PDF file");
+});
+
+test("a dropped PDF is queued, named after its file when it has no title", async ({ page }) => {
+  await page.goto("/library");
+
+  await dropFiles({ target: emptyShelfDropTarget(page), files: [UNTITLED_PDF, NOT_EPUB] });
+
+  await expect(page).toHaveURL(/\/import$/);
+  await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
+  await expect(page.getByRole("alert")).toHaveText(
+    "not-an-epub.txt isn’t an EPUB or PDF, so Margin left it out.",
+  );
+});
+
+test("an imported PDF Book says Margin can't show PDFs yet, wherever it is opened", async ({
+  page,
+}) => {
+  const notYet = page.getByText("Margin can’t show PDFs yet. This Book is safe in your library.");
+  await page.goto("/library");
+  await chooseFile(page, TEXT_PDF);
+
+  await openDetail(page, TEXT_PDF_TITLE);
+  await expect(notYet).toBeVisible();
+  await expect(mainAction(page)).toHaveCount(0);
+  await expectNoSeriousAxeIssues(page);
+
+  await page.goto(page.url().replace("/book/", "/read/"));
+  await expect(
+    page.getByRole("heading", { name: `${TEXT_PDF_TITLE} can’t be opened` }),
+  ).toBeVisible();
+  await expect(notYet).toBeVisible();
+});
+
+test.describe("The PDF engine", () => {
+  const isEngineFile = (url: string) =>
+    /pdf-engine|pdf\.worker|\.(bcmap|pfb|wasm)$/.test(new URL(url).pathname);
+
+  test("is downloaded for the first PDF, and kept for the next with no network", async ({
+    page,
+    context,
+  }) => {
+    const engineFiles: string[] = [];
+    // The service worker's own requests too, so its precache counts.
+    const note = (request: Request) => {
+      if (isEngineFile(request.url())) engineFiles.push(request.url());
+    };
+    context.on("request", note);
+    await page.goto("/library");
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+
+    await chooseFile(page, TIME_MACHINE);
+    await bookCard(page, "The Time Machine").getByRole("link").first().click();
+    await mainAction(page).click();
+    await expect(page.getByRole("contentinfo")).toContainText("Page ");
+    expect(engineFiles).toEqual([]);
+
+    await page.goto("/library");
+    await addBooks(page).click();
+    await chooseFile(page, TEXT_PDF);
+    expect(engineFiles).toContainEqual(expect.stringContaining("pdf-engine"));
+    expect(engineFiles).toContainEqual(expect.stringContaining("pdf.worker"));
+
+    await context.setOffline(true);
+    await page.goto("/library");
+    await addBooks(page).click();
+    await chooseFiles(page, UNTITLED_PDF);
+    await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
+  });
+
+  test.describe("under a policy that forbids eval", () => {
+    // Off, so the test can add the policy to every file as it is served.
+    test.use({ serviceWorkers: "block" });
+
+    test("parses in a worker, and runs no script a PDF carries", async ({ page }) => {
+      // The policy the deployed worker is served with, here on every file.
+      const [workerRule] = vercel.headers;
+      const policy = workerRule?.headers.find(({ key }) => key === "Content-Security-Policy");
+      assert(workerRule && policy, "vercel.json has no policy for the PDF worker");
+      const isWorker = (url: string) =>
+        new RegExp(`^${workerRule.source}$`).test(new URL(url).pathname);
+      await page.route("**/*", async (route) => {
+        const response = await route.fetch();
+        const headers = { ...response.headers(), "content-security-policy": policy.value };
+        if (!isWorker(route.request().url())) return route.fulfill({ response, headers });
+        const probe = `try { eval("true"); console.log("worker eval ran"); } catch { console.log("worker eval refused"); }`;
+        return route.fulfill({ response, headers, body: `${probe}\n${await response.text()}` });
+      });
+      const probed: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().startsWith("worker eval")) probed.push(message.text());
+      });
+      const dialogs: string[] = [];
+      page.on("dialog", (dialog) => {
+        dialogs.push(dialog.message());
+        void dialog.dismiss();
+      });
+      const workers: string[] = [];
+      page.on("worker", (worker) => workers.push(worker.url()));
+      const requested: string[] = [];
+      page.on("request", (request) => requested.push(request.url()));
+      const refused: string[] = [];
+      page.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) refused.push(message.text());
+      });
+      await page.goto("/library");
+      const title = await page.title();
+      // The policy is in force; checked from a timer, as Playwright's own calls are let through.
+      const evalAllowed = await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => {
+              try {
+                resolve(eval("true"));
+              } catch {
+                resolve(false);
+              }
+            });
+          }),
+      );
+      expect(evalAllowed).toBe(false);
+      refused.length = 0;
+
+      await chooseFile(page, SCRIPTED_PDF);
+
+      await expect(bookCard(page, "A PDF That Runs Scripts")).toBeVisible();
+      await expect(bookCard(page, "A PDF That Runs Scripts").locator("img")).toBeVisible();
+      expect(workers).toEqual([expect.stringContaining("pdf.worker")]);
+      expect(probed).toEqual(["worker eval refused"]);
+      expect(dialogs).toEqual([]);
+      expect(await page.title()).toBe(title);
+      expect(requested.filter((url) => /sandbox|quickjs/.test(url))).toEqual([]);
+      expect(refused).toEqual([]);
+    });
+  });
+});

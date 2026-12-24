@@ -351,7 +351,9 @@ for (const width of WIDTHS) {
         await expectPassesQualityChecks(page);
         await page.keyboard.press("Escape");
       } else {
-        await expect(page.getByRole("region", { name: "Drop .epub files here" })).toBeVisible();
+        await expect(
+          page.getByRole("region", { name: "Drop EPUB or PDF files here" }),
+        ).toBeVisible();
         await expectPassesQualityChecks(page);
         await addBooks.click();
       }

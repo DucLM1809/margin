@@ -10,7 +10,14 @@ import { API_BASE_PATH } from "./api";
 import type { DeviceId, EmailAddress } from "./api/auth";
 import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
-import { generatedCover, type Book, type BookStatus, type Chapter, type LastRead } from "./book";
+import { inspectPdf, isPdf, PdfRejection, type PdfFacts, type PdfRejectionCode } from "@margin/pdf";
+import {
+  generatedCover,
+  type Book,
+  type BookStatus,
+  type ContentsEntry,
+  type LastRead,
+} from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
 import type { BookLocation, InEpub, StoredEpub } from "./locations";
@@ -52,25 +59,27 @@ import { startSync, type SyncedChange, type SyncOutcome, type SyncStatus } from 
 import {
   bookFileKey,
   coverFileKey,
+  epubTextOf,
   FileStore,
   isDeleted,
   keepStorage,
   openDatabase,
   type BookRecord,
   type BookTextRecord,
+  type EpubTextRecord,
   type FieldChange,
-  isEpub,
   isHere,
   isListed,
+  isSupportedKind,
   type ReadingPositionRecord,
 } from "./storage";
 
 /**
- * Why a file did not become a Book: the EPUB's own problem, a file whose
+ * Why a file did not become a Book: the EPUB's or PDF's own problem, a file whose
  * content hash is already in the library, or something unforeseen, such as
  * the Device running out of space.
  */
-export type ImportFailure = EpubRejectionCode | "duplicate" | "unexpected";
+export type ImportFailure = EpubRejectionCode | PdfRejectionCode | "duplicate" | "unexpected";
 
 /** How one file's Import ended. */
 export type ImportOutcome =
@@ -80,7 +89,7 @@ export type ImportOutcome =
 /** One file in the import queue, and how far its Import has got. */
 export type QueuedImport = { id: string } & (
   | { file: string; status: "waiting" }
-  /** `fraction` is the share of its chapters read so far, from 0 to 1, in steps of 0.01. */
+  /** `fraction` is the share of its chapters (in a PDF, Pages) read so far, from 0 to 1, in steps of 0.01. */
   | { file: string; status: "reading"; fraction: number }
   | ImportOutcome
 );
@@ -102,7 +111,7 @@ export interface Library {
    */
   recent(): Promise<Book[]>;
   /**
-   * Add EPUB files to the import queue and wait for them. The queue imports one
+   * Add EPUB and PDF files to the import queue and wait for them. The queue imports one
    * file at a time, in the order queued, and one failure doesn't stop the rest.
    * Files queued while the queue is idle start a new list of imports.
    */
@@ -125,7 +134,7 @@ export interface Library {
    */
   remove(bookId: string): Promise<void>;
   /** A Book's table of contents with each chapter's start Page; none once it is removed. */
-  chapters(bookId: string): Promise<Chapter[]>;
+  chapters(bookId: string): Promise<ContentsEntry[]>;
   /**
    * Everything the Book detail page shows about a Book: its facts, Book status,
    * progress, contents, Highlight count and latest Highlights. Null when it is
@@ -328,6 +337,33 @@ export interface OpenLibraryOptions {
 const DEFAULT_NAME = "margin";
 const EPUB_TYPE = "application/epub+zip";
 
+type ImportedFacts = ({ kind: "epub" } & BookFacts) | ({ kind: "pdf" } & PdfFacts);
+
+async function inspectFile({
+  file,
+  onProgress,
+}: {
+  file: File;
+  onProgress: (fraction: number) => void;
+}): Promise<ImportedFacts> {
+  return (await isPdf(file))
+    ? { kind: "pdf", ...(await inspectPdf(file, { onProgress })) }
+    : { kind: "epub", ...(await inspectEpub(file, { onProgress })) };
+}
+
+function textRecordOf({ bookId, facts }: { bookId: string; facts: ImportedFacts }): BookTextRecord {
+  switch (facts.kind) {
+    case "epub":
+      return { bookId, kind: "epub", chapters: facts.chapters, positions: facts.positions };
+    case "pdf":
+      return { bookId, kind: "pdf", chapters: facts.chapters };
+    default: {
+      const _exhaustive: never = facts;
+      return _exhaustive;
+    }
+  }
+}
+
 export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Library> {
   const name = options.name ?? DEFAULT_NAME;
   const db = openDatabase(name);
@@ -426,11 +462,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     file: File;
     onProgress: (fraction: number) => void;
   }): Promise<ImportOutcome> {
-    let facts: BookFacts;
+    let facts: ImportedFacts;
     try {
-      facts = await inspectEpub(file, { onProgress });
+      facts = await inspectFile({ file, onProgress });
     } catch (error) {
-      if (error instanceof EpubRejection) {
+      if (error instanceof EpubRejection || error instanceof PdfRejection) {
         return { file: file.name, status: "failed", reason: error.code };
       }
       throw error;
@@ -462,10 +498,10 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     commit,
   }: {
     file: File;
-    facts: BookFacts;
+    facts: ImportedFacts;
     commit: () => Promise<T>;
   }): Promise<T> {
-    const bookKey = bookFileKey(facts.contentHash);
+    const bookKey = bookFileKey(facts);
     const coverKey = coverFileKey(facts.contentHash);
     try {
       await fileStore.write(bookKey, file);
@@ -485,7 +521,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
   }: {
     record: BookRecord;
     file: File;
-    facts: BookFacts;
+    facts: ImportedFacts;
   }): Promise<Book> {
     return storeFiles({
       file,
@@ -496,8 +532,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           const now = Date.now();
           const restored: BookRecord = {
             ...record,
-            // Its file, imported here, is an EPUB, whatever kind another Device said.
-            kind: "epub",
+            // Its file, imported here, says what it is, whatever kind another Device said.
+            kind: facts.kind,
             cover: facts.cover ? { kind: "image" } : generatedCover(facts.contentHash),
             coverType: facts.cover?.type ?? null,
             presence: { kind: "here" },
@@ -505,23 +541,19 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           };
           await db.books.put(restored);
           await db.outbox.add({ entity: "book", id: record.id, kind: "held", at: now });
-          await db.bookTexts.put({
-            bookId: record.id,
-            chapters: facts.chapters,
-            positions: facts.positions,
-          });
+          await db.bookTexts.put(textRecordOf({ bookId: record.id, facts }));
           return toBook({ record: restored, position: await db.readingPositions.get(record.id) });
         }),
     });
   }
 
-  async function addBook({ file, facts }: { file: File; facts: BookFacts }): Promise<Book> {
+  async function addBook({ file, facts }: { file: File; facts: ImportedFacts }): Promise<Book> {
     // Strictly increasing, so the order Books were added in is never a tie.
     const now = stamp();
     const record: BookRecord = {
       id: crypto.randomUUID(),
       contentHash: facts.contentHash,
-      kind: "epub",
+      kind: facts.kind,
       title: facts.title ?? titleFromFilename(file.name),
       author: facts.author,
       language: facts.language,
@@ -551,11 +583,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         db.transaction("rw", db.books, db.bookTexts, db.outbox, async () => {
           await db.books.add(record);
           await db.outbox.add({ entity: "book", id: record.id, kind: "put", at: now });
-          await db.bookTexts.add({
-            bookId: record.id,
-            chapters: facts.chapters,
-            positions: facts.positions,
-          });
+          await db.bookTexts.add(textRecordOf({ bookId: record.id, facts }));
         }),
     });
     return toBook({ record, position: undefined });
@@ -572,7 +600,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     at,
   }: {
     bookId: string;
-    text: BookTextRecord;
+    text: EpubTextRecord;
     cfi: string;
     at: number;
   }): Promise<void> {
@@ -595,7 +623,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     at,
   }: {
     bookId: string;
-    text: BookTextRecord;
+    text: EpubTextRecord;
     at: OpenAt;
   }): Promise<void> {
     switch (at.kind) {
@@ -702,7 +730,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async booksOnOtherDevices() {
       if (account.account().status !== "signed-in") return [];
       const listed = await listBooks(
-        (record) => isEpub(record) && !isHere(record) && record.onOtherDevices,
+        (record) => isSupportedKind(record.kind) && !isHere(record) && record.onOtherDevices,
       );
       return inAddedOrder(listed).map((book) => ({
         ...book,
@@ -757,7 +785,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         });
         if (!record) return false;
         await Promise.all([
-          fileStore.delete(bookFileKey(record.contentHash)),
+          fileStore.delete(bookFileKey(record)),
           fileStore.delete(coverFileKey(record.contentHash)),
         ]);
         return true;
@@ -813,22 +841,26 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || !isHere(record)) return;
+          // A PDF can't be shown yet, so asking to open it isn't opening it.
+          if (!record || !isHere(record) || record.kind === "pdf") return;
           await db.books.update(bookId, { lastOpenedAt: stamp() });
-          if (text) await moveReadingPosition({ bookId, text, at });
+          const epubText = epubTextOf(text);
+          if (epubText) await moveReadingPosition({ bookId, text: epubText, at });
         }),
       );
       if (at.kind === "chapter") sync.changed("soon");
-      const [record, text, position] = await Promise.all([
+      const [record, stored, position] = await Promise.all([
         db.books.get(bookId),
         db.bookTexts.get(bookId),
         db.readingPositions.get(bookId),
       ]);
+      const text = epubTextOf(stored);
       if (!record || !isListed(record)) return { status: "failed", reason: "not-found" };
       const book = toBook({ record, position });
       if (book.kind === "unsupported") return { status: "failed", reason: "unsupported", book };
+      if (book.kind === "pdf") return { status: "failed", reason: "no-pdf-reader", book };
       if (!text) return { status: "failed", reason: "not-found" };
-      const file = await fileStore.read(bookFileKey(record.contentHash), EPUB_TYPE);
+      const file = await fileStore.read(bookFileKey(record), EPUB_TYPE);
       if (!file) return { status: "failed", reason: "missing-file", book };
       return {
         status: "opened",
@@ -844,11 +876,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async recordPosition({ bookId, cfi, cause }) {
       const recorded = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.readingPositions, db.outbox, async () => {
-          const [record, text, saved] = await Promise.all([
+          const [record, stored, saved] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
             db.readingPositions.get(bookId),
           ]);
+          const text = epubTextOf(stored);
           if (!record || !isHere(record) || !text) return false;
           // Laying out again shows the Screen holding the saved position, which
           // may start earlier; keeping the saved CFI stops it drifting back.
@@ -878,10 +911,11 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async addBookmark({ bookId, cfi, text }) {
       const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.bookmarks, db.outbox, async () => {
-          const [record, bookText] = await Promise.all([
+          const [record, stored] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
+          const bookText = epubTextOf(stored);
           if (!record || !isHere(record) || !bookText) return null;
           const bookmark: InEpub<Bookmark> = {
             id: crypto.randomUUID(),
@@ -930,11 +964,12 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async addHighlight({ bookId, cfi, colour, text }) {
       const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.highlights, db.outbox, async () => {
-          const [record, bookText] = await Promise.all([
+          const [record, stored] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || !isHere(record)) return null;
+          if (!record || !isHere(record) || record.kind === "pdf") return null;
+          const bookText = epubTextOf(stored);
           const id = crypto.randomUUID();
           // randomUUID always makes one; the check gives it its type.
           if (!isHighlightId(id)) return null;
@@ -1136,9 +1171,10 @@ function placeHighlights({
   live: readonly StoredHighlight[];
   text: BookTextRecord | undefined;
 }): InEpub<PlacedHighlight>[] {
+  const epubText = epubTextOf(text);
   return live.map(({ highlight, keptPlace }) => ({
     ...highlight,
-    place: keptPlace ?? (text ? highlightPlace({ ...text, cfi: highlight.cfi }) : null),
+    place: keptPlace ?? (epubText ? highlightPlace({ ...epubText, cfi: highlight.cfi }) : null),
   }));
 }
 
@@ -1202,7 +1238,7 @@ function toBook({
   return {
     id,
     contentHash,
-    kind: isEpub(record) ? "epub" : "unsupported",
+    kind: isSupportedKind(record.kind) ? record.kind : "unsupported",
     title,
     author,
     language,
@@ -1271,5 +1307,5 @@ function statusAfter({ status, cause }: { status: BookStatus; cause: ScreenChang
 }
 
 function titleFromFilename(filename: string): string {
-  return filename.replace(/\.epub$/i, "").trim() || filename;
+  return filename.replace(/\.(epub|pdf)$/i, "").trim() || filename;
 }

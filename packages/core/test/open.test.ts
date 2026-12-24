@@ -41,7 +41,7 @@ describe("opening a Book", () => {
     const name = `test-${crypto.randomUUID()}`;
     const library = await freshLibrary(name);
     const book = await importOne(library, await fixture("h-g-wells_the-time-machine.epub"));
-    await (await FileStore.open(name)).delete(bookFileKey(book.contentHash));
+    await (await FileStore.open(name)).delete(bookFileKey(book));
 
     expect(await library.open(book.id)).toEqual({
       status: "failed",

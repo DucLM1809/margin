@@ -80,7 +80,7 @@ test(
     );
 
     await expect(section(page, "Your notes")).toContainText(
-      "Books stay on this device. Works with DRM-free EPUB 2 and EPUB 3.",
+      "Books stay on this device. Works with DRM-free EPUB 2, EPUB 3 and PDF files.",
     );
     await expect(
       page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }),

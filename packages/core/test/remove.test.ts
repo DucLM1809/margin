@@ -65,10 +65,10 @@ describe("Remove", () => {
 
     await library.remove(book.id);
 
-    expect(await isStored({ name, key: bookFileKey(book.contentHash) })).toBe(false);
+    expect(await isStored({ name, key: bookFileKey(book) })).toBe(false);
     expect(await isStored({ name, key: coverFileKey(book.contentHash) })).toBe(false);
     expect(await library.cover(book.id)).toBeNull();
-    expect(await isStored({ name, key: bookFileKey(other.contentHash) })).toBe(true);
+    expect(await isStored({ name, key: bookFileKey(other) })).toBe(true);
   });
 
   it("keeps the Book's Bookmarks", async () => {
@@ -156,7 +156,7 @@ describe("importing a removed Book's file again", () => {
 
     await library.import([file]);
 
-    expect(await isStored({ name, key: bookFileKey(book.contentHash) })).toBe(true);
+    expect(await isStored({ name, key: bookFileKey(book) })).toBe(true);
     expect(await library.cover(book.id)).not.toBeNull();
     await openOne(library, book.id);
   });
