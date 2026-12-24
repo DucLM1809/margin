@@ -302,10 +302,9 @@ export const TYPEFACES = ["literata", "source-serif", "atkinson"] as const;
 
 /**
  * How a Page turn looks, as it syncs: the reader's engine (@margin/epub) owns
- * the styles, which the API doesn't load; a Library test checks the two agree,
- * but for Curl, which the API takes before the engine shows it (#164).
+ * the styles, which the API doesn't load; a Library test checks the two agree.
  */
-export const SYNCED_PAGE_TURN_STYLES = ["fade", "none", "curl"] as const;
+export const SYNCED_PAGE_TURN_STYLES = ["curl", "fade", "none"] as const;
 
 /**
  * The shared Reading settings, each with its value as a Device changed it:

@@ -402,6 +402,7 @@ export const en = {
   "settings.margins.normal": "Normal",
   "settings.margins.wide": "Wide",
   "settings.pageTurn": "Page turn",
+  "settings.pageTurn.curl": "Curl",
   "settings.pageTurn.fade": "Fade",
   "settings.pageTurn.none": "None",
   "settings.pageTurn.reducedMotion":

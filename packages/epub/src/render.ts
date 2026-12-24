@@ -100,8 +100,8 @@ export interface Relocation {
   atEnd: boolean;
 }
 
-/** How a Page turn looks: a short fade (FADE_DURATION), or none. */
-export const PAGE_TURN_STYLES = ["fade", "none"] as const;
+/** How a Page turn looks: the page curling over like paper, a short fade (FADE_DURATION), or none. */
+export const PAGE_TURN_STYLES = ["curl", "fade", "none"] as const;
 export type PageTurnStyle = (typeof PAGE_TURN_STYLES)[number];
 
 /** How a Book's text looks: the Reading settings, as CSS values. */
