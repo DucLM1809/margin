@@ -97,7 +97,7 @@ describe("Sync between two Devices on one Account", () => {
     await importOne(phone.library, file);
     await syncAll(laptop, phone);
     const onPhone = await onlyBook(phone.library);
-    const chapters = await laptop.library.chapters(onLaptop.id);
+    const { chapters } = await openOne(laptop.library, onLaptop.id);
     const cfi = chapters[3]?.start ?? "";
 
     await laptop.library.recordPosition({ bookId: onLaptop.id, cfi, cause: "page-turn" });
@@ -1382,38 +1382,119 @@ describe("A Book's kind", () => {
   });
 });
 
+describe("A PDF Book on two Devices", () => {
+  it("imported on one is Not on this Device on the other until its file is imported there", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = await fixture("text-with-outline.pdf");
+    const onLaptop = await importOne(laptop.library, file);
+    await laptop.library.setFavorite({ bookId: onLaptop.id, favorite: true });
+    await syncAll(laptop, phone);
+
+    expect(await phone.library.books()).toEqual([]);
+    expect(await phone.library.booksOnOtherDevices()).toMatchObject([
+      {
+        id: onLaptop.id,
+        kind: "pdf",
+        title: "Frankenstein: Letters and Two Chapters",
+        author: "Mary Shelley",
+        pageCount: 15,
+        favorite: true,
+        cover: { kind: "generated" },
+      },
+    ]);
+
+    const onPhone = await importOne(phone.library, file);
+    await syncAll(phone, laptop);
+
+    expect(onPhone).toMatchObject({ id: onLaptop.id, kind: "pdf", favorite: true });
+    expect(await phone.library.booksOnOtherDevices()).toEqual([]);
+    expect((await onlyBook(laptop.library)).id).toBe(onLaptop.id);
+  });
+
+  it("Removed on one is listed there among the Books on other Devices", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = await fixture("text-without-outline.pdf");
+    const book = await importOne(laptop.library, file);
+    await syncAll(laptop, phone);
+    await importOne(phone.library, file);
+    await syncAll(phone, laptop);
+
+    await laptop.library.remove(book.id);
+    await syncAll(laptop, phone);
+
+    expect(await laptop.library.books()).toEqual([]);
+    expect(await laptop.library.booksOnOtherDevices()).toMatchObject([{ id: book.id }]);
+    expect((await onlyBook(phone.library)).id).toBe(book.id);
+  });
+
+  it("imported before signing in reaches the Account", async () => {
+    const email = newAddress();
+    const laptop = await freshDevice();
+    await importOne(laptop.library, await fixture("text-without-outline.pdf"));
+
+    await signIn(laptop.library, email);
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+
+    expect((await (await laterDevice(email)).pull()).books).toMatchObject([
+      { kind: "pdf", title: "text-without-outline", pageCount: 3 },
+    ]);
+  });
+});
+
+/**
+ * Have a Device's pulls bring PDF Books as `djvu`, as a later API would: this
+ * API takes only the kinds this version knows, so none can be stored on it.
+ */
+function relabelPulledPdfs({ apiBase }: TestDevice): void {
+  const send = window.fetch.bind(window);
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const response = await send(input, init);
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    const isPull =
+      url.pathname === `${apiBase}${SYNC_PATH}` &&
+      (input instanceof Request ? input.method : (init?.method ?? "GET")) === "GET";
+    if (!isPull || !response.ok) return response;
+    const page = PullResponse.parse(await response.json());
+    return Response.json({
+      ...page,
+      books: page.books.map((book) => (book.kind === "pdf" ? { ...book, kind: "djvu" } : book)),
+    });
+  });
+}
+
 describe("A Book of a kind this version can't open", () => {
-  async function pdfFromLaterVersion() {
+  async function bookFromLaterVersion() {
     const email = newAddress();
     const phone = await freshDevice();
+    relabelPulledPdfs(phone);
     await signIn(phone.library, email);
     const later = await laterDevice(email);
-    const pdf = {
+    const sent = {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse("f".repeat(64)),
       kind: "pdf" as const,
-      title: "A PDF",
+      title: "A Later Book",
       author: "Ann Author",
       language: null,
       chapterCount: 0,
       pageCount: 40,
       addedAt: Date.now(),
     };
-    await later.push({ books: [pdf], booksOnDevice: [{ bookId: pdf.id, held: true }] });
+    await later.push({ books: [sent], booksOnDevice: [{ bookId: sent.id, held: true }] });
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
-    return { phone, later, pdf };
+    return { phone, later, sent };
   }
 
   it("is listed in the library with its title, author and Generated cover, not among the Books on other Devices", async () => {
-    const { phone, pdf } = await pdfFromLaterVersion();
+    const { phone, sent } = await bookFromLaterVersion();
 
     const [listed, ...others] = await phone.library.books();
 
     expect(others).toEqual([]);
     expect(listed).toMatchObject({
-      id: pdf.id,
+      id: sent.id,
       kind: "unsupported",
-      title: "A PDF",
+      title: "A Later Book",
       author: "Ann Author",
       cover: { kind: "generated" },
     });
@@ -1421,16 +1502,16 @@ describe("A Book of a kind this version can't open", () => {
   });
 
   it("can be made a Favorite and marked Finished, and the API keeps its kind", async () => {
-    const { phone, later, pdf } = await pdfFromLaterVersion();
+    const { phone, later, sent } = await bookFromLaterVersion();
 
-    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
-    await phone.library.markFinished(pdf.id);
+    await phone.library.setFavorite({ bookId: sent.id, favorite: true });
+    await phone.library.markFinished(sent.id);
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
 
     expect(await onlyBook(phone.library)).toMatchObject({ favorite: true, status: "FINISHED" });
     expect((await later.pull()).books).toMatchObject([
       {
-        id: pdf.id,
+        id: sent.id,
         kind: "pdf",
         favorite: { value: true },
         status: { value: { status: "FINISHED" } },
@@ -1439,10 +1520,10 @@ describe("A Book of a kind this version can't open", () => {
   });
 
   it("can be Removed here, leaving it as it was on the API", async () => {
-    const { phone, later, pdf } = await pdfFromLaterVersion();
+    const { phone, later, sent } = await bookFromLaterVersion();
     const before = await later.pull();
 
-    await phone.library.remove(pdf.id);
+    await phone.library.remove(sent.id);
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
 
     expect(await phone.library.books()).toEqual([]);
@@ -1451,8 +1532,8 @@ describe("A Book of a kind this version can't open", () => {
   });
 
   it("Removed here, isn't sent to an Account this Device signs in to later", async () => {
-    const { phone, pdf } = await pdfFromLaterVersion();
-    await phone.library.remove(pdf.id);
+    const { phone, sent } = await bookFromLaterVersion();
+    await phone.library.remove(sent.id);
     await phone.library.signOut();
 
     const second = newAddress();
@@ -1463,12 +1544,12 @@ describe("A Book of a kind this version can't open", () => {
   });
 
   it("made a Favorite after signing in to another Account, isn't sent to that Account", async () => {
-    const { phone, pdf } = await pdfFromLaterVersion();
+    const { phone, sent } = await bookFromLaterVersion();
     await phone.library.signOut();
     const second = newAddress();
     await signIn(phone.library, second);
 
-    await phone.library.setFavorite({ bookId: pdf.id, favorite: true });
+    await phone.library.setFavorite({ bookId: sent.id, favorite: true });
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
 
     expect((await (await laterDevice(second)).pull()).books).toEqual([]);
@@ -1485,7 +1566,7 @@ describe("A Book of a kind this version can't open", () => {
       id: crypto.randomUUID(),
       contentHash: ContentHash.parse(contentHash),
       kind: "pdf" as const,
-      title: "A PDF",
+      title: "A Later Book",
       author: null,
       language: null,
       chapterCount: 0,
@@ -1502,15 +1583,15 @@ describe("A Book of a kind this version can't open", () => {
   });
 
   it("won't open, saying Margin needs updating, and shows on its Book detail page", async () => {
-    const { phone, pdf } = await pdfFromLaterVersion();
+    const { phone, sent } = await bookFromLaterVersion();
     const book = await onlyBook(phone.library);
 
-    expect(await phone.library.open(pdf.id)).toEqual({
+    expect(await phone.library.open(sent.id)).toEqual({
       status: "failed",
       reason: "unsupported",
       book,
     });
-    expect(await phone.library.bookDetail(pdf.id)).toMatchObject({ book, chapters: [] });
+    expect(await phone.library.bookDetail(sent.id)).toMatchObject({ book, chapters: [] });
   });
 });
 

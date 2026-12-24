@@ -8,7 +8,7 @@ import {
 } from "@margin/epub";
 
 export type { ScreenChange };
-import type { Book, Chapter, EpubBook, ReadingProgress, UnsupportedBook } from "./book";
+import type { Book, Chapter, EpubBook, PdfBook, ReadingProgress, UnsupportedBook } from "./book";
 import type { HighlightPlace } from "./highlights";
 import type { InEpub, TextRange } from "./locations";
 
@@ -78,6 +78,9 @@ export type OpenFailure =
   | { status: "failed"; reason: "not-found" }
   /** The Book's file is no longer on this Device. */
   | { status: "failed"; reason: "missing-file"; book: Book }
+  // shortcut: PDF Books import before Margin can show them; drop this reason once the PDF reader ships (#157).
+  /** The Book is a PDF, which this version imports but can't show yet. */
+  | { status: "failed"; reason: "no-pdf-reader"; book: PdfBook }
   /** The Book is of a kind this version of Margin can't open: it needs updating. */
   | { status: "failed"; reason: "unsupported"; book: UnsupportedBook };
 

@@ -47,6 +47,7 @@ export default defineConfig(async () => {
         "@margin/epub > foliate-js/epub.js",
         "@margin/epub > foliate-js/epubcfi.js",
         "@margin/epub > foliate-js/vendor/zip.js",
+        "@margin/pdf > pdfjs-dist",
       ],
     },
     // Each Device of test/support/devices.ts reaches the API at its own path.

@@ -13,6 +13,7 @@ export type {
   BookCover,
   BookStatus,
   Chapter,
+  ContentsEntry,
   CoverColour,
   LastRead,
   ReadingProgress,

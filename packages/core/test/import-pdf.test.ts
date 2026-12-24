@@ -1,0 +1,211 @@
+import { assert, describe, expect, it } from "vitest";
+import { buildEpub } from "./epub-builder";
+import { fixture, type FixtureName } from "./fixtures";
+import { freshLibrary, importOne } from "./library-helper";
+
+// Worked out apart from Margin's code: metadata, outline, Page counts and which
+// Pages have text with pypdf, content hashes with `shasum -a 256` (see
+// fixtures/pdf/README.md).
+const FIXTURES: {
+  name: FixtureName;
+  title: string;
+  author: string | null;
+  language: string | null;
+  pageCount: number;
+  contentHash: string;
+  /** Each outline entry, indented by depth: its Page and title. */
+  outline: string[];
+}[] = [
+  {
+    name: "text-with-outline.pdf",
+    title: "Frankenstein: Letters and Two Chapters",
+    author: "Mary Shelley",
+    language: "en-GB",
+    pageCount: 15,
+    contentHash: "25a0ec515d5fb184ef3ed9141ea362a462ef3f50e1924666aa81e1169efa03a1",
+    outline: [
+      "1 Title page",
+      "2 Letters",
+      "  2 Letter 1",
+      "  5 Letter 2",
+      "8 Chapter 1",
+      "12 Chapter 2",
+    ],
+  },
+  {
+    // No metadata: named after its file.
+    name: "text-without-outline.pdf",
+    title: "text-without-outline",
+    author: null,
+    language: null,
+    pageCount: 3,
+    contentHash: "1654f4a55d2526b6f54a481bfd469fd56b59d35b2e59d1849c8e47437d131396",
+    outline: [],
+  },
+  {
+    // Half its Pages are pictures: not more than half, so it is accepted.
+    name: "partly-scanned.pdf",
+    title: "Partly Scanned",
+    author: "Mary Shelley",
+    language: null,
+    pageCount: 4,
+    contentHash: "f8bb38856ea95436cd5e66a2697c267675aadc0b31dc2020c556c11d04831f19",
+    outline: [],
+  },
+  {
+    // Its text is readable only through one of pdf.js's own character maps.
+    name: "synthetic/japanese.pdf",
+    title: "吾輩は猫である",
+    author: "夏目漱石",
+    language: null,
+    pageCount: 1,
+    contentHash: "f002160ffb094367d35e8ee628848951c941bd1440ba2d6e23c10b3a8c932acf",
+    outline: [],
+  },
+];
+
+describe("Importing a PDF", () => {
+  it.each(FIXTURES)("$name becomes a New PDF Book with its facts", async (expected) => {
+    const library = await freshLibrary();
+
+    const book = await importOne(library, await fixture(expected.name));
+
+    expect(book).toMatchObject({
+      kind: "pdf",
+      title: expected.title,
+      author: expected.author,
+      language: expected.language,
+      chapterCount: expected.outline.length,
+      pageCount: expected.pageCount,
+      contentHash: expected.contentHash,
+      status: "NEW",
+      cover: { kind: "image" },
+      progress: null,
+    });
+    expect(await library.books()).toEqual([book]);
+    const chapters = await library.chapters(book.id);
+    expect(
+      chapters.map(({ title, depth, page }) => `${"  ".repeat(depth)}${page} ${title}`),
+    ).toEqual(expected.outline);
+    expect((await library.bookDetail(book.id))?.chapters).toEqual(chapters);
+  });
+
+  it("draws its first Page as its cover, in the page's shape", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, await fixture("text-with-outline.pdf"));
+
+    const cover = await library.cover(book.id);
+
+    assert(cover, "expected a cover image");
+    expect(cover.type).toBe("image/jpeg");
+    const bitmap = await createImageBitmap(cover);
+    // The fixture's pages are A5.
+    expect(bitmap.width / bitmap.height).toBeCloseTo(148 / 210, 2);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d");
+    assert(context, "expected a 2d context");
+    context.drawImage(bitmap, 0, 0);
+    // Its title page is dark green, not a blank sheet.
+    const [red = 255, green = 0, blue = 255] = context.getImageData(5, 5, 1, 1).data;
+    expect(red).toBeLessThan(60);
+    expect(green).toBeGreaterThan(red);
+    expect(blue).toBeLessThan(80);
+  });
+
+  it("reports how far through its Pages it has read", async () => {
+    const library = await freshLibrary();
+    const fractions: number[] = [];
+    library.onImportsChange(([item]) => {
+      if (item?.status === "reading") fractions.push(item.fraction);
+    });
+
+    await importOne(library, await fixture("text-with-outline.pdf"));
+
+    expect(fractions.length).toBeGreaterThan(2);
+    expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
+    expect(fractions.at(-1)).toBe(1);
+  });
+
+  it.each([
+    ["mostly-scanned.pdf", "scanned"],
+    ["locked.pdf", "locked"],
+  ] as const)("fails for %s: %s", async (name, reason) => {
+    const library = await freshLibrary();
+
+    expect(await library.import([await fixture(name)])).toEqual([
+      { file: name, status: "failed", reason },
+    ]);
+    expect(await library.books()).toEqual([]);
+  });
+
+  it("fails as damaged for a PDF that can't be read, and goes on with the queue", async () => {
+    const library = await freshLibrary();
+    const broken = new File(["%PDF-1.7\nnothing a PDF needs"], "broken.pdf");
+
+    const outcomes = await library.import([broken, await fixture("text-without-outline.pdf")]);
+
+    expect(outcomes).toMatchObject([
+      { file: "broken.pdf", status: "failed", reason: "damaged" },
+      { status: "added" },
+    ]);
+  });
+
+  it("fails as a duplicate for a PDF already in the library, whatever its name", async () => {
+    const library = await freshLibrary();
+    const file = await fixture("text-without-outline.pdf");
+    await importOne(library, file);
+
+    expect(await library.import([new File([file], "copy.pdf")])).toEqual([
+      { file: "copy.pdf", status: "failed", reason: "duplicate" },
+    ]);
+  });
+
+  it("goes by the file's bytes, not its name", async () => {
+    const library = await freshLibrary();
+    const pdf = new File([await fixture("text-with-outline.pdf")], "really-a-pdf.epub");
+    const epub = new File(
+      [buildEpub({ title: "Really an EPUB", chapters: [{ title: "One", body: "<p>Text</p>" }] })],
+      "really-an-epub.pdf",
+    );
+
+    expect(await library.import([pdf, epub])).toMatchObject([
+      { status: "added", book: { kind: "pdf" } },
+      { status: "added", book: { kind: "epub" } },
+    ]);
+  });
+});
+
+describe("A PDF Book in the library", () => {
+  it("comes back with its Favorite and cover when Removed and imported again", async () => {
+    const library = await freshLibrary();
+    const file = await fixture("text-with-outline.pdf");
+    const book = await importOne(library, file);
+    await library.setFavorite({ bookId: book.id, favorite: true });
+    await library.remove(book.id);
+    expect(await library.books()).toEqual([]);
+    expect(await library.cover(book.id)).toBeNull();
+
+    const back = await importOne(library, file);
+
+    expect(back).toEqual({ ...book, favorite: true });
+    expect(await library.cover(book.id)).not.toBeNull();
+    expect(await library.chapters(book.id)).toHaveLength(6);
+  });
+
+  it("can't be opened yet, and trying doesn't count as reading it", async () => {
+    const library = await freshLibrary();
+    const book = await importOne(library, await fixture("text-with-outline.pdf"));
+
+    expect(await library.open(book.id)).toEqual({
+      status: "failed",
+      reason: "no-pdf-reader",
+      book,
+    });
+    expect(await library.open(book.id, { kind: "chapter", chapter: 5 })).toMatchObject({
+      reason: "no-pdf-reader",
+    });
+
+    expect(await library.recent()).toEqual([]);
+    expect(await library.books()).toEqual([book]);
+  });
+});

@@ -1,4 +1,4 @@
-import type { Book, Chapter } from "./book";
+import type { Book, ContentsEntry } from "./book";
 import type { PlacedHighlight } from "./highlights";
 
 /** How many of its latest Highlights the Book detail page shows. */
@@ -9,7 +9,7 @@ export interface BookDetail {
   /** Its facts, Book status and progress. */
   book: Book;
   /** Its table of contents, each chapter with its start Page. */
-  chapters: Chapter[];
+  chapters: ContentsEntry[];
   /** How many Highlights it has. */
   highlightCount: number;
   /** Its latest Highlights, with their Notes: the newest first, at most LATEST_HIGHLIGHTS. */

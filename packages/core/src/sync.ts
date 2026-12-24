@@ -47,8 +47,8 @@ import {
 import {
   changeBookId,
   isDeleted,
-  isEpub,
   isHere,
+  isSupported,
   tablesNamingBooks,
   type BookField,
   type BookmarkRecord,
@@ -792,7 +792,7 @@ async function requestOf({
       const stored = await db.books.get(entry.id);
       // A Book this version can't open came from the Account's API, which knows it:
       // only its change goes, so it never reaches another Account.
-      const book = stored && !isEpub(stored) ? stored : await withBook(entry.id);
+      const book = stored && !isSupported(stored) ? stored : await withBook(entry.id);
       if (!book || entry.kind === "put" || entry.kind === "held") return request;
       const change = bookChangeOf({ book, field: entry.kind });
       if (change) request.bookChanges.push(change);

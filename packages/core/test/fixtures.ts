@@ -1,4 +1,4 @@
-// Real EPUBs from fixtures/epub (see its README for sources and licences).
+// Real EPUBs from fixtures/epub, and PDFs from fixtures/pdf (see their READMEs for sources and licences).
 import studyInScarlet from "../../../fixtures/epub/arthur-conan-doyle_a-study-in-scarlet.epub?url";
 import gutenbergSherlockHolmes from "../../../fixtures/epub/gutenberg-1661_the-adventures-of-sherlock-holmes.epub?url";
 import gutenbergFrankenstein from "../../../fixtures/epub/gutenberg-84_frankenstein.epub?url";
@@ -16,6 +16,12 @@ import fixedLayout from "../../../fixtures/epub/synthetic/fixed-layout.epub?url"
 import noCoverRenamedCopy from "../../../fixtures/epub/synthetic/no-cover-renamed-copy.epub?url";
 import noCover from "../../../fixtures/epub/synthetic/no-cover.epub?url";
 import notAnEpub from "../../../fixtures/epub/synthetic/not-an-epub.txt?url";
+import lockedPdf from "../../../fixtures/pdf/locked.pdf?url";
+import mostlyScannedPdf from "../../../fixtures/pdf/mostly-scanned.pdf?url";
+import partlyScannedPdf from "../../../fixtures/pdf/partly-scanned.pdf?url";
+import japanesePdf from "../../../fixtures/pdf/synthetic/japanese.pdf?url";
+import textWithOutlinePdf from "../../../fixtures/pdf/text-with-outline.pdf?url";
+import textWithoutOutlinePdf from "../../../fixtures/pdf/text-without-outline.pdf?url";
 
 const urls = {
   "arthur-conan-doyle_a-study-in-scarlet.epub": studyInScarlet,
@@ -34,7 +40,15 @@ const urls = {
   "synthetic/no-cover-renamed-copy.epub": noCoverRenamedCopy,
   "synthetic/no-cover.epub": noCover,
   "synthetic/not-an-epub.txt": notAnEpub,
+  "locked.pdf": lockedPdf,
+  "mostly-scanned.pdf": mostlyScannedPdf,
+  "partly-scanned.pdf": partlyScannedPdf,
+  "synthetic/japanese.pdf": japanesePdf,
+  "text-with-outline.pdf": textWithOutlinePdf,
+  "text-without-outline.pdf": textWithoutOutlinePdf,
 } as const;
+
+const TYPES: Record<string, string> = { epub: "application/epub+zip", pdf: "application/pdf" };
 
 export type FixtureName = keyof typeof urls;
 
@@ -43,6 +57,6 @@ export async function fixture(name: FixtureName): Promise<File> {
   const response = await fetch(urls[name]);
   if (!response.ok) throw new Error(`Fixture ${name}: ${response.status}`);
   const filename = name.split("/").at(-1) ?? name;
-  const type = filename.endsWith(".epub") ? "application/epub+zip" : "text/plain";
+  const type = TYPES[filename.split(".").at(-1) ?? ""] ?? "text/plain";
   return new File([await response.blob()], filename, { type });
 }

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@margin/epub": "workspace:*",
+    "@margin/pdf": "workspace:*",
     "dexie": "4.4.7",
     "zod": "4.6.7"
   },

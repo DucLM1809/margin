@@ -209,12 +209,11 @@ describe("opening a Book somewhere other than its Reading position", () => {
   it("opens at a chapter's start, saved as the Reading position, without changing Book status", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
-    const { chapters } = await detailOf(library, book.id);
 
     const outcome = await library.open(book.id, { kind: "chapter", chapter: 2 });
 
     if (outcome.status !== "opened") throw new Error("Not opened");
-    expect(outcome.reading.position).toBe(chapters[1]?.start);
+    expect(outcome.reading.position).toBe(outcome.reading.chapters[1]?.start);
     expect(outcome.reading.opening).toEqual({ chapter: 2, page: 4, fraction: 3 / 6 });
     const detail = await detailOf(library, book.id);
     expect(detail.book.status).toBe("NEW");
