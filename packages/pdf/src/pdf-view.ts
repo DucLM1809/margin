@@ -148,8 +148,8 @@ export async function viewPdf({
     const [first = 1] = shown;
     screen.style.gridTemplateColumns = `repeat(${fit.perScreen}, minmax(0, 1fr))`;
     screen.replaceChildren(...shown.map((number) => sheetOf(number).element));
-    // Other Pages start whole; the same ones (resized, or followed to) keep their zoom.
-    if (shown.join() === showing.join()) zoom.relayout();
+    // Pages turned or jumped to start whole; the same ones, resized or followed to, keep their zoom.
+    if (cause === "layout" && shown.join() === showing.join()) zoom.relayout();
     else zoom.reset();
     showing = shown;
     onRelocate({ page: first, cause, atEnd: shown.includes(pdf.numPages) });

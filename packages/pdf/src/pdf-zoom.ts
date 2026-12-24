@@ -112,14 +112,14 @@ function axesOf({ frame, screen }: { frame: HTMLElement; screen: HTMLElement }):
   y: Axis;
 } {
   const pages = [...screen.querySelectorAll("canvas")].map((canvas) => {
-    const slot = canvas.offsetParent;
-    const [left, top] = slot instanceof HTMLElement ? [slot.offsetLeft, slot.offsetTop] : [0, 0];
-    return {
-      left: left + canvas.offsetLeft,
-      top: top + canvas.offsetTop,
-      right: left + canvas.offsetLeft + canvas.offsetWidth,
-      bottom: top + canvas.offsetTop + canvas.offsetHeight,
-    };
+    let [left, top] = [0, 0];
+    let within: Element | null = canvas;
+    while (within instanceof HTMLElement && within !== screen) {
+      left += within.offsetLeft;
+      top += within.offsetTop;
+      within = within.offsetParent;
+    }
+    return { left, top, right: left + canvas.offsetWidth, bottom: top + canvas.offsetHeight };
   });
   const left = Math.min(...pages.map((page) => page.left));
   const top = Math.min(...pages.map((page) => page.top));
