@@ -1267,8 +1267,6 @@ describe("The Curl page-turn style", () => {
 });
 
 describe("A page-turn style this Device doesn't know", () => {
-  // The API takes only styles it knows, and this Device knows them all: a later
-  // API's style is written into the pull on its way here.
   const realFetch = window.fetch.bind(window);
   afterEach(() => {
     window.fetch = realFetch;
@@ -1286,6 +1284,7 @@ describe("A page-turn style this Device doesn't know", () => {
         { setting: "theme", value: "night", updatedAt },
       ],
     });
+    // The API refuses a style it doesn't know: write a later API's into the pull.
     window.fetch = async (...request) => {
       const response = await realFetch(...request);
       const body = await response.text();

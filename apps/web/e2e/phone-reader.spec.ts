@@ -233,7 +233,7 @@ test.describe("with reduced motion", () => {
     await choose(page, { setting: "Page turn", option: "None" });
     await page.keyboard.press("Escape");
     await expect(textAndTheme(page)).toBeHidden();
-    // The Screen changes at once. Two Screens, as a phone's Screen may hold less than a Page.
+    // Two Screens, as a phone's Screen may hold less than a Page.
     for (let turn = 0; turn < 2; turn++) {
       await page.getByRole("button", { name: "Next screen" }).click();
       expect(

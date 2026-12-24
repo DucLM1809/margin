@@ -7,11 +7,9 @@ import { choose } from "./reading-controls";
 import { footer } from "./reader-page";
 import { firstVisibleLine, lineAfterTurn } from "./visible-lines";
 
-// The Curl page-turn style (#164), on the numbered-lines Book: which line a
-// Screen starts with says exactly where a Page turn landed.
+// On the numbered-lines Book: the line a Screen starts with says exactly where a turn landed.
 
 const pageTurn = (page: Page) => page.getByRole("group", { name: "Page turn" });
-/** What draws the paper while a page curls over; there only then. */
 const curlLayer = (page: Page) => page.locator("canvas[data-page-curl]");
 
 const openSettings = (page: Page) =>
@@ -24,7 +22,6 @@ async function chooseInReader(page: Page, option: "Curl" | "Fade" | "None") {
   await expect(page.getByRole("dialog", { name: "Text and theme" })).toBeHidden();
 }
 
-/** Count the curls played from now on; returns a function reading the count. */
 async function countCurls(page: Page) {
   await page.evaluate(() => {
     const root = document.documentElement;
@@ -45,7 +42,6 @@ async function rest(page: Page) {
   await page.waitForTimeout(500);
 }
 
-/** Turn once by key or by tapping the page's edge, and give the line the new Screen starts with. */
 async function turn(page: Page, how: "ArrowRight" | "ArrowLeft" | "tap") {
   const before = await firstVisibleLine(page);
   if (how === "tap") await page.getByRole("button", { name: "Next screen" }).first().click();

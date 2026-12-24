@@ -437,7 +437,6 @@ export async function showBook({
   let drawn: { id: string; range: Range }[] = [];
   const drawnOn = new WeakMap<Overlayer, { id: string; range: Range }[]>();
 
-  /** Draw the Highlights in a section, in place of those drawn on its Overlayer before. */
   function drawHighlights({
     overlayer,
     doc,
@@ -482,11 +481,9 @@ export async function showBook({
     drawAll({ overlayer, doc: detail.doc, index: detail.index });
   }
 
-  // While the page-turn style is Curl.
   let curl: Curl | null = null;
   let look: CurlLook = { css: ["", ""], paper: style.paper, tone: style.tone };
 
-  /** Highlights on the copies of the Book a curl shows, as on the Book itself. */
   function attachTwinOverlayer(event: Event) {
     const detail = detailOf(event);
     if (!isOverlayerRequest(detail)) return;
@@ -504,7 +501,6 @@ export async function showBook({
     }
   }
 
-  /** Give the paginator the style's look, and start or stop the curl with its page-turn style. */
   function applyStyle(fontFaces: string) {
     look = { css: readingCss({ style, fontFaces }), paper: style.paper, tone: style.tone };
     paginator.setStyles(look.css);
@@ -553,7 +549,7 @@ export async function showBook({
   let waiting = 0;
   const move = ({ cause, go }: { cause: ScreenChange; go: () => Promise<void> }) => {
     // Nobody waits for a page still curling over.
-    curl?.finish();
+    curl?.hurry();
     waiting++;
     moves = moves
       .then(async () => {
@@ -609,9 +605,9 @@ export async function showBook({
     style = next;
     const section = currentSection();
     if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
+    curl?.hurry();
     // foliate-js lays the section out again and goes back to the Screen
     // holding the character the last Screen started with.
-    curl?.finish();
     applyStyle(fontFaces);
     fitLayout({ paginator, container, style });
   };

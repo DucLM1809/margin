@@ -7,34 +7,25 @@ import type { Point } from "./overlay";
 // text stays live DOM; a canvas over it draws only the paper's back and the
 // shadows. Twins run no script and take no input (ADR-0003, ADR-0004).
 
-/** How long an animated curl takes (ms). */
 const CURL_DURATION = 380;
 
-/** How long the reader rests on a Screen before the twins are made ready for the next (ms). */
-const PREPARE_DELAY = 100;
+const REST_BEFORE_PREPARING = 100;
 
 export type TurnDirection = "forward" | "back";
 
-/** How the twins must look: as the Book itself does. */
 export interface CurlLook {
-  /** The stylesheets around each section's own CSS. A new array each time they change. */
+  /** A new array each time it changes: twins compare it by identity. */
   css: [before: string, after: string];
-  /** CSS colour of the page. */
   paper: string;
   tone: "light" | "dark";
 }
 
 export interface Curl {
-  /**
-   * Turn with a curl: `go` makes the Page turn itself, once the curl covers
-   * it. False, having done nothing, when the next Screen isn't ready to show.
-   */
+  /** False, having done nothing, when the Screen turned to isn't ready to show. */
   turn(turn: { direction: TurnDirection; go: () => Promise<void> }): Promise<boolean>;
-  /** End a curl under way at once; its Page turn still happens. */
-  finish(): void;
-  /** Make the twins ready for the next Page turn, once the reader rests. */
+  /** Ends the animation under way; its Page turn still happens. */
+  hurry(): void;
   prepare(): void;
-  /** The paginators showing copies of the Book. */
   twins(): readonly Paginator[];
   destroy(): void;
 }
@@ -47,8 +38,7 @@ interface Spot {
 
 interface Twin {
   paginator: Paginator;
-  /** The stylesheets it was last laid out with. */
-  css: CurlLook["css"] | null;
+  laidOutWith: CurlLook["css"] | null;
 }
 
 export function createCurl({
@@ -60,19 +50,15 @@ export function createCurl({
   onOverlayer,
 }: {
   container: HTMLElement;
-  /** The paginator holding the Book. */
   book: Paginator;
   sections: Section[];
   look: () => CurlLook;
-  /** Lay a paginator out as the Book is: its columns and margins. */
   fit: (paginator: Paginator) => void;
-  /** Handles a twin's `create-overlayer` event. */
   onOverlayer: (event: Event) => void;
 }): Curl {
   let twins: Twin[] = [];
   let lastDirection: TurnDirection = "forward";
   let preparing = false;
-  /** Whether the Book moved or changed its look while the twins were being made ready. */
   let outdated = false;
   let turning = false;
   let destroyed = false;
@@ -113,7 +99,7 @@ export function createCurl({
     paginator.addEventListener("create-overlayer", onOverlayer);
     container.append(paginator);
     paginator.open({ sections });
-    return { paginator, css: null };
+    return { paginator, laidOutWith: null };
   };
 
   const discard = ({ paginator }: Twin) => {
@@ -129,7 +115,6 @@ export function createCurl({
     return null;
   };
 
-  /** The Screen the Book shows, and those a turn each way would show. */
   const spots = () => {
     const index = book.getContents()[0]?.index;
     // foliate-js adds an empty Screen at each end of a section.
@@ -150,35 +135,33 @@ export function createCurl({
   };
   const at = (index: number, anchor: number): Spot => ({ index, anchor });
 
-  /** The Screen each twin must show for a turn: the one turned to, and in a Spread the leaf's back. */
   const screensFor = (direction: TurnDirection) => {
     const around = spots();
     const target = around?.[direction];
     if (!around || !target) return null;
     // The leaf's back is the left Screen of the later of the two Spreads.
     const leafBack = direction === "forward" ? target : around.here;
-    return book.columnCount > 1 ? [target, leafBack] : [target];
+    return { target, leafBack: book.columnCount > 1 ? leafBack : null };
   };
 
-  /** Whether a twin can show a Screen at once: its section is loaded and laid out as the Book's is. */
   const isReady = (twin: Twin | undefined, { index }: Spot): twin is Twin =>
     twin !== undefined &&
-    twin.css === look().css &&
+    twin.laidOutWith === look().css &&
     twin.paginator.getContents()[0]?.index === index &&
     twin.paginator.columnCount === book.columnCount &&
     (index !== book.getContents()[0]?.index || twin.paginator.pages === book.pages);
 
   const layOut = async (twin: Twin, spot: Spot) => {
     const { css } = look();
-    if (twin.css !== css) twin.paginator.setStyles(css);
+    if (twin.laidOutWith !== css) twin.paginator.setStyles(css);
     fit(twin.paginator);
     // foliate-js can't be measured for the first time while a section loads: let that pass.
-    if (twin.css === null) await twoFrames();
+    if (twin.laidOutWith === null) await twoFrames();
     if (destroyed) return;
     await twin.paginator.goTo(spot);
     // A face still loading changes how many Screens the section takes.
     await twin.paginator.getContents()[0]?.doc.fonts.ready;
-    twin.css = css;
+    twin.laidOutWith = css;
   };
 
   const prepareNow = async () => {
@@ -193,12 +176,13 @@ export function createCurl({
     preparing = true;
     outdated = false;
     try {
-      while (twins.length > screens.length) {
+      const wanted = screens.leafBack ? [screens.target, screens.leafBack] : [screens.target];
+      while (twins.length > wanted.length) {
         const extra = twins.pop();
         if (extra) discard(extra);
       }
-      while (twins.length < screens.length) twins.push(makeTwin());
-      for (const [i, spot] of screens.entries()) {
+      while (twins.length < wanted.length) twins.push(makeTwin());
+      for (const [i, spot] of wanted.entries()) {
         const twin = twins[i];
         if (twin && !isReady(twin, spot)) await layOut(twin, spot);
       }
@@ -212,10 +196,9 @@ export function createCurl({
 
   const prepare = () => {
     clearTimeout(timer);
-    if (!destroyed) timer = setTimeout(() => void prepareNow(), PREPARE_DELAY);
+    if (!destroyed) timer = setTimeout(() => void prepareNow(), REST_BEFORE_PREPARING);
   };
 
-  /** Put every layer back as it is between turns. */
   const clear = () => {
     canvas.remove();
     Object.assign(book.style, { zIndex: "", clipPath: "", background: "" });
@@ -229,7 +212,6 @@ export function createCurl({
     }
   };
 
-  /** Play the curl from the Screen showing to the next, until it ends or is hurried. */
   const animate = ({
     direction,
     target,
@@ -287,11 +269,11 @@ export function createCurl({
     async turn({ direction, go }) {
       const pen = canvas.getContext("2d");
       const screens = screensFor(direction);
-      const [target, leafBack] = screens ?? [];
       const [first, second] = twins;
       lastDirection = direction;
-      if (preparing || turning || document.hidden || !pen || !target || !canCurl(book))
+      if (preparing || turning || document.hidden || !pen || !screens || !canCurl(book))
         return false;
+      const { target, leafBack } = screens;
       if (!isReady(first, target)) return false;
       const leaf = leafBack && isReady(second, leafBack) ? second.paginator : null;
       if (leafBack && !leaf) return false;
@@ -310,7 +292,7 @@ export function createCurl({
       }
       return true;
     },
-    finish() {
+    hurry() {
       hurried = true;
       endAnimation?.();
     },
@@ -330,10 +312,7 @@ export function createCurl({
   };
 }
 
-/**
- * Whether the section showing reads left to right in horizontal lines.
- * shortcut: other Books fade instead, upgrade when Margin turns right-to-left Books the other way.
- */
+// shortcut: other Books fade instead, upgrade when Margin turns right-to-left Books the other way.
 function canCurl(book: Paginator): boolean {
   const doc = book.getContents()[0]?.doc;
   const view = doc?.defaultView;
@@ -354,30 +333,18 @@ interface Size {
   height: number;
 }
 
-/** The page folded over itself along a line, in px from the container's top left corner. */
 interface Fold {
-  /** Unit vector across the fold, towards the part of the page turned over. */
-  across: Point;
-  /** Where the fold lies along `across`. */
+  /** Unit vector towards the part of the page turned over; the fold lies `offset` along it. */
+  normal: Point;
   offset: number;
-  /** How far the grabbed point has moved: the wider, the softer the shadows. */
-  lift: number;
-  /** What is left of the Screen before. */
+  pulled: number;
   kept: Point[];
-  /** Where the page turned over was, now showing the Screen after. */
   uncovered: Point[];
-  /** Where the page turned over lies now, its back up. */
   flap: Point[];
-  /** The part of the leaf's back to show, in its own px, and the transform laying it on the flap. */
   leafClip: Point[];
   leafTransform: string;
 }
 
-/**
- * The fold at a point (0 to 1) of a forward turn. The page is held near the
- * lower right edge and taken over the spine: the container's left edge, or
- * its middle in a Spread.
- */
 function foldAt({
   progress,
   size: { width, height },
@@ -411,30 +378,31 @@ function foldAt({
     { x: width, y: height },
     { x: 0, y: height },
   ];
-  const lift = Math.hypot(grabbed.x - held.x, grabbed.y - held.y);
+  const pulled = Math.hypot(grabbed.x - held.x, grabbed.y - held.y);
   // The fold runs halfway between where the page was grabbed and where it is held.
-  const across =
-    lift > 0 ? { x: (grabbed.x - held.x) / lift, y: (grabbed.y - held.y) / lift } : { x: 1, y: 0 };
+  const normal =
+    pulled > 0
+      ? { x: (grabbed.x - held.x) / pulled, y: (grabbed.y - held.y) / pulled }
+      : { x: 1, y: 0 };
   const offset =
-    lift > 0 ? (across.x * (grabbed.x + held.x) + across.y * (grabbed.y + held.y)) / 2 : width;
+    pulled > 0 ? (normal.x * (grabbed.x + held.x) + normal.y * (grabbed.y + held.y)) / 2 : width;
   const leaf = page.map(({ x, y }) => ({ x: Math.max(x, spine), y }));
-  const uncovered = cut({ shape: leaf, across, offset, side: 1 });
+  const uncovered = cut({ shape: leaf, normal, offset, side: 1 });
   const mirrored = ({ x, y }: Point): Point => {
-    const past = 2 * (x * across.x + y * across.y - offset);
-    return { x: x - past * across.x, y: y - past * across.y };
+    const past = 2 * (x * normal.x + y * normal.y - offset);
+    return { x: x - past * normal.x, y: y - past * normal.y };
   };
-  // The leaf's back is printed on the page's other side: flipped over the
-  // Spread's middle, then mirrored in the fold.
-  const [a, b, d] = [1 - 2 * across.x ** 2, -2 * across.x * across.y, 1 - 2 * across.y ** 2];
+  // The leaf's back is flipped over the Spread's middle, then mirrored in the fold.
+  const [a, b, d] = [1 - 2 * normal.x ** 2, -2 * normal.x * normal.y, 1 - 2 * normal.y ** 2];
   const shift = {
-    x: a * width + 2 * offset * across.x,
-    y: b * width + 2 * offset * across.y,
+    x: a * width + 2 * offset * normal.x,
+    y: b * width + 2 * offset * normal.y,
   };
   return {
-    across,
+    normal,
     offset,
-    lift,
-    kept: cut({ shape: page, across, offset, side: -1 }),
+    pulled,
+    kept: cut({ shape: page, normal, offset, side: -1 }),
     uncovered,
     flap: uncovered.map(mirrored),
     leafClip: uncovered.map(({ x, y }) => ({ x: width - x, y })),
@@ -442,19 +410,19 @@ function foldAt({
   };
 }
 
-/** The part of a convex shape on one side of a line: past `offset` along `across` (1), or short of it (-1). */
 function cut({
   shape,
-  across,
+  normal,
   offset,
   side,
 }: {
   shape: Point[];
-  across: Point;
+  normal: Point;
   offset: number;
+  /** The part past the line (1), or short of it (-1). */
   side: 1 | -1;
 }): Point[] {
-  const past = ({ x, y }: Point) => (x * across.x + y * across.y - offset) * side;
+  const past = ({ x, y }: Point) => (x * normal.x + y * normal.y - offset) * side;
   return shape.flatMap((from, i) => {
     const to = shape[(i + 1) % shape.length] ?? from;
     const [start, end] = [past(from), past(to)];
@@ -473,13 +441,9 @@ function polygonCss(shape: Point[]): string {
   return `polygon(${points.map(({ x, y }) => `${x.toFixed(2)}px ${y.toFixed(2)}px`).join(",")})`;
 }
 
-/**
- * Draw what the curl adds to the Screens: the shadow on the Screen after, the
- * paper's back (null where a leaf shows the Book there) and the fold's shading.
- */
 function drawPaper({
   pen,
-  fold: { across, offset, lift, uncovered, flap },
+  fold: { normal, offset, pulled, uncovered, flap },
   size: { width, height },
   paper,
   tone,
@@ -488,9 +452,9 @@ function drawPaper({
   pen: CanvasRenderingContext2D;
   fold: Fold;
   size: Size;
+  /** Null where a leaf shows the Book on the paper's back. */
   paper: string | null;
   tone: CurlLook["tone"];
-  /** How strong the shading is, from 0 (none) to 1. */
   shade: number;
 }) {
   const { canvas } = pen;
@@ -507,19 +471,18 @@ function drawPaper({
     for (const { x, y } of shape) pen.lineTo(x, y);
     pen.closePath();
   };
-  /** Colours from the fold outwards: `reach` px towards the uncovered part, or away from it below 0. */
   const fromFold = (reach: number, stops: readonly (readonly [at: number, colour: string])[]) => {
     const gradient = pen.createLinearGradient(
-      across.x * offset,
-      across.y * offset,
-      across.x * (offset + reach),
-      across.y * (offset + reach),
+      normal.x * offset,
+      normal.y * offset,
+      normal.x * (offset + reach),
+      normal.y * (offset + reach),
     );
     for (const [at, colour] of stops) gradient.addColorStop(at, colour);
     return gradient;
   };
   const dark = tone === "dark";
-  const reach = Math.min(lift / 2, 60);
+  const reach = Math.min(pulled / 2, 60);
 
   pen.globalAlpha = shade;
   trace(uncovered);

@@ -26,7 +26,6 @@ type ControlsLook = "tiles" | "plain";
  * The Reading settings controls, shared by Text & theme and Settings: a
  * Stepper for text size, buttons for typeface, tiles for theme and Segmented
  * controls for the rest. Each change applies at once through `onChange`.
- * Under reduced motion, Curl says it shows as Fade.
  */
 export function ReadingSettingsControls({
   fields,
