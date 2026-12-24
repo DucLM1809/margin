@@ -543,3 +543,99 @@ test.describe("a finger on the page", { tag: "@phone" }, () => {
     });
   });
 });
+
+test.describe("in a Spread", { tag: "@desktop" }, () => {
+  test.use({ hasTouch: true });
+
+  /** The lines on each Screen of the Spread showing. */
+  async function spreadLines(page: Page) {
+    const lines = await visibleLines(page);
+    const area = await page.getByRole("main").boundingBox();
+    if (!area) throw new Error("No reader");
+    const middle = area.x + area.width / 2;
+    return {
+      left: lines.filter(({ x }) => x < middle).map(({ n }) => n),
+      right: lines.filter(({ x }) => x > middle).map(({ n }) => n),
+    };
+  }
+
+  /** The Spread, and the two after it, as Fade turns to them; ends back on the first, with Curl on. */
+  async function threeSpreads(page: Page) {
+    await importAndOpen(page);
+    const first = await spreadLines(page);
+    expect(first.left.length).toBeGreaterThan(0);
+    expect(first.right.length).toBeGreaterThan(0);
+    await turn(page, "ArrowRight");
+    const second = await spreadLines(page);
+    await turn(page, "ArrowRight");
+    const third = await spreadLines(page);
+    await turn(page, "ArrowLeft");
+    await turn(page, "ArrowLeft");
+    await chooseInReader(page, "Curl");
+    await rest(page);
+    return { first, second, third };
+  }
+
+  /** The leaf turning over: the copy of the Book drawn on its back. */
+  const leaf = (page: Page) => page.locator("foliate-paginator[style*='matrix']");
+
+  test("turns forward and back land on the right Spread", async ({ page }) => {
+    const { first, second, third } = await threeSpreads(page);
+    const curls = await countCurls(page);
+
+    await page.keyboard.press("ArrowRight");
+    await expect(leaf(page)).toBeVisible();
+    await lineAfterTurn(page, first.left[0] ?? 0);
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(second);
+    await turn(page, "ArrowRight");
+    expect(await spreadLines(page)).toEqual(third);
+    await turn(page, "ArrowLeft");
+    expect(await spreadLines(page)).toEqual(second);
+    await turn(page, "ArrowLeft");
+    expect(await spreadLines(page)).toEqual(first);
+    expect(await curls()).toBe(4);
+  });
+
+  test("a finger turns the leaf over and back, and a short drag lets it fall back", async ({
+    page,
+  }) => {
+    const { first, second } = await threeSpreads(page);
+    const saved = await savedPosition(page);
+    const curls = await countCurls(page);
+
+    await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.65, y: 0.5 } });
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(first);
+    expect(await savedPosition(page)).toBe(saved);
+
+    const finger = await touch(page);
+    await finger.down(RIGHT_EDGE);
+    await finger.drag({ from: RIGHT_EDGE, to: { x: 0.4, y: 0.5 } });
+    await expect(leaf(page)).toBeVisible();
+    // Bound at the spine, the leaf folds on the right Screen alone.
+    const frame = await page.getByTestId("page-frame").boundingBox();
+    const width = frame?.width ?? 0;
+    const { top, bottom } = await fold(page);
+    expect(top).toBeCloseTo(bottom, 1);
+    expect(top).toBeGreaterThan(width / 2);
+    expect(top).toBeLessThan(width * 0.75);
+    await finger.letGo();
+    await lineAfterTurn(page, first.left[0] ?? 0);
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(second);
+    const savedAtSecond = await savedPosition(page);
+    expect(savedAtSecond).not.toBe(saved);
+
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.35, y: 0.5 } });
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(second);
+    expect(await savedPosition(page)).toBe(savedAtSecond);
+
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.6, y: 0.5 } });
+    await lineAfterTurn(page, second.left[0] ?? 0);
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(first);
+    expect(await curls()).toBe(4);
+  });
+});
