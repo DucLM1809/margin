@@ -616,10 +616,11 @@ test.describe("in a Spread", { tag: "@desktop" }, () => {
     // Bound at the spine, the leaf folds on the right Screen alone.
     const frame = await page.getByTestId("page-frame").boundingBox();
     const width = frame?.width ?? 0;
+    // The last move may still be on its way to the page.
+    await expect.poll(async () => (await fold(page)).top).toBeLessThan(width * 0.75);
     const { top, bottom } = await fold(page);
     expect(top).toBeCloseTo(bottom, 1);
     expect(top).toBeGreaterThan(width / 2);
-    expect(top).toBeLessThan(width * 0.75);
     await finger.letGo();
     await lineAfterTurn(page, first.left[0] ?? 0);
     await rest(page);
