@@ -1441,10 +1441,7 @@ describe("A PDF Book on two Devices", () => {
   });
 });
 
-/**
- * Have a Device's pulls bring PDF Books as `djvu`, as a later API would: this
- * API takes only the kinds this version knows, so none can be stored on it.
- */
+/** This API takes only the kinds this version knows, so a later kind is faked in the pull. */
 function relabelPulledPdfs({ apiBase }: TestDevice): void {
   const send = window.fetch.bind(window);
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {

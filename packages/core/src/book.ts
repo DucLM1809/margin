@@ -3,7 +3,6 @@ import type { DeviceKind } from "./api/auth";
 
 export type { Chapter } from "@margin/epub";
 
-/** One entry in a Book's contents, whatever its kind: what a list of chapters shows. */
 export type ContentsEntry = Pick<Chapter, "title" | "depth" | "page">;
 
 /** Where the reader is with a Book (see CONTEXT.md). */
@@ -53,8 +52,8 @@ export type EpubBook = BookFacts & { kind: "epub" };
 export type PdfBook = BookFacts & { kind: "pdf" };
 
 /**
- * A Book of a kind this version of Margin can't open (a later
- * version's), known from Sync: listed, but never handed to the reader.
+ * A Book of a kind this version of Margin can't open (a later version's),
+ * known from Sync: listed, but never handed to the reader.
  */
 export type UnsupportedBook = BookFacts & { kind: "unsupported" };
 

@@ -519,7 +519,6 @@ test.describe("The PDF engine", () => {
     };
     context.on("request", note);
     await page.goto("/library");
-    // The app shell is precached and the service worker is in charge of the page.
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
@@ -583,7 +582,6 @@ test.describe("The PDF engine", () => {
           new Promise((resolve) => {
             setTimeout(() => {
               try {
-                // The policy makes this throw.
                 resolve(eval("true"));
               } catch {
                 resolve(false);

@@ -75,8 +75,8 @@ export function isHere(record: BookRecord): boolean {
 }
 
 /** Whether a Book is of a kind this version can import. */
-export function isSupported(record: BookRecord): boolean {
-  return record.kind === "epub" || record.kind === "pdf";
+export function isSupportedKind(kind: string): kind is "epub" | "pdf" {
+  return kind === "epub" || kind === "pdf";
 }
 
 /**
@@ -84,10 +84,9 @@ export function isSupported(record: BookRecord): boolean {
  * kind this version can't open (so never imported here) and not Removed.
  */
 export function isListed(record: BookRecord): boolean {
-  return isHere(record) || (!isSupported(record) && record.presence.kind === "elsewhere");
+  return isHere(record) || (!isSupportedKind(record.kind) && record.presence.kind === "elsewhere");
 }
 
-/** What the reader needs from a Book's text, by its kind, kept apart from the list of Books. */
 export type BookTextRecord = EpubTextRecord | PdfTextRecord;
 
 export interface EpubTextRecord {
@@ -105,7 +104,6 @@ export interface PdfTextRecord {
   chapters: PdfChapter[];
 }
 
-/** A Book's text when the Book is an EPUB: the one kind with CFIs to place things by. */
 export function epubTextOf(text: BookTextRecord | undefined): EpubTextRecord | undefined {
   return text?.kind === "pdf" ? undefined : text;
 }
@@ -612,8 +610,8 @@ function isNotFound(error: unknown): boolean {
   return error instanceof DOMException && error.name === "NotFoundError";
 }
 
-/** The suffix is the same for every kind of Book: the hash alone names the file. */
-export const bookFileKey = (contentHash: string) => `${contentHash}.epub`;
+export const bookFileKey = ({ contentHash, kind }: Pick<BookRecord, "contentHash" | "kind">) =>
+  `${contentHash}.${kind}`;
 export const coverFileKey = (contentHash: string) => `${contentHash}.cover`;
 
 /** Ask the browser not to evict the library when space runs low. */

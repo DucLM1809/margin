@@ -43,11 +43,11 @@ function useImport(): (files: readonly File[]) => string[] {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   return (files) => {
-    const books = files.filter((file) => isBookFile(file));
+    const bookFiles = files.filter((file) => isBookFile(file));
     const leftOut = files.filter((file) => !isBookFile(file)).map((file) => file.name);
-    if (books.length === 0) return leftOut;
+    if (bookFiles.length === 0) return leftOut;
     // Failures show in the queue; the promise has nothing more to say.
-    void importFiles(books).catch(() => {});
+    void importFiles(bookFiles).catch(() => {});
     if (pathname !== IMPORT_PATH) {
       void navigate(IMPORT_PATH, { state: { leftOut } satisfies ImportRouteState });
     }

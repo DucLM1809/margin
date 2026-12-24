@@ -70,7 +70,7 @@ import {
   type FieldChange,
   isHere,
   isListed,
-  isSupported,
+  isSupportedKind,
   type ReadingPositionRecord,
 } from "./storage";
 
@@ -337,10 +337,8 @@ export interface OpenLibraryOptions {
 const DEFAULT_NAME = "margin";
 const EPUB_TYPE = "application/epub+zip";
 
-/** What reading a file found, by the kind of Book it is. */
 type ImportedFacts = ({ kind: "epub" } & BookFacts) | ({ kind: "pdf" } & PdfFacts);
 
-/** Read a file with the engine its own bytes ask for. */
 async function inspectFile({
   file,
   onProgress,
@@ -353,7 +351,6 @@ async function inspectFile({
     : { kind: "epub", ...(await inspectEpub(file, { onProgress })) };
 }
 
-/** What is kept of an imported Book's text. */
 function textRecordOf({ bookId, facts }: { bookId: string; facts: ImportedFacts }): BookTextRecord {
   switch (facts.kind) {
     case "epub":
@@ -504,7 +501,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     facts: ImportedFacts;
     commit: () => Promise<T>;
   }): Promise<T> {
-    const bookKey = bookFileKey(facts.contentHash);
+    const bookKey = bookFileKey(facts);
     const coverKey = coverFileKey(facts.contentHash);
     try {
       await fileStore.write(bookKey, file);
@@ -733,7 +730,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async booksOnOtherDevices() {
       if (account.account().status !== "signed-in") return [];
       const listed = await listBooks(
-        (record) => isSupported(record) && !isHere(record) && record.onOtherDevices,
+        (record) => isSupportedKind(record.kind) && !isHere(record) && record.onOtherDevices,
       );
       return inAddedOrder(listed).map((book) => ({
         ...book,
@@ -788,7 +785,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         });
         if (!record) return false;
         await Promise.all([
-          fileStore.delete(bookFileKey(record.contentHash)),
+          fileStore.delete(bookFileKey(record)),
           fileStore.delete(coverFileKey(record.contentHash)),
         ]);
         return true;
@@ -863,7 +860,7 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
       if (book.kind === "unsupported") return { status: "failed", reason: "unsupported", book };
       if (book.kind === "pdf") return { status: "failed", reason: "no-pdf-reader", book };
       if (!text) return { status: "failed", reason: "not-found" };
-      const file = await fileStore.read(bookFileKey(record.contentHash), EPUB_TYPE);
+      const file = await fileStore.read(bookFileKey(record), EPUB_TYPE);
       if (!file) return { status: "failed", reason: "missing-file", book };
       return {
         status: "opened",
@@ -1241,7 +1238,7 @@ function toBook({
   return {
     id,
     contentHash,
-    kind: record.kind === "epub" || record.kind === "pdf" ? record.kind : "unsupported",
+    kind: isSupportedKind(record.kind) ? record.kind : "unsupported",
     title,
     author,
     language,

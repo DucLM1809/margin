@@ -14,8 +14,7 @@ const PAPER = "#f3ece0";
 const API_URL = process.env["MARGIN_API_URL"] ?? "http://127.0.0.1:3000";
 const apiProxy = { "/api": API_URL };
 
-// The PDF engine's own files: its code, worker, character maps, fonts and
-// decoders. Only a reader who imports a PDF downloads them (ADR-0010).
+// Only a reader who imports a PDF downloads these files (ADR-0010).
 const PDF_ENGINE_CODE = "**/pdf-engine-*.js";
 const PDF_ENGINE_FILES =
   /\/assets\/(?:pdf-engine-[^/]+\.js|pdf\.worker[^/]+\.mjs|[^/]+\.(?:bcmap|pfb|ttf|wasm))$/;
