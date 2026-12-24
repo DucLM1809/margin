@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { newDevice, signIn } from "./devices";
+import { highlightBar, selectionBar, swatch, wordsBox } from "./highlighting";
 import { importAndOpen } from "./library";
 import { newAddress } from "./mail-sink";
 import { choose } from "./reading-controls";
@@ -222,3 +223,323 @@ test(
     });
   },
 );
+
+/** Where a touch is: shares of the page frame's width and height. */
+interface Spot {
+  x: number;
+  y: number;
+}
+
+/** A real touch, through Chromium's input: Playwright's own touchscreen only taps. */
+async function touch(page: Page) {
+  const frame = await page.getByTestId("page-frame").boundingBox();
+  if (!frame) throw new Error("No page frame");
+  const client = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", spots: Spot[]) =>
+    client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: spots.map(({ x, y }, id) => ({
+        x: frame.x + frame.width * x,
+        y: frame.y + frame.height * y,
+        id,
+      })),
+    });
+  return {
+    down: (...spots: Spot[]) => send("touchStart", spots),
+    /** Drag one finger there in small steps. */
+    async drag({ from, to }: { from: Spot; to: Spot }) {
+      const steps = 8;
+      for (let step = 1; step <= steps; step++) {
+        const at = (start: number, end: number) => start + ((end - start) * step) / steps;
+        await send("touchMove", [{ x: at(from.x, to.x), y: at(from.y, to.y) }]);
+      }
+    },
+    /** Lift the finger after holding it still, so it is no flick. */
+    async letGo() {
+      await page.waitForTimeout(200);
+      await send("touchEnd", []);
+    },
+    lift: () => send("touchEnd", []),
+    cancel: () => send("touchCancel", []),
+  };
+}
+
+/** Press at one spot, drag to another and let go there without a flick. */
+async function dragPage(page: Page, { from, to }: { from: Spot; to: Spot }) {
+  const finger = await touch(page);
+  await finger.down(from);
+  await finger.drag({ from, to });
+  await finger.letGo();
+}
+
+/** The Reading position saved for the only Book on this Device, with when it was saved. */
+const savedPosition = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const opening = indexedDB.open("margin");
+        opening.onerror = () => reject(new Error("No library"));
+        opening.onsuccess = () => {
+          const reading = opening.result
+            .transaction("readingPositions")
+            .objectStore("readingPositions")
+            .getAll();
+          reading.onerror = () => reject(new Error("No Reading positions"));
+          reading.onsuccess = () => {
+            opening.result.close();
+            resolve(JSON.stringify(reading.result));
+          };
+        };
+      }),
+  );
+
+/** The shape the page before the fold is cut to, as its corners in px. */
+const cutTo = (page: Page) =>
+  page.evaluate(() => {
+    const [cut] = [...document.querySelectorAll("foliate-paginator")]
+      .filter((each) => each instanceof HTMLElement)
+      .flatMap(({ style }) => (style.clipPath === "" ? [] : [style.clipPath]));
+    return [...(cut ?? "").matchAll(/([\d.-]+)px ([\d.-]+)px/g)].map(([, x, y]) => ({
+      x: Number(x),
+      y: Number(y),
+    }));
+  });
+
+/** Where the fold crosses the top and the bottom of the page. */
+async function fold(page: Page) {
+  const corners = await cutTo(page);
+  const bottom = Math.max(...corners.map(({ y }) => y));
+  const edgeAt = (level: number) =>
+    Math.max(...corners.filter(({ y }) => y === level).map(({ x }) => x));
+  return { top: edgeAt(0), bottom: edgeAt(bottom) };
+}
+
+const RIGHT_EDGE = { x: 0.95, y: 0.5 };
+const LEFT_EDGE = { x: 0.05, y: 0.5 };
+
+test.describe("a finger on the page", { tag: "@phone" }, () => {
+  test.beforeEach(async ({ page }) => {
+    await importAndOpen(page);
+    await chooseInReader(page, "Curl");
+    await rest(page);
+  });
+
+  test("a drag past the middle turns, a short one springs back, and one from the left goes back", async ({
+    page,
+  }) => {
+    const first = await firstVisibleLine(page);
+    const saved = await savedPosition(page);
+    const curls = await countCurls(page);
+
+    await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.65, y: 0.5 } });
+    await rest(page);
+    expect(await curls()).toBe(1);
+    expect(await firstVisibleLine(page)).toBe(first);
+    expect(await savedPosition(page)).toBe(saved);
+    await expect(footer(page)).toContainText("Page 1 of 24");
+
+    await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.4, y: 0.5 } });
+    const second = await lineAfterTurn(page, first);
+    await rest(page);
+    const savedAtSecond = await savedPosition(page);
+    expect(savedAtSecond).not.toBe(saved);
+
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.35, y: 0.5 } });
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(second);
+    expect(await savedPosition(page)).toBe(savedAtSecond);
+
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.6, y: 0.5 } });
+    expect(await lineAfterTurn(page, second)).toBe(first);
+    await rest(page);
+    expect(await curls()).toBe(4);
+    // The turns a finger makes are the turns the keys make.
+    expect(await turn(page, "ArrowRight")).toBe(second);
+  });
+
+  test("the page follows the finger: straight from the middle of its edge, tilted from a corner", async ({
+    page,
+  }) => {
+    const finger = await touch(page);
+    await finger.down(RIGHT_EDGE);
+    await finger.drag({ from: RIGHT_EDGE, to: { x: 0.8, y: 0.5 } });
+    await expect(curlLayer(page)).toBeVisible();
+    const early = await fold(page);
+    expect(early.top).toBeCloseTo(early.bottom, 1);
+    await finger.drag({ from: { x: 0.8, y: 0.5 }, to: { x: 0.6, y: 0.55 } });
+    await expect.poll(async () => (await fold(page)).top).toBeLessThan(early.top - 20);
+    const late = await fold(page);
+    expect(late.top).toBeCloseTo(late.bottom, 1);
+    await finger.drag({ from: { x: 0.6, y: 0.55 }, to: { x: 0.9, y: 0.5 } });
+    await expect.poll(async () => (await fold(page)).top).toBeGreaterThan(early.top);
+    await finger.letGo();
+    await rest(page);
+
+    for (const [y, peeled] of [
+      [0.78, "bottom"],
+      [0.12, "top"],
+    ] as const) {
+      const corner = { x: 0.95, y };
+      await finger.down(corner);
+      await finger.drag({ from: corner, to: { x: 0.6, y } });
+      await expect(curlLayer(page)).toBeVisible();
+      const { top, bottom } = await fold(page);
+      if (peeled === "bottom") expect(bottom).toBeLessThan(top - 20);
+      else expect(top).toBeLessThan(bottom - 20);
+      await finger.letGo();
+      await rest(page);
+    }
+    await expect(footer(page)).toContainText("Page 1 of 24");
+  });
+
+  test("a flick turns before the middle", async ({ page }) => {
+    const before = await firstVisibleLine(page);
+    const curls = await countCurls(page);
+    const finger = await touch(page);
+
+    await finger.down(RIGHT_EDGE);
+    await finger.drag({ from: RIGHT_EDGE, to: { x: 0.65, y: 0.5 } });
+    await finger.lift();
+
+    await lineAfterTurn(page, before);
+    await rest(page);
+    expect(await curls()).toBe(1);
+  });
+
+  test("a cancelled touch, a second finger or a key lets the page spring back", async ({
+    page,
+  }) => {
+    const before = await firstVisibleLine(page);
+    const saved = await savedPosition(page);
+    const finger = await touch(page);
+    const pastMiddle = { x: 0.3, y: 0.5 };
+    const hold = async () => {
+      await finger.down(RIGHT_EDGE);
+      await finger.drag({ from: RIGHT_EDGE, to: pastMiddle });
+      await expect(curlLayer(page)).toBeVisible();
+    };
+
+    await hold();
+    await finger.cancel();
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(before);
+
+    await hold();
+    await finger.down(pastMiddle, { x: 0.6, y: 0.7 });
+    await expect(curlLayer(page)).toHaveCount(0);
+    await finger.lift();
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(before);
+    expect(await savedPosition(page)).toBe(saved);
+
+    // The key's own turn is the only one.
+    await hold();
+    await page.keyboard.press("ArrowRight");
+    const second = await lineAfterTurn(page, before);
+    await finger.letGo();
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(second);
+    expect(await turn(page, "ArrowLeft")).toBe(before);
+  });
+
+  test("the Book's first and last Screens stay put", async ({ page }) => {
+    const curls = await countCurls(page);
+    const first = await firstVisibleLine(page);
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.8, y: 0.5 } });
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(first);
+
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^.*Chapter \d+/ })
+      .last()
+      .click();
+    await lineAfterTurn(page, first);
+    await page.getByRole("slider", { name: "Page in chapter" }).press("End");
+    const finish = page.getByRole("button", { name: "Mark as finished" });
+    await expect(async () => {
+      if (!(await finish.isVisible())) {
+        await page.getByRole("button", { name: "Next screen" }).click();
+      }
+      await expect(finish).toBeVisible({ timeout: 700 });
+    }).toPass();
+    await rest(page);
+    const last = await firstVisibleLine(page);
+    const before = await curls();
+    await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.2, y: 0.5 } });
+    await rest(page);
+    expect(await firstVisibleLine(page)).toBe(last);
+    expect(await curls()).toBe(before);
+  });
+
+  test("a drag to a chapter not ready yet turns as a swipe does", async ({ page }) => {
+    // A Book opened on a chapter's first Screen has the Screen after ready, not the chapter before.
+    await jumpToChapter2(page);
+    await rest(page);
+    const chapterStart = await firstVisibleLine(page);
+    const curls = await countCurls(page);
+
+    await dragPage(page, { from: LEFT_EDGE, to: { x: 0.6, y: 0.5 } });
+
+    expect(await lineAfterTurn(page, chapterStart)).toBeLessThan(chapterStart);
+    await rest(page);
+    expect(await curls()).toBe(0);
+  });
+
+  test("a long press at the page's edge selects, its drag extends, and Highlights still open", async ({
+    page,
+  }) => {
+    const curls = await countCurls(page);
+    const before = await firstVisibleLine(page);
+    const client = await page.context().newCDPSession(page);
+    const middleOf = async (words: string) => {
+      const box = await wordsBox(page, { line: 3, words });
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    // "Line" starts the row, well inside the zone a page is dragged from.
+    const from = await middleOf("Line");
+    const to = await middleOf("quick");
+    const width = page.viewportSize()?.width ?? 0;
+    expect(from.x).toBeLessThan(width / 4);
+
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    await page.waitForTimeout(700);
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await swatch(selectionBar(page), "Green").click();
+    await expect(swatch(highlightBar(page), "Green")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(highlightBar(page)).toBeHidden();
+    await page.touchscreen.tap(from.x, from.y);
+    await expect(swatch(highlightBar(page), "Green")).toHaveAttribute("aria-pressed", "true");
+    expect(await curls()).toBe(0);
+    expect(await firstVisibleLine(page)).toBe(before);
+  });
+
+  test("with Fade, a drag from the edge is still a swipe", async ({ page }) => {
+    await chooseInReader(page, "Fade");
+    const curls = await countCurls(page);
+    const before = await firstVisibleLine(page);
+
+    await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.75, y: 0.5 } });
+
+    await lineAfterTurn(page, before);
+    expect(await curls()).toBe(0);
+  });
+
+  test.describe("with reduced motion", () => {
+    test.use({ reducedMotion: "reduce" });
+
+    test("the page doesn't follow, and a swipe fades", async ({ page }) => {
+      const curls = await countCurls(page);
+      const before = await firstVisibleLine(page);
+
+      await dragPage(page, { from: RIGHT_EDGE, to: { x: 0.75, y: 0.5 } });
+
+      await lineAfterTurn(page, before);
+      expect(await curls()).toBe(0);
+    });
+  });
+});
