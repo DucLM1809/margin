@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { OpenedPdf } from "./open-pdf";
+import { createZoom, type PdfZoom } from "./pdf-zoom";
 
 /** How a PDF Book looks: what of the Reading settings applies to fixed pages. */
 export interface PdfStyle {
@@ -28,6 +29,7 @@ export interface PdfView {
   /** Show the Screen holding a Reading position saved elsewhere: a "layout", as nobody moved here. */
   follow(page: number): Promise<void>;
   setStyle(style: PdfStyle): void;
+  zoom: PdfZoom;
   /** Remove the PDF from the container and free what it holds. */
   destroy(): void;
 }
@@ -46,6 +48,13 @@ export interface ViewPdfOptions {
 
 /** How long a Fade Page turn takes, out and back in (ms), as in an EPUB. */
 const FADE_DURATION = 320;
+/** How long the zoom rests before the Pages are drawn again at it (ms). */
+const ZOOM_SETTLES = 150;
+/**
+ * Most pixels a Page is drawn with: what iOS Safari allows a canvas.
+ * shortcut: a Page zoomed far in on a dense display is drawn a little soft; draw only the part on the Screen if that shows.
+ */
+const MAX_CANVAS_AREA = 4096 * 4096;
 
 /** The space each Page is fitted into (CSS px), and how many Pages a Screen or Spread holds. */
 interface Fit {
@@ -54,13 +63,23 @@ interface Fit {
   perScreen: 1 | 2;
 }
 
-/** One Page, drawn to fit. */
+/** One Page, drawn to fit, or for the zoom while it shows. */
 interface Sheet {
   element: HTMLElement;
   /** Settles once it is drawn, or can't be: then it stays blank. */
   ready: Promise<void>;
   setNight(night: boolean): void;
+  /** Draw it again for a zoom; it keeps the drawing it has until then. */
+  drawFor(zoom: number): Promise<void>;
+  /** The zoom it is drawn for, or being drawn for. */
+  readonly drawnFor: number;
   release(): void;
+}
+
+/** What is drawn on a Page's canvas: where its images are, and whether it is inverted. */
+interface Picture {
+  images: Path2D;
+  inverted: boolean;
 }
 
 export async function viewPdf({
@@ -72,9 +91,13 @@ export async function viewPdf({
   opened,
   pdf,
 }: ViewPdfOptions & { opened: OpenedPdf; pdf: PDFDocumentProxy }): Promise<PdfView> {
+  // What a zoomed Screen is cut off at.
+  const frame = document.createElement("div");
+  frame.style.cssText = "position:absolute; inset:0; overflow:hidden";
   const screen = document.createElement("div");
   screen.style.cssText = "position:absolute; inset:0; display:grid; overflow:hidden";
-  container.append(screen);
+  frame.append(screen);
+  container.append(frame);
 
   let style = initialStyle;
   let destroyed = false;
@@ -83,6 +106,20 @@ export async function viewPdf({
   let anchor = 1;
   // The Screen showing and those beside it, drawn ahead so a Page turn needn't wait.
   let sheets = new Map<number, Sheet>();
+  // The Pages on the Screen now.
+  let showing: number[] = [];
+
+  let settling: number | undefined;
+  const zoom = createZoom({
+    frame,
+    screen,
+    onChange() {
+      window.clearTimeout(settling);
+      settling = window.setTimeout(() => {
+        for (const number of showing) void sheets.get(number)?.drawFor(zoom.scale);
+      }, ZOOM_SETTLES);
+    },
+  });
 
   /** The Pages on the Screen holding a Page; a Spread has an odd one on its left. */
   const pagesWith = (page: number): number[] => {
@@ -111,12 +148,17 @@ export async function viewPdf({
     const [first = 1] = shown;
     screen.style.gridTemplateColumns = `repeat(${fit.perScreen}, minmax(0, 1fr))`;
     screen.replaceChildren(...shown.map((number) => sheetOf(number).element));
+    // Other Pages start whole; the same ones (resized, or followed to) keep their zoom.
+    if (shown.join() === showing.join()) zoom.relayout();
+    else zoom.reset();
+    showing = shown;
     onRelocate({ page: first, cause, atEnd: shown.includes(pdf.numPages) });
     const kept = new Set(
       [first, first + fit.perScreen, first - fit.perScreen].flatMap((near) => pagesWith(near)),
     );
     for (const [number, sheet] of sheets) {
-      if (kept.has(number)) continue;
+      // One left zoomed in holds a large canvas: draw it afresh.
+      if (kept.has(number) && (shown.includes(number) || sheet.drawnFor === 1)) continue;
       sheets.delete(number);
       sheet.release();
     }
@@ -172,6 +214,7 @@ export async function viewPdf({
   resize.observe(container);
 
   return {
+    zoom,
     next: () => turn(1),
     prev: () => turn(-1),
     goTo: (page) => move(() => show({ page, cause: "jump" })),
@@ -183,8 +226,9 @@ export async function viewPdf({
     destroy() {
       destroyed = true;
       resize.disconnect();
+      window.clearTimeout(settling);
       for (const sheet of sheets.values()) sheet.release();
-      screen.remove();
+      frame.remove();
       void opened.close();
     },
   };
@@ -217,9 +261,7 @@ function drawSheet({
   // The two Pages of a Spread meet in its middle.
   const side = fit.perScreen === 1 ? "center" : number % 2 === 1 ? "end" : "start";
   element.style.cssText = `position:relative; display:flex; align-items:center; justify-content:${side}; min-height:0`;
-  const canvas = document.createElement("canvas");
-  canvas.setAttribute("aria-hidden", "true");
-  canvas.style.flex = "none";
+  let canvas = pageCanvas();
   // The Page's words, for screen readers.
   const words = document.createElement("p");
   words.style.cssText =
@@ -230,8 +272,9 @@ function drawSheet({
   let released = false;
   let rendering: RenderTask | null = null;
   let proxy: PDFPageProxy | null = null;
-  // Set once it is drawn: where its images are, and whether it is inverted now.
-  let picture: { images: Path2D; inverted: boolean } | null = null;
+  // Set once it is drawn.
+  let picture: Picture | null = null;
+  let drawnFor = 1;
 
   const applyNight = () => {
     if (!picture || picture.inverted === night) return;
@@ -239,22 +282,40 @@ function drawSheet({
     invert({ canvas, images: picture.images });
   };
 
+  /** Draw the Page on a canvas, sized to be sharp at a zoom. */
+  const drawOn = async ({
+    target,
+    page,
+    zoom,
+  }: {
+    target: HTMLCanvasElement;
+    page: PDFPageProxy;
+    zoom: number;
+  }): Promise<Picture> => {
+    const size = page.getViewport({ scale: 1 });
+    const scale = Math.min(fit.width / size.width, fit.height / size.height);
+    const viewport = page.getViewport({
+      scale: Math.min(
+        scale * window.devicePixelRatio * zoom,
+        Math.sqrt(MAX_CANVAS_AREA / (size.width * size.height)),
+      ),
+    });
+    target.width = Math.max(1, Math.floor(viewport.width));
+    target.height = Math.max(1, Math.floor(viewport.height));
+    target.style.width = `${size.width * scale}px`;
+    target.style.height = `${size.height * scale}px`;
+    rendering = page.render({ canvas: target, viewport, recordImages: true });
+    await rendering.promise;
+    return {
+      images: imagesOn({ canvas: target, coordinates: page.imageCoordinates }),
+      inverted: false,
+    };
+  };
+
   const draw = async () => {
     proxy = await pdf.getPage(number);
     if (released) return;
-    const size = proxy.getViewport({ scale: 1 });
-    const scale = Math.min(fit.width / size.width, fit.height / size.height);
-    const viewport = proxy.getViewport({ scale: scale * window.devicePixelRatio });
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
-    canvas.style.width = `${size.width * scale}px`;
-    canvas.style.height = `${size.height * scale}px`;
-    rendering = proxy.render({ canvas, viewport, recordImages: true });
-    await rendering.promise;
-    picture = {
-      images: imagesOn({ canvas, coordinates: proxy.imageCoordinates }),
-      inverted: false,
-    };
+    picture = await drawOn({ target: canvas, page: proxy, zoom: 1 });
     applyNight();
     const { items } = await proxy.getTextContent();
     words.textContent = items
@@ -270,15 +331,44 @@ function drawSheet({
       night = next;
       applyNight();
     },
+    get drawnFor() {
+      return drawnFor;
+    },
+    async drawFor(zoom) {
+      // Nothing to draw again while it is blank.
+      if (!picture || !proxy || released || zoom === drawnFor) return;
+      drawnFor = zoom;
+      rendering?.cancel();
+      const target = pageCanvas();
+      // Null when another zoom or Screen came first, or it can't be drawn: the drawing it has stays.
+      const redrawn = await drawOn({ target, page: proxy, zoom }).catch(() => null);
+      if (!redrawn || released) return free(target);
+      canvas.replaceWith(target);
+      free(canvas);
+      canvas = target;
+      picture = redrawn;
+      applyNight();
+    },
     release() {
       released = true;
       rendering?.cancel();
       proxy?.cleanup();
-      // Some browsers hold a canvas's memory long after it is dropped.
-      canvas.width = 0;
-      canvas.height = 0;
+      free(canvas);
     },
   };
+}
+
+function pageCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.flex = "none";
+  return canvas;
+}
+
+/** Some browsers hold a canvas's memory long after it is dropped. */
+function free(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 /** Turn a drawn Page's colours over, but for its images; doing it again undoes it. */
