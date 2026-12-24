@@ -57,6 +57,10 @@ _Avoid_: Page flip
 **Page-turn style**:
 How a Page turn looks: Curl (the page peels like paper, following the finger on touch; in a Spread the right Screen turns over onto the left), Fade, or None. Curl shows as Fade in a PDF Book, and when the system asks for reduced motion.
 
+**Zoom**:
+How much larger than fitted to the Screen a PDF Book's Pages show. It belongs to the open Book, returns to fit on each Page turn, and is neither a Reading setting nor synced.
+_Avoid_: Text size, scale, magnification
+
 **Spread**:
 Two Screens shown side by side as facing pages on wide displays.
 

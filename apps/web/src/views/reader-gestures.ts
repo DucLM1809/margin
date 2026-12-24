@@ -27,7 +27,17 @@ type PressPhase =
   /** Selecting, after a mouse drag or a touch held still: the selection as it stands. */
   | { kind: "selecting"; selection: TextSelection | null }
   /** Turning the page by hand (the Curl page-turn style). */
-  | { kind: "turning"; page: HeldPage; direction: TurnDirection };
+  | { kind: "turning"; page: HeldPage; direction: TurnDirection }
+  /** Moving around a zoomed page. */
+  | { kind: "panning" }
+  /** Zooming with a second finger. */
+  | { kind: "pinching"; other: Finger };
+
+interface Finger {
+  pointerId: number;
+  /** Where it was last. */
+  at: Point;
+}
 
 interface Sample {
   x: number;
@@ -54,8 +64,7 @@ function turnsOver({
 }
 
 /** A press on the page frame, from pointer down to pointer up. */
-interface Press {
-  pointerId: number;
+interface Press extends Finger {
   touch: boolean;
   start: Point;
   /** Where it was in the last FLICK_WINDOW ms, for the speed a held page is let go at. */
@@ -68,8 +77,10 @@ interface Press {
  * selects text; a touch held still selects the word under it and a drag then
  * extends it; a quick horizontal touch swipe turns the Screen (right to left
  * goes forward). With the Curl page-turn style, a touch dragged in from the
- * page's edge holds the page instead, which follows it until it lets go. A tap
- * on a Highlight opens it. While the Highlight popover is open, a tap anywhere
+ * page's edge holds the page instead, which follows it until it lets go. In a
+ * PDF Book two fingers zoom, and a drag on a zoomed page moves it; only a swipe
+ * that starts at the page's edge turns. A tap on a Highlight opens it. While
+ * the Highlight popover is open, a tap anywhere
  * closes it instead of turning. Every other tap or click falls through to the
  * turn zones.
  */
@@ -146,12 +157,54 @@ export function useReaderGestures({
     current.phase = { kind: "turning", page, direction };
   };
 
+  /** Zoom and move the page as one finger of a pinch moves. */
+  const pinch = ({ current, other, moved }: { current: Press; other: Finger; moved: Finger }) => {
+    const finger = [current, other].find(({ pointerId }) => pointerId === moved.pointerId);
+    const zoom = view.current?.zoom;
+    if (!finger || !zoom) return;
+    const before = spanOf([current.at, other.at]);
+    finger.at = moved.at;
+    const after = spanOf([current.at, other.at]);
+    zoom.by({ factor: after.length / before.length, at: before.middle });
+    zoom.pan({ x: after.middle.x - before.middle.x, y: after.middle.y - before.middle.y });
+  };
+
+  /** A finger of a pinch left: the one still down moves the page. */
+  const endPinch = ({
+    current,
+    other,
+    pointerId,
+  }: {
+    current: Press;
+    other: Finger;
+    pointerId: number;
+  }) => {
+    if (pointerId === current.pointerId) Object.assign(current, other);
+    else if (pointerId !== other.pointerId) return;
+    current.phase = { kind: "panning" };
+  };
+
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       // A second finger pinches: the page held by the first springs back.
       if (press.current?.phase.kind === "turning") {
         press.current.phase.page.release(false);
         press.current = null;
+      }
+      const held = press.current;
+      if (
+        held?.touch &&
+        held.phase.kind !== "pinching" &&
+        !event.isPrimary &&
+        event.pointerType === "touch" &&
+        view.current?.zoom
+      ) {
+        stopLongPress();
+        if (held.phase.kind === "selecting") view.current.clearSelection();
+        const at = { x: event.clientX, y: event.clientY };
+        held.phase = { kind: "pinching", other: { pointerId: event.pointerId, at } };
+        handled.current = true;
+        return;
       }
       if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       stopLongPress();
@@ -161,6 +214,7 @@ export function useReaderGestures({
         pointerId: event.pointerId,
         touch,
         start,
+        at: start,
         recent: [{ x: start.x, time: event.timeStamp }],
         phase: { kind: "pressing", longPress: null },
       };
@@ -177,21 +231,39 @@ export function useReaderGestures({
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const current = press.current;
-      if (current?.pointerId !== event.pointerId) return;
       const at = { x: event.clientX, y: event.clientY };
+      if (current?.phase.kind === "pinching") {
+        const { other } = current.phase;
+        pinch({ current, other, moved: { pointerId: event.pointerId, at } });
+        return;
+      }
+      if (current?.pointerId !== event.pointerId) return;
       const time = event.timeStamp;
       current.recent = [
         ...current.recent.filter((sample) => time - sample.time <= FLICK_WINDOW),
         { x: at.x, time },
       ];
+      const last = current.at;
+      current.at = at;
+      if (current.phase.kind === "panning") {
+        view.current?.zoom?.pan({ x: at.x - last.x, y: at.y - last.y });
+        return;
+      }
       if (current.phase.kind === "pressing") {
         const distance = Math.hypot(at.x - current.start.x, at.y - current.start.y);
         if (current.touch) {
           // A touch that moves before it is held long enough is a swipe or a tap.
-          if (distance > LONG_PRESS_SLOP) {
-            stopLongPress();
-            grab({ current, at, frame: event.currentTarget });
+          if (distance <= LONG_PRESS_SLOP) return;
+          stopLongPress();
+          // A zoomed page moves until it is at its edge; from there on this is a swipe.
+          const [x, y] = [at.x - current.start.x, at.y - current.start.y];
+          const along = Math.abs(x) > Math.abs(y) ? { x, y: 0 } : { x: 0, y };
+          if (view.current?.zoom?.pan(along)) {
+            current.phase = { kind: "panning" };
+            handled.current = true;
+            return;
           }
+          grab({ current, at, frame: event.currentTarget });
           return;
         }
         if (distance < DRAG_MIN_DISTANCE) return;
@@ -204,9 +276,14 @@ export function useReaderGestures({
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       const current = press.current;
+      if (current?.phase.kind === "pinching") {
+        endPinch({ current, other: current.phase.other, pointerId: event.pointerId });
+        return;
+      }
       if (current?.pointerId !== event.pointerId) return;
       stopLongPress();
       press.current = null;
+      if (current.phase.kind === "panning") return;
       if (current.phase.kind === "selecting") {
         handled.current = true;
         if (current.phase.selection) onSelect(current.phase.selection);
@@ -232,6 +309,10 @@ export function useReaderGestures({
     },
     onPointerCancel: (event: PointerEvent<HTMLElement>) => {
       const current = press.current;
+      if (current?.phase.kind === "pinching") {
+        endPinch({ current, other: current.phase.other, pointerId: event.pointerId });
+        return;
+      }
       if (current?.pointerId !== event.pointerId) return;
       stopLongPress();
       if (current.phase.kind === "selecting") view.current?.clearSelection();
@@ -264,5 +345,14 @@ export function useReaderGestures({
       swallow();
       onOpenHighlight(hit);
     },
+  };
+}
+
+/** How far apart two fingers are, and the point between them. */
+function spanOf([a, b]: [Point, Point]): { length: number; middle: Point } {
+  return {
+    // Never 0, which nothing can be a multiple of.
+    length: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+    middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
   };
 }

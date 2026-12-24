@@ -8,6 +8,7 @@ import type { PdfView, ViewPdfOptions } from "./pdf-view";
 
 export type { PdfChapter, PdfFacts } from "./pdf-engine";
 export type { PdfScreen, PdfStyle, PdfView } from "./pdf-view";
+export type { PdfZoom } from "./pdf-zoom";
 
 /**
  * Why a PDF can't become a Book: it can't be read, it needs a password or key,
