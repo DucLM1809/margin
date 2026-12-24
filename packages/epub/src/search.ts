@@ -21,9 +21,8 @@ export const SEARCH_LIMIT = 200;
 /** About how many characters of context a hit shows either side of its match. */
 const CONTEXT_LENGTH = 48;
 
-/** One place a query was found, in the Book's text. */
-export interface TextHit {
-  cfi: RangeCfi;
+/** The text of a place a query was found, with its context. */
+export interface HitText {
   /** The paragraph's text just before the match, cut at a word ("…" where cut). */
   before: string;
   /** The matched text as the Book has it (case, accents, whitespace collapsed). */
@@ -32,9 +31,14 @@ export interface TextHit {
   after: string;
 }
 
+/** One place a query was found, in an EPUB's text. */
+export interface TextHit extends HitText {
+  cfi: RangeCfi;
+}
+
 /** What a search found: at most SEARCH_LIMIT hits in reading order, and whether there were more. */
-export interface TextHits {
-  hits: TextHit[];
+export interface TextHits<Hit = TextHit> {
+  hits: Hit[];
   capped: boolean;
 }
 
@@ -43,25 +47,36 @@ export interface SearchableText {
   find(query: string): TextHits;
 }
 
-/** One character of a paragraph as shown, and the text in its node it comes from. */
-interface ShownChar {
-  /** Where it is in the paragraph's shown text: from `textFrom` to just before `textTo`. */
-  textFrom: number;
-  textTo: number;
-  node: Text;
-  /** Where it is in its node. A run of whitespace shown as one space is placed at its first character. */
-  nodeStart: number;
-  nodeEnd: number;
+/** A piece of a Book's text: a text node of an EPUB's section, or a PDF's Page. */
+interface TextSource {
+  data: string;
 }
 
 /**
- * One paragraph of a section, as shown (`text`: whitespace collapsed,
- * invisible characters dropped) and folded for matching (`folded`).
+ * Stands in a PDF Page's text for a hyphen at the end of a line, which may
+ * belong to its word ("well-known") or only break it: shown as a hyphen, and
+ * matched by a query with one there or without. A noncharacter, as text holds none.
  */
-interface Paragraph {
-  sectionCfi: string;
+export const LINE_END_HYPHEN = "\uffff";
+
+/** One character of a paragraph as shown, and where in its source it comes from. */
+interface ShownChar<Source> {
+  /** Where it is in the paragraph's shown text: from `textFrom` to just before `textTo`. */
+  textFrom: number;
+  textTo: number;
+  source: Source;
+  /** Where it is in its source. A run of whitespace shown as one space is placed at its first character. */
+  start: number;
+  end: number;
+}
+
+/**
+ * One paragraph, as shown (`text`: whitespace collapsed, invisible characters
+ * dropped) and folded for matching (`folded`).
+ */
+export interface Paragraph<Source> {
   text: string;
-  chars: ShownChar[];
+  chars: ShownChar<Source>[];
   folded: string;
   /** Per folded UTF-16 unit: the index in `chars` of the shown character it comes from. */
   charOf: number[];
@@ -143,29 +158,27 @@ function foldQuery(query: string): string {
   return folded.replace(/ +/g, " ").trim();
 }
 
-/** Collects a section's text nodes into Paragraphs. */
-class ParagraphBuilder {
-  readonly paragraphs: Paragraph[] = [];
-  #current: Paragraph | null = null;
+/** Collects pieces of a Book's text into Paragraphs. */
+export class ParagraphBuilder<Source extends TextSource> {
+  readonly paragraphs: Paragraph<Source>[] = [];
+  #current: Paragraph<Source> | null = null;
   #block: Element | null = null;
   // A run of whitespace, shown as one space once a visible character follows it.
-  #pendingSpace: { node: Text; nodeStart: number; nodeEnd: number } | null = null;
+  #pendingSpace: Omit<ShownChar<Source>, "textFrom" | "textTo"> | null = null;
 
-  constructor(private readonly sectionCfi: string) {}
-
-  /** Add a text node, in document order, inside its nearest block element. */
-  add({ node, block }: { node: Text; block: Element | null }) {
+  /** Add a piece of text, in reading order, inside its nearest block element (none in a PDF). */
+  add({ source, block }: { source: Source; block: Element | null }) {
     this.#enter(block);
-    const text = node.data;
+    const text = source.data;
     for (let offset = 0; offset < text.length;) {
       const char = String.fromCodePoint(text.codePointAt(offset) ?? 0);
       const next = offset + char.length;
       if (WHITESPACE.test(char)) {
         if (this.#current && !this.#pendingSpace) {
-          this.#pendingSpace = { node, nodeStart: offset, nodeEnd: next };
+          this.#pendingSpace = { source, start: offset, end: next };
         }
       } else if (!INVISIBLE.test(char)) {
-        this.#show({ shown: char, node, nodeStart: offset, nodeEnd: next });
+        this.#show({ char, source, start: offset, end: next });
       }
       offset = next;
     }
@@ -176,7 +189,7 @@ class ParagraphBuilder {
     this.#enter(block);
     const last = this.#current?.chars.at(-1);
     if (!last || this.#pendingSpace) return;
-    this.#pendingSpace = { node: last.node, nodeStart: last.nodeEnd, nodeEnd: last.nodeEnd };
+    this.#pendingSpace = { source: last.source, start: last.end, end: last.end };
   }
 
   /** Close the paragraph being built. */
@@ -193,18 +206,17 @@ class ParagraphBuilder {
   }
 
   /** Show a visible character, after the space a pending run of whitespace shows as. */
-  #show(char: { shown: string; node: Text; nodeStart: number; nodeEnd: number }) {
+  #show({ char, ...place }: { char: string; source: Source; start: number; end: number }) {
     const space = this.#pendingSpace;
     this.#pendingSpace = null;
-    if (space) this.#show({ shown: " ", ...space });
-    this.#current ??= { sectionCfi: this.sectionCfi, text: "", chars: [], folded: "", charOf: [] };
+    if (space) this.#show({ char: " ", ...space });
+    this.#current ??= { text: "", chars: [], folded: "", charOf: [] };
     const paragraph = this.#current;
-    const { shown, node, nodeStart, nodeEnd } = char;
     const index = paragraph.chars.length;
     const textFrom = paragraph.text.length;
-    paragraph.text += shown;
-    paragraph.chars.push({ textFrom, textTo: paragraph.text.length, node, nodeStart, nodeEnd });
-    const folded = shown === " " ? " " : fold(shown);
+    paragraph.text += char === LINE_END_HYPHEN ? "-" : char;
+    paragraph.chars.push({ textFrom, textTo: paragraph.text.length, ...place });
+    const folded = char === " " ? " " : fold(char);
     paragraph.folded += folded;
     for (let unit = 0; unit < folded.length; unit++) paragraph.charOf.push(index);
   }
@@ -226,16 +238,30 @@ function blockOf(node: Node): Element | null {
   return null;
 }
 
+/** A text node of a section, and where the section is in its Book. */
+interface SectionText extends TextSource {
+  node: Text;
+  sectionCfi: string;
+}
+
 /** A section's text, in paragraphs. */
-function paragraphsOf({ doc, sectionCfi }: { doc: Document; sectionCfi: string }): Paragraph[] {
+function paragraphsOf({
+  doc,
+  sectionCfi,
+}: {
+  doc: Document;
+  sectionCfi: string;
+}): Paragraph<SectionText>[] {
   const root = doc.body ?? doc.documentElement;
   if (!root) return [];
-  const builder = new ParagraphBuilder(sectionCfi);
+  const builder = new ParagraphBuilder<SectionText>();
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!isCounted(node)) continue;
-    if (isText(node)) builder.add({ node, block: blockOf(node) });
-    else if (isElement(node) && node.localName === "br") builder.addBreak({ block: blockOf(node) });
+    if (isText(node)) {
+      builder.add({ source: { data: node.data, node, sectionCfi }, block: blockOf(node) });
+    } else if (isElement(node) && node.localName === "br")
+      builder.addBreak({ block: blockOf(node) });
   }
   builder.end();
   return builder.paragraphs;
@@ -257,47 +283,56 @@ function contextAfter(text: string): string {
   return `${space > 0 ? head.slice(0, space) : head}…`;
 }
 
-/** A hit for the folded characters from `from` to just before `to` in a paragraph. */
-function hitIn({
-  paragraph,
-  from,
-  to,
-}: {
-  paragraph: Paragraph;
-  from: number;
-  to: number;
-}): TextHit | null {
-  const first = paragraph.chars[paragraph.charOf[from] ?? -1];
-  const last = paragraph.chars[paragraph.charOf[to - 1] ?? -1];
-  if (!first || !last) return null;
-  const range = first.node.ownerDocument.createRange();
-  range.setStart(first.node, first.nodeStart);
-  range.setEnd(last.node, last.nodeEnd);
-  const cfi = joinIndir(paragraph.sectionCfi, fromRange(range));
-  if (!isRangeCfi(cfi)) return null;
-  return {
-    cfi,
-    before: contextBefore(paragraph.text.slice(0, first.textFrom)),
-    match: paragraph.text.slice(first.textFrom, last.textTo),
-    after: contextAfter(paragraph.text.slice(last.textTo)),
-  };
+/** The characters of a paragraph a query matched, first and last. */
+export interface MatchEnds<Source> {
+  first: ShownChar<Source>;
+  last: ShownChar<Source>;
 }
 
-/** Search paragraphs for a query, in their order. */
-function findIn({ paragraphs, query }: { paragraphs: readonly Paragraph[]; query: string }) {
+/** Where a match is in an EPUB, or null when no CFI names it. */
+function cfiOf({ first, last }: MatchEnds<SectionText>): Pick<TextHit, "cfi"> | null {
+  const range = first.source.node.ownerDocument.createRange();
+  range.setStart(first.source.node, first.start);
+  range.setEnd(last.source.node, last.end);
+  const cfi = joinIndir(first.source.sectionCfi, fromRange(range));
+  return isRangeCfi(cfi) ? { cfi } : null;
+}
+
+/** What finds a folded query in folded text: its characters, with any LINE_END_HYPHEN between them. */
+function patternOf(folded: string): RegExp {
+  const chars = Array.from(folded, (char) =>
+    char === "-" ? `[-${LINE_END_HYPHEN}]` : char.replace(/[\\^$.*+?()[\]{}|]/, "\\$&"),
+  );
+  return new RegExp(chars.join(`${LINE_END_HYPHEN}?`), "g");
+}
+
+/** Search paragraphs for a query, in their order; a match `placeOf` finds no place for is left out. */
+export function findIn<Source, Place>({
+  paragraphs,
+  query,
+  placeOf,
+}: {
+  paragraphs: readonly Paragraph<Source>[];
+  query: string;
+  placeOf: (ends: MatchEnds<Source>) => Place | null;
+}): TextHits<Place & HitText> {
   const folded = foldQuery(query);
-  const hits: TextHit[] = [];
+  const hits: (Place & HitText)[] = [];
   if (folded.length < SEARCH_MIN_LENGTH) return { hits, capped: false };
-  for (const paragraph of paragraphs) {
-    for (
-      let at = paragraph.folded.indexOf(folded);
-      at >= 0;
-      at = paragraph.folded.indexOf(folded, at + folded.length)
-    ) {
-      const hit = hitIn({ paragraph, from: at, to: at + folded.length });
-      if (!hit) continue;
+  const pattern = patternOf(folded);
+  for (const { text, chars, charOf, folded: searched } of paragraphs) {
+    for (const { index, 0: matched } of searched.matchAll(pattern)) {
+      const first = chars[charOf[index] ?? -1];
+      const last = chars[charOf[index + matched.length - 1] ?? -1];
+      const place = first && last ? placeOf({ first, last }) : null;
+      if (!first || !last || !place) continue;
       if (hits.length === SEARCH_LIMIT) return { hits, capped: true };
-      hits.push(hit);
+      hits.push({
+        ...place,
+        before: contextBefore(text.slice(0, first.textFrom)),
+        match: text.slice(first.textFrom, last.textTo),
+        after: contextAfter(text.slice(last.textTo)),
+      });
     }
   }
   return { hits, capped: false };
@@ -337,7 +372,7 @@ async function shownDocument({
 export async function readSearchableText(file: Blob): Promise<SearchableText> {
   const zip = new ZipReader(new BlobReader(file));
   let book: EPUB | undefined;
-  const paragraphs: Paragraph[] = [];
+  const paragraphs: Paragraph<SectionText>[] = [];
   try {
     const loader = await zipLoader(zip);
     book = await new EPUB(loader).init();
@@ -352,5 +387,5 @@ export async function readSearchableText(file: Blob): Promise<SearchableText> {
     book?.destroy();
     await zip.close().catch(() => {});
   }
-  return { find: (query) => findIn({ paragraphs, query }) };
+  return { find: (query) => findIn({ paragraphs, query, placeOf: cfiOf }) };
 }

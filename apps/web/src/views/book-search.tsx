@@ -1,8 +1,7 @@
 import {
   isSearchable,
   SEARCH_LIMIT,
-  type EpubReading,
-  type InEpub,
+  type ReadingBook,
   type SearchHit,
   type SearchResults,
 } from "@margin/core";
@@ -34,12 +33,12 @@ export function BookSearch({
   onPick,
   onClose,
 }: {
-  reading: EpubReading;
+  reading: ReadingBook;
   phone: boolean;
   /** The query search opens with, from the address. */
   initialQuery: string;
   onQueryChange: (query: string) => void;
-  onPick: (hit: InEpub<SearchHit>) => void;
+  onPick: (hit: SearchHit) => void;
   onClose: () => void;
 }) {
   // The field keeps what is typed: read back from the address, keys typed
@@ -223,7 +222,7 @@ export function BookSearch({
           >
             {hits.map((hit, index) => (
               <li
-                key={hit.cfi}
+                key={hit.kind === "epub" ? hit.cfi : `${hit.page}:${hit.start.offset}`}
                 id={optionId(index)}
                 role="option"
                 aria-selected={index === active}
