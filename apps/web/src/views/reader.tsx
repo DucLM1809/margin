@@ -61,6 +61,7 @@ import {
 import { Cover } from "./cover";
 import { aboutTarget, HighlightPopover, type PopoverTarget } from "./highlight-popover";
 import { useReaderGestures } from "./reader-gestures";
+import { KEYBOARD_ZOOM, useTrackpadZoom, zoomByKey } from "./reader-zoom";
 import { TextAndThemeSheet } from "./text-and-theme-sheet";
 
 type ReaderState =
@@ -329,6 +330,7 @@ function Reader({
   const root = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const pageFrame = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
   const view = useRef<ReadingView | null>(null);
   // How the text should look now; the Book is shown with it, then kept in step.
   const style = useRef<BookStyle | null>(null);
@@ -767,7 +769,9 @@ function Reader({
         if (event.target instanceof Element && event.target.closest("dialog")) return;
         selectByKey(event.key);
       } else if (event.key === "Escape" && popover) closePopover();
-      else if (event.key === "ArrowRight" || event.key === "PageDown") next();
+      else if (zoomByKey({ zoom: view.current?.zoom ?? null, event })) {
+        // Zoomed, or moved around the zoomed page.
+      } else if (event.key === "ArrowRight" || event.key === "PageDown") next();
       else if (event.key === "ArrowLeft" || event.key === "PageUp") prev();
       else return;
       event.preventDefault();
@@ -776,6 +780,7 @@ function Reader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [next, prev, popover, closePopover, searching]);
 
+  useTrackpadZoom({ overlay, view });
   const gestures = useReaderGestures({
     view,
     popoverOpen: popover !== null,
@@ -1091,7 +1096,12 @@ function Reader({
     <>
       <div ref={host} className="absolute inset-0" />
       <div
-        className="absolute inset-0 grid touch-pinch-zoom grid-cols-3 select-none [-webkit-touch-callout:none]"
+        ref={overlay}
+        className={cn(
+          "absolute inset-0 grid grid-cols-3 select-none [-webkit-touch-callout:none]",
+          // A pinch zooms a PDF Book's page, not the window.
+          reading.kind === "pdf" ? "touch-none" : "touch-pinch-zoom",
+        )}
         onPointerDown={gestures.onPointerDown}
         onPointerMove={gestures.onPointerMove}
         onPointerUp={gestures.onPointerUp}
@@ -1158,6 +1168,9 @@ function Reader({
     <>
       <p id="reader-keyboard-selection" hidden>
         {t("reader.keyboardSelection")}
+      </p>
+      <p id="reader-keyboard-zoom" hidden>
+        {t("reader.keyboardZoom")}
       </p>
       <p aria-live="polite" className="sr-only">
         {popover?.kind === "selection" && popoverFocus ? selectedText : ""}
@@ -1296,7 +1309,7 @@ function Reader({
           ref={readerArea}
           aria-label={reading.book.title}
           // A PDF's text can't be selected yet (#161).
-          {...(reading.kind === "epub" ? KEYBOARD_SELECTION : {})}
+          {...(reading.kind === "epub" ? KEYBOARD_SELECTION : KEYBOARD_ZOOM)}
           className={cn(
             "flex min-w-0 flex-1 items-stretch justify-center",
             wide && "gap-3 px-4 py-8",

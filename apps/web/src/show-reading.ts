@@ -6,12 +6,14 @@ import {
   type BookView,
   type Relocation,
 } from "@margin/epub";
-import { PdfRejection, showPdf, type PdfStyle } from "@margin/pdf";
+import { PdfRejection, showPdf, type PdfStyle, type PdfZoom } from "@margin/pdf";
 
 /** A Book shown in the reader, whatever its kind: the EPUB engine's view, moved by BookLocations. */
 export type ReadingView = Omit<BookView, "goTo" | "follow"> & {
   goTo(location: BookLocation): Promise<void>;
   follow(location: BookLocation): Promise<void>;
+  /** Null in an EPUB Book, whose text size does that. */
+  zoom: PdfZoom | null;
 };
 
 /** A Screen the reader moved to. */
@@ -63,6 +65,7 @@ export async function showReading({
   // A location of another kind than the Book's names no place in it.
   return {
     ...view,
+    zoom: null,
     goTo: async (at) => (at.kind === "epub" ? view.goTo(at.cfi) : undefined),
     follow: async (at) => (at.kind === "epub" ? view.follow(at.cfi) : undefined),
   };
@@ -95,6 +98,7 @@ async function showPdfReading({
       }),
   });
   return {
+    zoom: view.zoom,
     next: () => view.next(),
     prev: () => view.prev(),
     goTo: async (at) => (at.kind === "pdf" ? view.goTo(at.page) : undefined),

@@ -7,3 +7,4 @@ PDF Books keep their fixed layout: we show each PDF page as it is (one page per 
 - Typeface, text size, line spacing and margins don't apply to PDF Books and are hidden while one is open; zoom replaces them. Night inverts the page and re-inverts images.
 - Only PDFs with a text layer import; a scan fails Import rather than becoming a Book with no Search or Highlights.
 - Older Devices must tolerate PDF Books and new Page-turn styles before either ships: a Book of unknown kind shows "Update Margin to open this Book", and an unknown setting value reads as Fade.
+- Zoom (#158) goes from fitted to four times that, by pinch, trackpad pinch, Ctrl with the wheel, or the plus, minus and 0 keys; Ctrl or Cmd with those keys stays the browser's own zoom. A pinch over a PDF's page no longer zooms the window, as it still does over an EPUB. The Screen is scaled at once and its Pages are drawn again when the zoom rests, on canvases no larger than iOS Safari allows.
