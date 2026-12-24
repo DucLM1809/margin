@@ -1,6 +1,5 @@
 import type { BookLocation, PdfReading, ReadingBook, ScreenPlace, ScreenRange } from "@margin/core";
 import {
-  EpubRejection,
   showBook,
   SPREAD_MIN_WIDTH,
   type BookStyle,
@@ -23,9 +22,15 @@ export interface ShownScreen extends Pick<Relocation, "cause" | "atEnd"> {
   range: (ScreenRange & { text: string }) | null;
 }
 
-/** Whether showing a Book failed because of its file, not because an engine didn't load. */
-export function isFileProblem(error: unknown): boolean {
-  return error instanceof EpubRejection || error instanceof PdfRejection;
+/** Whether a Book couldn't be shown because the PDF engine didn't load, which says nothing about its file. */
+export function isEngineProblem({
+  reading,
+  error,
+}: {
+  reading: ReadingBook;
+  error: unknown;
+}): boolean {
+  return reading.kind === "pdf" && !(error instanceof PdfRejection);
 }
 
 /** Show a Book with the engine for its kind; the PDF engine loads only here and on Import (ADR-0010). */

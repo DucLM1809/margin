@@ -33,7 +33,12 @@ import {
   readerThemeProps,
   usePrefersReducedMotion,
 } from "../reading-style";
-import { isFileProblem, pageInChapterStart, showReading, type ReadingView } from "../show-reading";
+import {
+  isEngineProblem,
+  pageInChapterStart,
+  showReading,
+  type ReadingView,
+} from "../show-reading";
 import { useElementWidth } from "../use-element-width";
 import { useMediaQuery } from "../use-media-query";
 import { useToast } from "../use-toast";
@@ -120,9 +125,9 @@ function OpenBook({ id }: { id: string }) {
         if (current.kind !== "opened") return current;
         return {
           kind: "failed",
-          problem: isFileProblem(error)
-            ? { status: "failed", reason: "damaged", book: current.reading.book }
-            : { status: "failed", reason: "engine-not-loaded" },
+          problem: isEngineProblem({ reading: current.reading, error })
+            ? { status: "failed", reason: "engine-not-loaded" }
+            : { status: "failed", reason: "damaged", book: current.reading.book },
         };
       }),
     [],
