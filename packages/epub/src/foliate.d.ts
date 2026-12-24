@@ -135,9 +135,9 @@ declare module "foliate-js/paginator.js" {
     readonly atEnd: boolean;
     /** Whether the first Screen of the first linear section is showing. */
     readonly atStart: boolean;
-    /** The Screen showing, counted from 1 in its section. */
+    /** The Screen (or Spread) showing, counted from 1 in its section. */
     readonly page: number;
-    /** How many Screens the section takes, with an empty one at each end. */
+    /** How many Screens (or Spreads) the section takes, with an empty one at each end. */
     readonly pages: number;
     /** Columns side by side: 2 in a Spread. Undefined until a section is laid out. */
     readonly columnCount: number;

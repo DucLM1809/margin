@@ -5,7 +5,7 @@ import { importAndOpen } from "./library";
 import { newAddress } from "./mail-sink";
 import { choose } from "./reading-controls";
 import { footer } from "./reader-page";
-import { firstVisibleLine, lineAfterTurn } from "./visible-lines";
+import { firstVisibleLine, lineAfterTurn, visibleLines } from "./visible-lines";
 
 // On the numbered-lines Book: the line a Screen starts with says exactly where a turn landed.
 
@@ -104,6 +104,46 @@ test("quick turns with Curl each count, without waiting for the page to land", a
   expect(third).toBeGreaterThan(second);
   await expect(curlLayer(page)).toHaveCount(0);
   expect(await curls()).toBeGreaterThan(0);
+});
+
+test("a restyle while the page curls over keeps the place turned to", async ({ page }) => {
+  await importAndOpen(page);
+  await openSettings(page);
+  await choose(page, { setting: "Line spacing", option: "Compact" });
+  await choose(page, { setting: "Page turn", option: "None" });
+  await page.keyboard.press("Escape");
+  await jumpToChapter2(page);
+  // Far enough in for the Screens before to take more than one Screen more in airy lines.
+  let line = await firstVisibleLine(page);
+  for (let count = 0; count < 6; count++) {
+    await page.keyboard.press("ArrowRight");
+    line = await lineAfterTurn(page, line);
+  }
+  await turn(page, "ArrowLeft");
+  await chooseInReader(page, "Curl");
+  await openSettings(page);
+  await rest(page);
+
+  // Airy lines put the Book on a later Screen of its section, so a turn counted there would go astray.
+  await page.evaluate(() => {
+    const airy = [...document.querySelectorAll("label")].find(
+      ({ textContent }) => textContent === "Airy",
+    );
+    if (!airy) throw new Error("No Airy line spacing");
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector("canvas[data-page-curl]")) return;
+      observer.disconnect();
+      airy.click();
+    }).observe(document.body, { childList: true, subtree: true });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+
+  await expect(page.getByRole("radio", { name: "Airy" })).toBeChecked();
+  await expect(curlLayer(page)).toHaveCount(0);
+  await rest(page);
+  // Its Screen holds the line the turn led to, wherever the airy lines put it.
+  const lines = (await visibleLines(page)).map(({ n }) => n);
+  expect(lines).toContain(line);
 });
 
 test("a jump never curls", async ({ page }) => {

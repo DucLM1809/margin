@@ -1,4 +1,4 @@
-import type { EPUB, Section } from "foliate-js/epub.js";
+import type { Section } from "foliate-js/epub.js";
 import type { Paginator } from "foliate-js/paginator.js";
 import type { Point } from "./overlay";
 
@@ -10,6 +10,8 @@ import type { Point } from "./overlay";
 const CURL_DURATION = 380;
 
 const REST_BEFORE_PREPARING = 100;
+
+const LONGEST_WAIT_FOR_IDLE = 500;
 
 export type TurnDirection = "forward" | "back";
 
@@ -30,7 +32,7 @@ export interface Curl {
   destroy(): void;
 }
 
-/** A Screen, as foliate-js finds one: its section, and how far into its Screens it lies (0 to 1). */
+/** A Screen (or Spread), as foliate-js finds one: its section, and how far into it, from 0 to 1. */
 interface Spot {
   index: number;
   anchor: number;
@@ -40,6 +42,15 @@ interface Twin {
   paginator: Paginator;
   laidOutWith: CurlLook["css"] | null;
 }
+
+interface Turning {
+  kind: "turning";
+  hurried: boolean;
+  /** Shows the page turned right over and ends the animation, while it plays. */
+  land: (() => void) | null;
+}
+
+type State = { kind: "resting" } | { kind: "preparing"; outdated: boolean } | Turning;
 
 export function createCurl({
   container,
@@ -58,13 +69,9 @@ export function createCurl({
 }): Curl {
   let twins: Twin[] = [];
   let lastDirection: TurnDirection = "forward";
-  let preparing = false;
-  let outdated = false;
-  let turning = false;
+  let state: State = { kind: "resting" };
   let destroyed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let endAnimation: (() => void) | null = null;
-  let hurried = false;
 
   const canvas = document.createElement("canvas");
   canvas.dataset["pageCurl"] = "";
@@ -115,25 +122,25 @@ export function createCurl({
     return null;
   };
 
+  const spotAt = (index: number, anchor: number): Spot => ({ index, anchor });
+
   const spots = () => {
     const index = book.getContents()[0]?.index;
+    // Before its first section, foliate-js throws when asked for its pages.
+    if (index === undefined) return null;
     // foliate-js adds an empty Screen at each end of a section.
     const count = book.pages - 2;
-    if (index === undefined || count < 1) return null;
-    const page = Math.min(Math.max(book.page, 1), count);
-    const inSection = (to: number): Spot => ({
-      index,
-      anchor: count > 1 ? (to - 1) / (count - 1) : 0,
-    });
+    if (count < 1) return null;
+    const current = Math.min(Math.max(book.page, 1), count);
+    const inSection = (to: number) => spotAt(index, count > 1 ? (to - 1) / (count - 1) : 0);
     const after = nextSection(index, 1);
     const before = nextSection(index, -1);
     return {
-      here: inSection(page),
-      forward: page < count ? inSection(page + 1) : after === null ? null : at(after, 0),
-      back: page > 1 ? inSection(page - 1) : before === null ? null : at(before, 1),
+      here: inSection(current),
+      forward: current < count ? inSection(current + 1) : after === null ? null : spotAt(after, 0),
+      back: current > 1 ? inSection(current - 1) : before === null ? null : spotAt(before, 1),
     };
   };
-  const at = (index: number, anchor: number): Spot => ({ index, anchor });
 
   const screensFor = (direction: TurnDirection) => {
     const around = spots();
@@ -144,8 +151,7 @@ export function createCurl({
     return { target, leafBack: book.columnCount > 1 ? leafBack : null };
   };
 
-  const isReady = (twin: Twin | undefined, { index }: Spot): twin is Twin =>
-    twin !== undefined &&
+  const isReady = (twin: Twin, { index }: Spot) =>
     twin.laidOutWith === look().css &&
     twin.paginator.getContents()[0]?.index === index &&
     twin.paginator.columnCount === book.columnCount &&
@@ -166,15 +172,15 @@ export function createCurl({
 
   const prepareNow = async () => {
     // A turn prepares again when it ends.
-    if (turning || destroyed) return;
-    if (preparing) {
-      outdated = true;
+    if (state.kind === "turning" || destroyed) return;
+    if (state.kind === "preparing") {
+      state.outdated = true;
       return;
     }
     const screens = screensFor(lastDirection) ?? screensFor("back") ?? screensFor("forward");
     if (!screens || !canCurl(book)) return;
-    preparing = true;
-    outdated = false;
+    const preparing: State = { kind: "preparing", outdated: false };
+    state = preparing;
     try {
       const wanted = screens.leafBack ? [screens.target, screens.leafBack] : [screens.target];
       while (twins.length > wanted.length) {
@@ -189,14 +195,20 @@ export function createCurl({
     } catch {
       // Not ready: turns fade until a later Screen's twins are.
     } finally {
-      preparing = false;
+      state = { kind: "resting" };
     }
-    if (outdated) prepare();
+    if (preparing.outdated) prepare();
   };
 
   const prepare = () => {
     clearTimeout(timer);
-    if (!destroyed) timer = setTimeout(() => void prepareNow(), REST_BEFORE_PREPARING);
+    if (destroyed) return;
+    timer = setTimeout(() => {
+      // Safari has no idle callback.
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(() => void prepareNow(), { timeout: LONGEST_WAIT_FOR_IDLE });
+      } else void prepareNow();
+    }, REST_BEFORE_PREPARING);
   };
 
   const clear = () => {
@@ -213,11 +225,13 @@ export function createCurl({
   };
 
   const animate = ({
+    turning,
     direction,
     target,
     leaf,
     pen,
   }: {
+    turning: Turning;
     direction: TurnDirection;
     target: Paginator;
     leaf: Paginator | null;
@@ -247,17 +261,22 @@ export function createCurl({
         const shade = Math.min(1, (1 - turned) * 5);
         drawPaper({ pen, fold, size, paper: leaf ? null : paper, tone, shade });
       };
+      const land = () => {
+        turning.land = null;
+        // The Book may take a while to follow: meanwhile the page lies flat, not half turned.
+        draw(1);
+        resolve();
+      };
       let started: number | null = null;
       const step = (now: number) => {
-        if (endAnimation !== resolve) return;
+        if (turning.land === null) return;
         started ??= now;
         const elapsed = (now - started) / CURL_DURATION;
-        if (elapsed >= 1) return resolve();
+        if (elapsed >= 1) return land();
         draw(easeInOut(elapsed));
         requestAnimationFrame(step);
       };
-      endAnimation = resolve;
-      if (hurried) return resolve();
+      turning.land = land;
       draw(0);
       target.style.visibility = "visible";
       if (leaf) leaf.style.visibility = "visible";
@@ -265,44 +284,54 @@ export function createCurl({
       requestAnimationFrame(step);
     });
 
+  const hurry = () => {
+    if (state.kind !== "turning") return;
+    state.hurried = true;
+    state.land?.();
+  };
+  // A hidden page gets no more frames, and may be closed without notice.
+  const hurryWhenHidden = () => {
+    if (document.hidden) hurry();
+  };
+  document.addEventListener("visibilitychange", hurryWhenHidden);
+
   return {
     async turn({ direction, go }) {
       const pen = canvas.getContext("2d");
       const screens = screensFor(direction);
       const [first, second] = twins;
       lastDirection = direction;
-      if (preparing || turning || document.hidden || !pen || !screens || !canCurl(book))
+      if (state.kind !== "resting" || document.hidden || !pen || !screens || !canCurl(book)) {
         return false;
+      }
       const { target, leafBack } = screens;
-      if (!isReady(first, target)) return false;
-      const leaf = leafBack && isReady(second, leafBack) ? second.paginator : null;
-      if (leafBack && !leaf) return false;
-      turning = true;
-      hurried = false;
+      if (!first || !isReady(first, target)) return false;
+      if (leafBack && !(second && isReady(second, leafBack))) return false;
+      const leaf = leafBack ? (second?.paginator ?? null) : null;
+      const turning: Turning = { kind: "turning", hurried: false, land: null };
+      state = turning;
       try {
         await first.paginator.goTo(target);
         if (leaf && leafBack) await leaf.goTo(leafBack);
-        await animate({ direction, target: first.paginator, leaf, pen });
+        if (!turning.hurried) {
+          await animate({ turning, direction, target: first.paginator, leaf, pen });
+        }
         await go();
       } finally {
-        endAnimation = null;
-        turning = false;
+        state = { kind: "resting" };
         clear();
         prepare();
       }
       return true;
     },
-    hurry() {
-      hurried = true;
-      endAnimation?.();
-    },
+    hurry,
     prepare,
     twins: () => twins.map(({ paginator }) => paginator),
     destroy() {
       destroyed = true;
       clearTimeout(timer);
-      hurried = true;
-      endAnimation?.();
+      document.removeEventListener("visibilitychange", hurryWhenHidden);
+      hurry();
       clear();
       for (const twin of twins) discard(twin);
       twins = [];
@@ -522,36 +551,4 @@ function drawPaper({
         ],
   );
   pen.fill();
-}
-
-/**
- * A Book's sections for several paginators to show at once: each stays loaded
- * until the last one showing it lets it go. foliate-js counts only some of
- * those loads itself, and would take a section's images away early.
- */
-export function sharedSections({ sections }: Pick<EPUB, "sections">): Section[] {
-  return sections.map((section) => {
-    let users = 0;
-    let loaded: Promise<string> | null = null;
-    const release = () => {
-      if (users === 0 || --users > 0) return;
-      loaded = null;
-      section.unload();
-    };
-    return {
-      id: section.id,
-      cfi: section.cfi,
-      ...(section.linear === undefined ? {} : { linear: section.linear }),
-      createDocument: () => section.createDocument(),
-      load() {
-        users++;
-        loaded ??= section.load();
-        return loaded.catch((error: unknown) => {
-          release();
-          throw error;
-        });
-      },
-      unload: release,
-    };
-  });
 }

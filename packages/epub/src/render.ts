@@ -18,10 +18,11 @@ import {
   type Box,
   type Point,
 } from "./overlay";
-import { createCurl, sharedSections, type Curl, type CurlLook, type TurnDirection } from "./curl";
+import { createCurl, type Curl, type CurlLook, type TurnDirection } from "./curl";
 import { EpubRejection } from "./inspect";
 import { isRangeCfi, type RangeCfi } from "./positions";
 import { headOf } from "./section";
+import { sharedSections } from "./sections";
 import { zipLoader } from "./zip";
 
 /**
@@ -417,43 +418,31 @@ export async function showBook({
   }
 
   /** Draw the Highlights in a section, then the Search match and the selection over them. */
-  function drawAll({
-    overlayer,
-    doc,
-    index,
-  }: {
-    overlayer: Overlayer;
-    doc: Document;
-    index: number;
-  }) {
-    overlayer.remove(SEARCH_MATCH_KEY);
-    overlayer.remove(SELECTION_KEY);
-    drawn = drawHighlights({ overlayer, doc, index });
-    const match = searchMatch && rangeIn({ cfi: searchMatch, doc, index });
-    if (match) overlayer.add(SEARCH_MATCH_KEY, match, drawSelection, style.selection);
-    if (selection) overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
+  function drawAll(section: DrawnSection) {
+    section.overlayer.remove(SELECTION_KEY);
+    drawn = drawSaved(section);
+    if (selection) {
+      section.overlayer.add(SELECTION_KEY, selection, drawSelection, style.selection);
+    }
   }
   // The Highlights drawn in the section showing, in drawing order, each with its text.
-  let drawn: { id: string; range: Range }[] = [];
-  const drawnOn = new WeakMap<Overlayer, { id: string; range: Range }[]>();
+  let drawn: DrawnRange[] = [];
+  const drawnOn = new WeakMap<Overlayer, DrawnRange[]>();
 
-  function drawHighlights({
-    overlayer,
-    doc,
-    index,
-  }: {
-    overlayer: Overlayer;
-    doc: Document;
-    index: number;
-  }) {
+  /** Draw all but the selection, which belongs to the Screen showing alone. */
+  function drawSaved({ overlayer, doc, index }: DrawnSection): DrawnRange[] {
+    overlayer.element.style.mixBlendMode = blendOf(style);
     for (const { id } of drawnOn.get(overlayer) ?? []) overlayer.remove(highlightKey(id));
-    const now: { id: string; range: Range }[] = [];
+    overlayer.remove(SEARCH_MATCH_KEY);
+    const now: DrawnRange[] = [];
     for (const { id, cfi, fill } of highlights) {
       const range = rangeIn({ cfi, doc, index });
       if (!range) continue;
       overlayer.add(highlightKey(id), range, drawFill, { fill });
       now.push({ id, range });
     }
+    const match = searchMatch && rangeIn({ cfi: searchMatch, doc, index });
+    if (match) overlayer.add(SEARCH_MATCH_KEY, match, drawSelection, style.selection);
     drawnOn.set(overlayer, now);
     return now;
   }
@@ -472,36 +461,27 @@ export async function showBook({
   }
 
   function attachOverlayer(event: Event) {
-    const detail = detailOf(event);
-    if (!isOverlayerRequest(detail)) return;
-    const overlayer = new Overlayer(detail.doc);
-    overlayer.element.style.mixBlendMode = blendOf(style);
-    detail.attach(overlayer);
+    const section = withOverlayer(event);
+    if (!section) return;
     selection = null;
-    drawAll({ overlayer, doc: detail.doc, index: detail.index });
+    drawAll(section);
   }
 
   let curl: Curl | null = null;
   let look: CurlLook = { css: ["", ""], paper: style.paper, tone: style.tone };
 
   function attachTwinOverlayer(event: Event) {
-    const detail = detailOf(event);
-    if (!isOverlayerRequest(detail)) return;
-    const overlayer = new Overlayer(detail.doc);
-    overlayer.element.style.mixBlendMode = blendOf(style);
-    detail.attach(overlayer);
-    drawHighlights({ overlayer, doc: detail.doc, index: detail.index });
+    const section = withOverlayer(event);
+    if (section) drawSaved(section);
   }
 
   function refreshTwins() {
     for (const { overlayer, doc, index } of curl?.twins().flatMap((t) => t.getContents()) ?? []) {
-      if (!overlayer) continue;
-      overlayer.element.style.mixBlendMode = blendOf(style);
-      drawHighlights({ overlayer, doc, index });
+      if (overlayer) drawSaved({ overlayer, doc, index });
     }
   }
 
-  function applyStyle(fontFaces: string) {
+  function applyStyle({ sections, fontFaces }: { sections: Section[]; fontFaces: string }) {
     look = { css: readingCss({ style, fontFaces }), paper: style.paper, tone: style.tone };
     paginator.setStyles(look.css);
     if (style.pageTurn !== "curl") {
@@ -520,10 +500,11 @@ export async function showBook({
     refreshTwins();
     curl.prepare();
   }
-  let sections: Section[] = [];
 
+  let sections: Section[];
   try {
     book = await new EPUB(await zipLoader(zip)).init();
+    sections = sharedSections(book);
     book.transformTarget.addEventListener("data", lockDownContent);
 
     paginator.setAttribute("margin", `${BLOCK_MARGIN}px`);
@@ -531,9 +512,8 @@ export async function showBook({
     paginator.addEventListener("relocate", relocate);
     paginator.addEventListener("create-overlayer", attachOverlayer);
     container.append(paginator);
-    sections = sharedSections(book);
     paginator.open({ sections, transformTarget: book.transformTarget });
-    applyStyle(await withBlobFonts(style.fontFaces));
+    applyStyle({ sections, fontFaces: await withBlobFonts(style.fontFaces) });
     resize.observe(container);
 
     await paginator.goTo(startOf({ book, position }));
@@ -555,7 +535,7 @@ export async function showBook({
       .then(async () => {
         moving = cause;
         try {
-          await go();
+          if (paginator.isConnected) await go();
         } finally {
           moving = null;
         }
@@ -601,14 +581,16 @@ export async function showBook({
   const setStyle = async (next: BookStyle) => {
     const ticket = ++restyles;
     const fontFaces = await withBlobFonts(next.fontFaces);
+    // A turn still under way would count its Screens in the new layout, and land on another.
+    curl?.hurry();
+    await moves.catch(() => {});
     if (ticket !== restyles || !paginator.isConnected) return;
     style = next;
     const section = currentSection();
     if (section) section.overlayer.element.style.mixBlendMode = blendOf(style);
-    curl?.hurry();
     // foliate-js lays the section out again and goes back to the Screen
     // holding the character the last Screen started with.
-    applyStyle(fontFaces);
+    applyStyle({ sections, fontFaces });
     fitLayout({ paginator, container, style });
   };
 
@@ -719,10 +701,12 @@ export async function showBook({
       searchMatch = cfi;
       const section = currentSection();
       if (section) drawAll(section);
+      refreshTwins();
     },
     clearSearchMatch() {
       searchMatch = null;
       currentSection()?.overlayer.remove(SEARCH_MATCH_KEY);
+      refreshTwins();
     },
     highlightAt(point) {
       const section = currentSection();
@@ -772,6 +756,28 @@ const highlightKey = (id: string) => `${HIGHLIGHT_PREFIX}${id}`;
  */
 function blendOf(style: BookStyle): "darken" | "lighten" {
   return style.tone === "light" ? "darken" : "lighten";
+}
+
+/** A section showing, and what draws over its text. */
+interface DrawnSection {
+  overlayer: Overlayer;
+  doc: Document;
+  index: number;
+}
+
+/** A Highlight drawn, and its text. */
+interface DrawnRange {
+  id: string;
+  range: Range;
+}
+
+/** Gives the section a `create-overlayer` event names its Overlayer. */
+function withOverlayer(event: Event): DrawnSection | null {
+  const detail = detailOf(event);
+  if (!isOverlayerRequest(detail)) return null;
+  const overlayer = new Overlayer(detail.doc);
+  detail.attach(overlayer);
+  return { overlayer, doc: detail.doc, index: detail.index };
 }
 
 /** What foliate-js's `create-overlayer` event carries: a section's document and how to attach one. */
