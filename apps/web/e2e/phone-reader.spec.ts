@@ -215,7 +215,7 @@ test("Contents jumps to a chapter; Bookmarks lists them, or says there are none"
 test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("sheets rise without animation and None turns Pages at once", async ({ page }) => {
+  test("sheets rise without animation and None changes the Screen at once", async ({ page }) => {
     await importBooks(page, TIME_MACHINE);
     await openBook(page);
     await goToChapter(page, "I");

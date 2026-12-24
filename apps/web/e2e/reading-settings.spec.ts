@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Frame, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
+import { bookFrame } from "./highlighting";
 import { TEXT_SIZES, THEMES, choose, textSizeStepper } from "./reading-controls";
 import { isWide, settled } from "./reader-layout";
 import { isDesktop } from "./app-layout";
@@ -19,15 +20,6 @@ const samplePage = (page: Page) => page.getByRole("img", { name: "Sample page" }
 async function openSheet(page: Page) {
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet(page)).toBeVisible();
-}
-
-/** The iframe holding the Book's current section. */
-async function bookFrame(page: Page): Promise<Frame> {
-  const current = () => page.frames().findLast((frame) => frame.url().startsWith("blob:"));
-  await expect.poll(() => current() !== undefined).toBe(true);
-  const frame = current();
-  if (!frame) throw new Error("No book frame");
-  return frame;
 }
 
 /** How the Book's text is set right now, or null while a section is swapped in. */
