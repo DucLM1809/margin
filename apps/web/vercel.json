@@ -10,7 +10,7 @@
       "destination": "/api/v1"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/).*)",
       "destination": "/index.html"
     }
   ],
