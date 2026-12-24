@@ -506,7 +506,7 @@ test("an imported PDF Book says Margin can't show PDFs yet, wherever it is opene
 
 test.describe("The PDF engine", () => {
   const isEngineFile = (url: string) =>
-    /pdf-engine|pdf\.worker|\.(bcmap|pfb|ttf|wasm)$/.test(new URL(url).pathname);
+    /pdf-engine|pdf\.worker|\.(bcmap|pfb|wasm)$/.test(new URL(url).pathname);
 
   test("is downloaded for the first PDF, and kept for the next with no network", async ({
     page,

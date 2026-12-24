@@ -1,13 +1,12 @@
 // Embedded scripts never run: only pdf.js's `pdf.sandbox` module runs them, and it is never loaded (ADR-0010).
 import {
   getDocument,
-  GlobalWorkerOptions,
   PasswordException,
   PDFWorker,
   VerbosityLevel,
   type PDFDocumentProxy,
 } from "pdfjs-dist";
-import { PdfRejection } from "./rejection";
+import type { InspectOptions, PdfRejectionCode } from "./index";
 
 /** One entry in a PDF's outline, in the outline's order. */
 export interface PdfChapter {
@@ -31,63 +30,118 @@ export interface PdfFacts {
   cover: Blob | null;
 }
 
-export interface InspectOptions {
-  /** Called as the Pages are read, with the share read so far, from 0 to 1. */
-  onProgress?: (fraction: number) => void;
-}
+/** Values, not a thrown class, so this chunk imports nothing from the app's own and keeps its name across deploys. */
+export type PdfInspection =
+  | { status: "read"; facts: PdfFacts }
+  | { status: "rejected"; code: PdfRejectionCode; cause?: unknown };
 
 const COVER = { width: 640, height: 960 };
 
-GlobalWorkerOptions.workerSrc = new URL(
-  "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).href;
+/** How long the worker may go without finishing a step before it is taken for dead. */
+const STALLED_AFTER = 60_000;
 
-/** Vite lists each folder's files from its template. */
-function assetUrl({ kind, filename }: AssetRequest): URL {
-  const [, name, extension] = /^(.+)\.(\w+)$/.exec(filename) ?? [];
-  switch (`${kind}.${extension}`) {
-    case "cMapUrl.bcmap":
-      return new URL(`../node_modules/pdfjs-dist/cmaps/${name}.bcmap`, import.meta.url);
-    case "standardFontDataUrl.pfb":
-      return new URL(`../node_modules/pdfjs-dist/standard_fonts/${name}.pfb`, import.meta.url);
-    case "standardFontDataUrl.ttf":
-      return new URL(`../node_modules/pdfjs-dist/standard_fonts/${name}.ttf`, import.meta.url);
-    case "wasmUrl.wasm":
-      return decoderUrl(filename);
-    default:
-      throw new Error(`No PDF engine file ${filename}`);
-  }
-}
-
-/** Named one by one, so the script sandbox beside them (`quickjs-eval`) never ships. */
-function decoderUrl(filename: string): URL {
-  switch (filename) {
-    case "openjpeg.wasm":
-      return new URL("../node_modules/pdfjs-dist/wasm/openjpeg.wasm", import.meta.url);
-    case "jbig2.wasm":
-      return new URL("../node_modules/pdfjs-dist/wasm/jbig2.wasm", import.meta.url);
-    case "qcms_bg.wasm":
-      return new URL("../node_modules/pdfjs-dist/wasm/qcms_bg.wasm", import.meta.url);
-    default:
-      throw new Error(`No PDF engine file ${filename}`);
-  }
-}
+// Apart from `new Worker(...)`, or Vite would bundle the worker again as a script of the app's.
+const WORKER_URL = new URL("../node_modules/pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url);
 
 interface AssetRequest {
   kind: "cMapUrl" | "standardFontDataUrl" | "wasmUrl";
   filename: string;
 }
 
-export async function inspectPdf(
+/** Named one by one, so the script sandbox beside the decoders (`quickjs-eval`) never ships. */
+function assetUrl({ kind, filename }: AssetRequest): URL {
+  if (kind === "cMapUrl") {
+    const name = filename.replace(/\.bcmap$/, "");
+    // Vite lists the folder's files from this template.
+    return new URL(`../node_modules/pdfjs-dist/cmaps/${name}.bcmap`, import.meta.url);
+  }
+  switch (filename) {
+    // The only two fonts pdf.js doesn't take from the system.
+    case "FoxitSymbol.pfb":
+      return new URL("../node_modules/pdfjs-dist/standard_fonts/FoxitSymbol.pfb", import.meta.url);
+    case "FoxitDingbats.pfb":
+      return new URL(
+        "../node_modules/pdfjs-dist/standard_fonts/FoxitDingbats.pfb",
+        import.meta.url,
+      );
+    case "openjpeg.wasm":
+      return new URL("../node_modules/pdfjs-dist/wasm/openjpeg.wasm", import.meta.url);
+    case "jbig2.wasm":
+      return new URL("../node_modules/pdfjs-dist/wasm/jbig2.wasm", import.meta.url);
+    default:
+      throw new Error(`No PDF engine file ${filename}`);
+  }
+}
+
+/**
+ * Read a PDF file in a worker of its own. Rejects when the worker doesn't
+ * load, dies or stops answering, which says nothing about the PDF.
+ */
+export async function inspect(
   file: Blob,
-  { onProgress = () => {} }: InspectOptions = {},
-): Promise<PdfFacts> {
+  { onProgress = () => {} }: InspectOptions,
+): Promise<PdfInspection> {
   const bytes = await file.arrayBuffer();
   const contentHash = await sha256(bytes);
+  // Ours rather than pdf.js's, which after one failed load never starts another.
+  const port = new Worker(WORKER_URL, { type: "module" });
+  const watch = watchWorker(port);
+  const worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
+  try {
+    const reading = readPdf({
+      bytes,
+      contentHash,
+      worker,
+      onProgress: (fraction) => {
+        watch.progressed();
+        onProgress(fraction);
+      },
+    });
+    return await Promise.race([reading, watch.failed]);
+  } finally {
+    watch.stop();
+    worker.destroy();
+    port.terminate();
+  }
+}
 
-  // Character maps that didn't load leave text out, which would pass for a scan.
-  let missingMap: unknown = null;
+function watchWorker(port: Worker): {
+  failed: Promise<never>;
+  progressed: () => void;
+  stop: () => void;
+} {
+  let reject: (error: Error) => void = () => {};
+  const failed = new Promise<never>((_resolve, rejectFailed) => {
+    reject = rejectFailed;
+  });
+  port.addEventListener("error", (event) => {
+    reject(new Error(`The PDF worker failed: ${event.message}`));
+  });
+  const wait = () =>
+    setTimeout(() => reject(new Error("The PDF worker stopped answering")), STALLED_AFTER);
+  let timer = wait();
+  return {
+    failed,
+    progressed() {
+      clearTimeout(timer);
+      timer = wait();
+    },
+    stop: () => clearTimeout(timer),
+  };
+}
+
+async function readPdf({
+  bytes,
+  contentHash,
+  worker,
+  onProgress,
+}: {
+  bytes: ArrayBuffer;
+  contentHash: string;
+  worker: PDFWorker;
+  onProgress: (fraction: number) => void;
+}): Promise<PdfInspection> {
+  const missing: AssetRequest["kind"][] = [];
   class EngineFiles {
     async fetch(request: AssetRequest): Promise<Uint8Array> {
       try {
@@ -95,74 +149,88 @@ export async function inspectPdf(
         if (!response.ok) throw new Error(`${request.filename}: ${response.status}`);
         return new Uint8Array(await response.arrayBuffer());
       } catch (error) {
-        if (request.kind === "cMapUrl") missingMap = error;
+        missing.push(request.kind);
         throw error;
       }
     }
   }
 
-  const worker = PDFWorker.create({ verbosity: VerbosityLevel.ERRORS });
+  const task = getDocument({
+    data: new Uint8Array(bytes),
+    worker,
+    verbosity: VerbosityLevel.ERRORS,
+    enableXfa: false,
+    BinaryDataFactory: EngineFiles,
+    useWorkerFetch: false,
+  });
   try {
-    await worker.promise;
-    // pdf.js falls back to parsing on the page's own thread; Margin doesn't.
-    if (!(worker.port instanceof Worker)) throw new Error("The PDF worker didn't start");
-
-    const task = getDocument({
-      data: new Uint8Array(bytes),
-      worker,
-      verbosity: VerbosityLevel.ERRORS,
-      enableXfa: false,
-      BinaryDataFactory: EngineFiles,
-      useWorkerFetch: false,
-    });
-    try {
-      const pdf = await task.promise;
-      const pagesWithText = await countPagesWithText({ pdf, onProgress });
-      if (missingMap) throw new EngineFileMissing({ cause: missingMap });
-      if (pagesWithText * 2 < pdf.numPages) throw new PdfRejection("scanned");
-      return {
+    const pdf = await task.promise;
+    const pages = await countPages({ pdf, onProgress });
+    // Character maps that didn't load leave text out, which would pass for a scan.
+    if (missing.includes("cMapUrl")) throw new EngineFileMissing();
+    // pdf.js cuts a PDF with a broken page list short, at the Page it can't read.
+    if (!pages.isLastReadable) return { status: "rejected", code: "damaged" };
+    if (pages.withText * 2 < pdf.numPages) return { status: "rejected", code: "scanned" };
+    const cover = await drawCover(pdf).catch(() => null);
+    return {
+      status: "read",
+      facts: {
         ...(await readMetadata(pdf)),
         chapters: await readOutline(pdf),
         pageCount: pdf.numPages,
         contentHash,
-        cover: await drawCover(pdf).catch(() => null),
-      };
-    } catch (error) {
-      if (error instanceof PdfRejection || error instanceof EngineFileMissing) throw error;
-      throw new PdfRejection(error instanceof PasswordException ? "locked" : "damaged", {
-        cause: error,
-      });
-    } finally {
-      await task.destroy().catch(() => {});
-    }
+        // Drawn without one of its files, it may be blank.
+        cover: missing.length === 0 ? cover : null,
+      },
+    };
+  } catch (error) {
+    if (error instanceof EngineFileMissing) throw error;
+    return { status: "rejected", code: isLocked(error) ? "locked" : "damaged", cause: error };
   } finally {
-    worker.destroy();
+    await task.destroy().catch(() => {});
   }
 }
 
 class EngineFileMissing extends Error {
-  constructor(options: ErrorOptions) {
-    super("A PDF engine file didn't load", options);
+  constructor() {
+    super("A PDF engine file didn't load");
     this.name = "EngineFileMissing";
   }
 }
 
-async function countPagesWithText({
+/** Needs a password, or uses encryption pdf.js doesn't know: a store's DRM, or a certificate. */
+function isLocked(error: unknown): boolean {
+  if (error instanceof PasswordException) return true;
+  return (
+    error instanceof Error &&
+    /unknown encryption method|unsupported encryption algorithm/.test(error.message)
+  );
+}
+
+/** How many Pages have text, and whether the last one can be read at all. */
+async function countPages({
   pdf,
   onProgress,
 }: {
   pdf: PDFDocumentProxy;
   onProgress: (fraction: number) => void;
-}): Promise<number> {
-  let count = 0;
+}): Promise<{ withText: number; isLastReadable: boolean }> {
+  let withText = 0;
+  let isLastReadable = false;
   for (let number = 1; number <= pdf.numPages; number++) {
-    const page = await pdf.getPage(number);
-    const { items } = await page.getTextContent();
-    if (items.some((item) => "str" in item && item.str.trim() !== "")) count++;
-    page.cleanup();
+    isLastReadable = false;
+    try {
+      const page = await pdf.getPage(number);
+      const { items } = await page.getTextContent();
+      isLastReadable = true;
+      if (items.some((item) => "str" in item && item.str.trim() !== "")) withText++;
+      page.cleanup();
+    } catch {
+      // One broken Page isn't worth losing the Book for: it counts as one without text.
+    }
     onProgress(number / pdf.numPages);
   }
-  return count;
+  return { withText, isLastReadable };
 }
 
 async function readMetadata(

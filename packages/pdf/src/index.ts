@@ -3,10 +3,30 @@
  * pdf.js directly. This entry is light: pdf.js itself loads only when a PDF is
  * read (ADR-0010).
  */
-import type { InspectOptions, PdfFacts } from "./pdf-engine";
+import type { PdfFacts } from "./pdf-engine";
 
-export type { InspectOptions, PdfChapter, PdfFacts } from "./pdf-engine";
-export { PdfRejection, type PdfRejectionCode } from "./rejection";
+export type { PdfChapter, PdfFacts } from "./pdf-engine";
+
+/**
+ * Why a PDF can't become a Book: it can't be read, it needs a password or key,
+ * or it is a scan (most of its pages have no text).
+ */
+export type PdfRejectionCode = "damaged" | "locked" | "scanned";
+
+export class PdfRejection extends Error {
+  constructor(
+    readonly code: PdfRejectionCode,
+    options?: ErrorOptions,
+  ) {
+    super(`PDF rejected: ${code}`, options);
+    this.name = "PdfRejection";
+  }
+}
+
+export interface InspectOptions {
+  /** Called as the Pages are read, with the share read so far, from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+}
 
 /** What a file picker should accept: PDF files. */
 export const PDF_FILE_ACCEPT = ".pdf,application/pdf";
@@ -23,9 +43,11 @@ export async function isPdf(file: Blob): Promise<boolean> {
 /**
  * Read a PDF file: its metadata, outline, Page count, first Page and content
  * hash. Rejects with a PdfRejection for a file that can't become a Book, and
- * with any other error when pdf.js couldn't be loaded.
+ * with any other error when pdf.js couldn't be loaded or stopped working.
  */
 export async function inspectPdf(file: Blob, options: InspectOptions = {}): Promise<PdfFacts> {
   const engine = await import("./pdf-engine");
-  return engine.inspectPdf(file, options);
+  const outcome = await engine.inspect(file, options);
+  if (outcome.status === "rejected") throw new PdfRejection(outcome.code, { cause: outcome.cause });
+  return outcome.facts;
 }

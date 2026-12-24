@@ -17,7 +17,7 @@ const apiProxy = { "/api": API_URL };
 // Only a reader who imports a PDF downloads these files (ADR-0010).
 const PDF_ENGINE_CODE = "**/pdf-engine-*.js";
 const PDF_ENGINE_FILES =
-  /\/assets\/(?:pdf-engine-[^/]+\.js|pdf\.worker[^/]+\.mjs|[^/]+\.(?:bcmap|pfb|ttf|wasm))$/;
+  /\/assets\/(?:pdf-engine-[^/]+\.js|pdf\.worker[^/]+\.mjs|[^/]+\.(?:bcmap|pfb|wasm))$/;
 
 export default defineConfig({
   build: {

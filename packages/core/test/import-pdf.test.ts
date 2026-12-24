@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { buildEpub } from "./epub-builder";
 import { fixture, type FixtureName } from "./fixtures";
 import { freshLibrary, importOne } from "./library-helper";
@@ -59,6 +59,70 @@ const FIXTURES: {
     outline: [],
   },
 ];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** A fixture with some of its bytes changed for as many others. */
+async function withBytes({
+  name,
+  from,
+  to,
+}: {
+  name: FixtureName;
+  from: string;
+  to: string;
+}): Promise<File> {
+  // Latin-1 keeps every byte one character.
+  const text = new TextDecoder("latin1").decode(await (await fixture(name)).arrayBuffer());
+  const at = text.indexOf(from);
+  if (at < 0 || from.length !== to.length) throw new Error(`Can't change ${from} in ${name}`);
+  const bytes = new Uint8Array(await (await fixture(name)).arrayBuffer());
+  bytes.set(new TextEncoder().encode(to), at);
+  return new File([bytes], name);
+}
+
+/** Four Pages of text in two branches of two, one Page's object left out. */
+function pdfMissingPage(missing: number): File {
+  const page = (number: number) =>
+    number === missing
+      ? null
+      : `<< /Type /Page /Parent ${number <= 2 ? 3 : 4} 0 R /MediaBox [0 0 200 300] /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> >>`;
+  const text = "BT /F1 12 Tf 20 200 Td (A page of text) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R] >>",
+    "<< /Type /Pages /Parent 2 0 R /Count 2 /Kids [7 0 R 8 0 R] >>",
+    "<< /Type /Pages /Parent 2 0 R /Count 2 /Kids [9 0 R 10 0 R] >>",
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...[1, 2, 3, 4].map(page),
+  ];
+  let body = "%PDF-1.7\n";
+  const table = objects.map((object, index) => {
+    if (object === null) return "0000000000 00000 f \n";
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  return new File(
+    [
+      `${body}xref\n0 ${size}\n0000000000 65535 f \n${table.join("")}`,
+      `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF`,
+    ],
+    "missing-page.pdf",
+  );
+}
+
+/** Start the next worker from another script. */
+function nextWorkerFrom(url: string): void {
+  const RealWorker = window.Worker;
+  vi.spyOn(window, "Worker").mockImplementationOnce(function () {
+    return new RealWorker(url, { type: "module" });
+  });
+}
 
 describe("Importing a PDF", () => {
   it.each(FIXTURES)("$name becomes a New PDF Book with its facts", async (expected) => {
@@ -161,6 +225,64 @@ describe("Importing a PDF", () => {
 
     expect(outcomes).toMatchObject([
       { file: "broken.pdf", status: "failed", reason: "damaged" },
+      { status: "added" },
+    ]);
+  });
+
+  it("fails as locked for a PDF under a store's DRM", async () => {
+    const library = await freshLibrary();
+    // The same length, so every offset in the file still holds.
+    const drm = await withBytes({ name: "locked.pdf", from: "/Standard", to: "/StoreDRM" });
+
+    expect(await library.import([drm])).toMatchObject([{ status: "failed", reason: "locked" }]);
+  });
+
+  it("accepts a PDF with one broken Page, taking it for one without text", async () => {
+    const library = await freshLibrary();
+
+    const book = await importOne(library, pdfMissingPage(2));
+
+    expect(book).toMatchObject({ kind: "pdf", pageCount: 4 });
+  });
+
+  it("fails as damaged for a PDF whose page list is broken, rather than cutting it short", async () => {
+    const library = await freshLibrary();
+    const broken = await withBytes({
+      name: "text-with-outline.pdf",
+      from: "/Kids [ 7 0 R 10 0 R",
+      to: "/Kids [ 7 0 R 99 0 R",
+    });
+
+    expect(await library.import([broken])).toMatchObject([{ status: "failed", reason: "damaged" }]);
+  });
+
+  it("fails without blaming the file when the worker doesn't load, and works the next time", async () => {
+    const library = await freshLibrary();
+    const file = await fixture("text-without-outline.pdf");
+    nextWorkerFrom("/no-such-worker.mjs");
+
+    expect(await library.import([file])).toMatchObject([
+      { status: "failed", reason: "unexpected" },
+    ]);
+
+    expect(await importOne(library, file)).toMatchObject({ kind: "pdf" });
+  });
+
+  it("gives up on a worker that stops answering, and goes on with the queue", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const library = await freshLibrary();
+    nextWorkerFrom(URL.createObjectURL(new Blob([""], { type: "text/javascript" })));
+
+    const outcomes = library.import([
+      await fixture("text-with-outline.pdf"),
+      buildEpub({ chapters: [{ title: "One", body: "<p>Text</p>" }] }),
+    ]);
+    await vi.waitFor(() => expect(window.Worker).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+
+    expect(await outcomes).toMatchObject([
+      { status: "failed", reason: "unexpected" },
       { status: "added" },
     ]);
   });
