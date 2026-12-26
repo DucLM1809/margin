@@ -600,6 +600,45 @@ test.describe("The PDF engine", () => {
     }
   });
 
+  test("a file added while Reload Margin waits for the new version isn't cut off", async ({
+    page,
+    baseURL,
+  }) => {
+    assert(baseURL);
+    const site = await serveDeployedSite(baseURL);
+    try {
+      await page.goto(`${site.url}/library`);
+      await expect
+        .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+        .toBe(true);
+      let release = () => {};
+      site.deploy(new Promise((resolve) => (release = resolve)));
+      await chooseFiles(page, TEXT_PDF);
+      await reloadMargin(page).click();
+      await expect(page.getByRole("button", { name: "Reloading Margin" })).toBeDisabled();
+
+      await dropFiles({
+        target: page.getByRole("table", { name: "Import queue" }),
+        files: [NO_COVER],
+      });
+      await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+      const newVersionInCharge = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            navigator.serviceWorker.addEventListener("controllerchange", () => resolve());
+          }),
+      );
+      release();
+      await newVersionInCharge;
+
+      // Long enough for a reload to have started.
+      await page.waitForTimeout(1_000);
+      await expect(queueRow(page, "A Book Without a Cover")).toBeVisible();
+    } finally {
+      await site.close();
+    }
+  });
+
   test.describe("under a policy that forbids eval", () => {
     // Off, so the test can add the policy to every file as it is served.
     test.use({ serviceWorkers: "block" });

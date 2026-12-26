@@ -434,6 +434,7 @@ export const en = {
   "offline.checking": "Checking the connection",
   "offline.checkingButton": "Checking",
   "reload.action": "Reload Margin",
+  "reload.reloading": "Reloading Margin",
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",

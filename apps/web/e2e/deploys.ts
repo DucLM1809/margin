@@ -5,7 +5,8 @@ const REPLACED = /\/assets\/(?:index|pdf-engine)-[\w-]+\.js/;
 
 export interface DeployedSite {
   url: string;
-  deploy: () => void;
+  /** The new version's service worker is answered only once `released`. */
+  deploy: (released?: Promise<void>) => void;
   close: () => Promise<void>;
 }
 
@@ -13,12 +14,14 @@ export interface DeployedSite {
 export async function serveDeployedSite(from: string): Promise<DeployedSite> {
   const NEW = "-deployed";
   let deployed = false;
+  let workerReleased = Promise.resolve();
   const server = createServer((request, response) => {
     void (async () => {
       const path = request.url ?? "/";
       const isNew = path.includes(NEW);
       if (path.startsWith("/api/")) return response.writeHead(503).end();
       if (REPLACED.test(path) && isNew !== deployed) return response.writeHead(404).end();
+      if (path === "/sw.js") await workerReleased;
       const file = await fetch(new URL(path.replace(NEW, ""), from));
       const type = file.headers.get("content-type") ?? "application/octet-stream";
       response.writeHead(file.status, { "content-type": type, "cache-control": "no-cache" });
@@ -37,8 +40,9 @@ export async function serveDeployedSite(from: string): Promise<DeployedSite> {
   assert(address !== null && typeof address === "object");
   return {
     url: `http://localhost:${address.port}`,
-    deploy: () => {
+    deploy: (released = Promise.resolve()) => {
       deployed = true;
+      workerReleased = released;
     },
     close: () =>
       new Promise((resolve) => {
