@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 
 /** The app's own script and the PDF engine: the files a deploy replaces under new names. */
-const REPLACED = /\/assets\/(?:index|pdf-engine)-([\w-]+)\.js/;
+const REPLACED = /\/assets\/(?:index|pdf-engine)-[\w-]+\.js/;
 
 /** A site serving Margin's build that can deploy a new version of it, dropping the files it replaces. */
 export interface DeployedSite {
@@ -40,7 +39,7 @@ export async function serveDeployedSite(from: string): Promise<DeployedSite> {
     })().catch(() => response.writeHead(502).end());
   });
   await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
-  const address: string | AddressInfo | null = server.address();
+  const address = server.address();
   assert(address !== null && typeof address === "object");
   return {
     url: `http://localhost:${address.port}`,
