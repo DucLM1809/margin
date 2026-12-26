@@ -1,7 +1,6 @@
 import { TextLayer, type PDFPageProxy } from "pdfjs-dist";
 import { pageTextOf } from "./page-text";
 
-/** A box: in shares of its Page (0 to 1), or in the app's viewport (CSS px), as said where one is given. */
 export interface Box {
   left: number;
   top: number;
@@ -9,25 +8,20 @@ export interface Box {
   bottom: number;
 }
 
-/** A character: its offsets in the Page's text, and its box in shares of the Page. */
 interface Letter {
   from: number;
   to: number;
   box: Box;
 }
 
-/** Characters pdf.js gives together: all on one line, one after another. */
 interface Run {
-  letters: [Letter, ...Letter[]];
+  letters: Letter[];
   box: Box;
-  /** Which line of the Page's text it is on. */
   line: number;
 }
 
-/** Where every character of a Page's text is on it. */
 export interface PageLetters {
   text: string;
-  /** In the order of the text; empty for a Page without text. */
   runs: Run[];
 }
 
@@ -41,13 +35,11 @@ const TURNED = new Map([
 /** How much of its height, above and below, still counts as a run's own: half the gap to the next line. */
 const LINE_GAP = 0.25;
 
-/** Measure where a Page's characters are, on pdf.js's text layer. */
 export async function readLetters({
   page,
   host,
 }: {
   page: PDFPageProxy;
-  /** An element in the document, to lay the Page's text out in unseen. */
   host: HTMLElement;
 }): Promise<PageLetters> {
   const content = await page.getTextContent();
@@ -79,11 +71,9 @@ export async function readLetters({
     for (const item of content.items) {
       if (!("str" in item)) continue;
       const element = layer.textDivs[index++];
-      const [first, ...rest] = element ? lettersOf({ element, at, sheet }) : [];
-      if (first) {
-        const letters: Run["letters"] = [first, ...rest];
-        runs.push({ letters, box: around(letters.map(({ box }) => box)), line });
-      }
+      const letters = element ? lettersOf({ element, at, sheet }) : [];
+      const box = around(letters.map((letter) => letter.box));
+      if (box) runs.push({ letters, box, line });
       at += item.str.length + (item.hasEOL ? 1 : 0);
       if (item.hasEOL) line++;
     }
@@ -93,7 +83,6 @@ export async function readLetters({
   }
 }
 
-/** The characters of a text layer's element, the first at offset `at` of the Page's text. */
 function lettersOf({
   element,
   at,
@@ -129,7 +118,6 @@ function lettersOf({
   });
 }
 
-/** Where the text from one offset to just before another is: a box for each line, in shares of the Page. */
 export function linesOf({
   letters,
   from,
@@ -141,17 +129,13 @@ export function linesOf({
 }): Box[] {
   const lines = new Map<number, Box[]>();
   for (const run of letters.runs) {
-    const boxes = run.letters.filter((letter) => letter.from < to && letter.to > from);
-    if (boxes.length === 0) continue;
-    lines.set(run.line, [...(lines.get(run.line) ?? []), around(boxes.map(({ box }) => box))]);
+    const inRange = run.letters.filter((letter) => letter.from < to && letter.to > from);
+    if (inRange.length === 0) continue;
+    lines.set(run.line, [...(lines.get(run.line) ?? []), ...inRange.map(({ box }) => box)]);
   }
-  return [...lines.values()].map(around);
+  return [...lines.values()].flatMap((boxes) => around(boxes) ?? []);
 }
 
-/**
- * The offset in a Page's text nearest a point (in shares of the Page): on the
- * line the point is level with, else the nearest one. Null on a Page without text.
- */
 export function offsetAt({
   letters,
   point,
@@ -162,7 +146,6 @@ export function offsetAt({
   /** The Page's size, as its shares aren't as wide as they are high. */
   size: { width: number; height: number };
 }): number | null {
-  /** How far the point is outside a box, across and down, in px. */
   const away = ({ left, top, right, bottom }: Box) => ({
     x: Math.max(left - point.x, 0, point.x - right) * size.width,
     y: Math.max(top - point.y, 0, point.y - bottom) * size.height,
@@ -178,9 +161,9 @@ export function offsetAt({
       nearest = { x, y: level };
     }
   }
-  if (!run) return null;
-  const [first] = run.letters;
-  const last = run.letters.at(-1) ?? first;
+  const first = run?.letters[0];
+  const last = run?.letters.at(-1);
+  if (!run || !first || !last) return null;
   let letter = first;
   let closest = Infinity;
   for (const candidate of run.letters) {
@@ -191,19 +174,20 @@ export function offsetAt({
     }
   }
   // Past the middle of the letter, the way its run is read: leftwards or turned, too.
-  const [start, end, middle] = [first, last, letter].map(({ box }) => ({
+  const middleOf = ({ box }: Letter) => ({
     x: ((box.left + box.right) / 2) * size.width,
     y: ((box.top + box.bottom) / 2) * size.height,
-  }));
-  if (!start || !end || !middle) return null;
+  });
+  const [start, end, middle] = [middleOf(first), middleOf(last), middleOf(letter)];
   const along = first === last ? { x: 1, y: 0 } : { x: end.x - start.x, y: end.y - start.y };
   const past =
     (point.x * size.width - middle.x) * along.x + (point.y * size.height - middle.y) * along.y;
   return past > 0 ? letter.to : letter.from;
 }
 
-/** The box around some boxes; there must be one. */
-export function around(boxes: readonly Box[]): Box {
+/** The box around some boxes, or null when there are none. */
+export function around(boxes: readonly Box[]): Box | null {
+  if (boxes.length === 0) return null;
   return {
     left: Math.min(...boxes.map(({ left }) => left)),
     top: Math.min(...boxes.map(({ top }) => top)),

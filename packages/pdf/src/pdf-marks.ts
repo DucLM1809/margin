@@ -2,7 +2,6 @@ import { around, linesOf, offsetAt, type Box, type PageLetters } from "./page-le
 import { drawMarks, type PageMark } from "./page-marks";
 import type { PdfStyle } from "./pdf-view";
 
-/** A point in the app's viewport (CSS px). */
 interface Point {
   x: number;
   y: number;
@@ -34,10 +33,8 @@ export interface PdfHighlight extends PdfRange {
   fill: string;
 }
 
-/** A Page on the Screen: its element, and where its characters are. */
 export interface MarkedPage {
   number: number;
-  /** The Page itself, which marks are laid over. */
   paper: HTMLElement;
   letters: PageLetters;
 }
@@ -76,13 +73,10 @@ export function createMarks({
   showing,
   style: styleNow,
 }: {
-  /** What a zoomed Screen is cut off at. */
   frame: HTMLElement;
-  /** The Pages on the Screen now, in order. */
   showing: () => MarkedPage[];
   style: () => PdfStyle;
 }): PdfMarks & {
-  /** Draw the marks again: other Pages show, or in another style. */
   redraw(): void;
 } {
   let highlights: readonly PdfHighlight[] = [];
@@ -110,7 +104,6 @@ export function createMarks({
     }
   };
 
-  /** Where a range is in the app's viewport, line by line, on the Pages showing. */
   const boxesOf = (range: PdfRange): Box[] =>
     showing().flatMap((page) => {
       const lines = linesOn({ page, range });
@@ -124,7 +117,6 @@ export function createMarks({
       }));
     });
 
-  /** The part of a box a zoomed Screen isn't cut off at. */
   const inFrame = (box: Box): Box | null => {
     const { left, top, right, bottom } = frame.getBoundingClientRect();
     const seen = {
@@ -153,10 +145,10 @@ export function createMarks({
     return offset === null ? null : { page: page.number, offset };
   };
 
-  const textOf = ({ page, offset }: PdfPlace) => ({
-    text: showing().find(({ number }) => number === page)?.letters.text ?? "",
-    offset,
-  });
+  const wordOn = ({ page, offset }: PdfPlace) => {
+    const text = showing().find(({ number }) => number === page)?.letters.text ?? "";
+    return wordAt({ text, offset });
+  };
 
   const show = (range: PdfRange | null): PdfSelection | null => {
     selection = range;
@@ -169,13 +161,12 @@ export function createMarks({
           .filter((part) => part !== "")
           .join("\n")
       : "";
-    const boxes = range ? seenBoxesOf(range) : [];
-    if (!range || !SHOWN.test(text) || boxes.length === 0) selection = null;
+    const box = range && around(seenBoxesOf(range));
+    if (!box || !SHOWN.test(text)) selection = null;
     redraw();
-    return selection && { ...selection, text, box: around(boxes) };
+    return selection && box && { ...selection, text, box };
   };
 
-  /** The words the Screen shows, in the order of the text. */
   const words = (): PdfRange[] =>
     showing().flatMap(({ number: page, letters }) =>
       [...segmenter.segment(letters.text)].flatMap(({ index, segment, isWordLike }) => {
@@ -196,9 +187,9 @@ export function createMarks({
       const [start, end] = sorted(a, b);
       if (!whole) return show({ start, end });
       const collapsed = start.page === end.page && start.offset === end.offset;
-      const before = wordAt({ ...textOf(end), before: true });
+      const before = wordOn({ ...end, offset: end.offset - 1 });
       // Pressed on the last half of a word's last letter, it is the word before.
-      const first = wordAt(textOf(start)) ?? (collapsed ? before : null);
+      const first = wordOn(start) ?? (collapsed ? before : null);
       const last = collapsed ? first : before;
       return show({
         start: { ...start, offset: first?.from ?? start.offset },
@@ -224,7 +215,8 @@ export function createMarks({
         const hit = boxes.some(
           ({ left, top, right, bottom }) => left <= x && x < right && top <= y && y < bottom,
         );
-        if (hit) return { id, box: around(boxes) };
+        const box = hit ? around(boxes) : null;
+        if (box) return { id, box };
       }
       return null;
     },
@@ -246,7 +238,6 @@ export function createMarks({
   };
 }
 
-/** The part of a range on a Page, as offsets in its text; null when none is. */
 function partOn({
   page: { number, letters },
   range: { start, end },
@@ -266,24 +257,16 @@ function linesOn({ page, range }: { page: MarkedPage; range: PdfRange }): Box[] 
   return part ? linesOf({ letters: page.letters, ...part }) : [];
 }
 
-/** Two places in the order of the Book. */
 function sorted(a: PdfPlace, b: PdfPlace): [PdfPlace, PdfPlace] {
   return (a.page - b.page || a.offset - b.offset) <= 0 ? [a, b] : [b, a];
 }
 
-/** The word at an offset: the one starting there or running across it, or with `before`, ending there. */
-function wordAt({
-  text,
-  offset,
-  before = false,
-}: {
-  text: string;
-  offset: number;
-  before?: boolean;
-}): { from: number; to: number } | null {
-  const at = before ? offset - 1 : offset;
-  if (at < 0) return null;
-  const segment = segmenter.segment(text).containing(at);
+/** The word holding the character at an offset. */
+function wordAt({ text, offset }: { text: string; offset: number }): {
+  from: number;
+  to: number;
+} | null {
+  const segment = segmenter.segment(text).containing(offset);
   if (!segment?.isWordLike) return null;
   return { from: segment.index, to: segment.index + segment.segment.length };
 }

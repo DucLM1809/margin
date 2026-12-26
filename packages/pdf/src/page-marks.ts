@@ -3,16 +3,10 @@ import type { PdfStyle } from "./pdf-view";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** Something marked on a Page: where, in shares of the Page, and as what. */
 export type PageMark =
   | { kind: "highlight"; id: string; fill: string; lines: readonly Box[] }
   | { kind: "selection" | "search-match"; lines: readonly Box[] };
 
-/**
- * The marks on a Page, the last on top, to lay over it: a box for each line,
- * looking as an EPUB's do. Placed by shares of the Page, so they stay on their
- * words at any size. Fills never paint over a letter.
- */
 export function drawMarks({
   marks,
   style,
@@ -24,6 +18,7 @@ export function drawMarks({
   svg.setAttribute("aria-hidden", "true");
   svg.style.cssText =
     "position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; stroke-width:1.5";
+  // So a fill never paints over a letter.
   svg.style.mixBlendMode = style.night ? "lighten" : "darken";
   svg.append(...marks.map((mark) => drawMark({ mark, style })));
   return svg;

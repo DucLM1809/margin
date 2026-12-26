@@ -51,7 +51,6 @@ export function locationOf(
     : { kind: "epub", cfi: row.cfi };
 }
 
-/** Where a stored or synced Highlight's text is, or null when its range isn't whole or is of a kind this version can't read. */
 export function storedRange(row: {
   kind?: unknown;
   cfi?: unknown;

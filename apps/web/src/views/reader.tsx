@@ -274,7 +274,6 @@ const KEYBOARD_SELECTION = {
   "aria-keyshortcuts": "Shift+ArrowRight Shift+ArrowLeft Shift+ArrowDown Shift+ArrowUp",
 };
 
-/** A PDF Book's Pages zoom from the keyboard too. */
 const KEYBOARD_IN_PDF = {
   "aria-describedby": `${KEYBOARD_SELECTION["aria-describedby"]} ${KEYBOARD_ZOOM["aria-describedby"]}`,
   "aria-keyshortcuts": `${KEYBOARD_SELECTION["aria-keyshortcuts"]} ${KEYBOARD_ZOOM["aria-keyshortcuts"]}`,
@@ -353,7 +352,6 @@ function Reader({
   const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
   const [screens, setScreens] = useState(0);
-  // Counts changes of a PDF Book's zoom, which move what is on its Pages.
   const [zooms, setZooms] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);

@@ -1230,7 +1230,6 @@ function placeHighlights({
   }));
 }
 
-/** Where a Highlight's text starts, from its Book's text; null when that isn't here. */
 function placeHighlight({
   range,
   text,
@@ -1244,7 +1243,7 @@ function placeHighlight({
   }
   if (text?.kind !== "pdf") return null;
   const { page } = range.start;
-  // Only the chapter is taken, which the Book's length doesn't change.
+  // A chapter's number doesn't depend on the Book's length, which isn't at hand.
   const { chapter } = placeOnPage({ chapters: text.chapters, page, pageCount: page });
   return { page, chapter: chapter?.number ?? null };
 }

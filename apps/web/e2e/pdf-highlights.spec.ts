@@ -23,20 +23,17 @@ const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 const sheet = (page: Page, number: number) =>
   page.getByTestId("page-frame").locator(`[data-page="${number}"]`);
-/** The boxes of the Highlights on a Page, one for each line each is on. */
 const highlightOn = (page: Page, number: number) =>
   sheet(page, number).locator("[data-highlight] rect");
 const selectionOn = (page: Page, number: number) =>
   sheet(page, number).locator("[data-selection] rect");
 const toast = (page: Page) => page.getByText("Note saved to Notes");
 
-/** Open the Book at Page 5, which a Spread starts too. */
 async function openAtLetter2(page: Page) {
   await importAndOpen(page, TEXT_PDF);
   while (!(await footer(page).textContent())?.includes("Page 5 of 15")) await turnPage(page);
 }
 
-/** The first and last dark column and row of what is printed in a box of the window. */
 async function printedIn(page: Page, area: ViewportBox): Promise<ViewportBox> {
   const box = {
     x: Math.round(area.x),
@@ -71,7 +68,6 @@ async function heading(page: Page): Promise<ViewportBox> {
   });
 }
 
-/** Wait until the Highlight lies on the heading, wherever that is now. */
 async function expectOnHeading(page: Page) {
   await expect(async () => {
     const mark = await highlightOn(page, 5).boundingBox();
@@ -156,7 +152,6 @@ test("a Highlight stays on its words when zoomed and panned, and opens there", a
     .toBeCloseTo(before.width * 1.5625, 0);
   await expectOnHeading(page);
 
-  // Tapped where it is now, it opens; zooming again closes that.
   const mark = await highlightOn(page, 5).boundingBox();
   if (!mark) throw new Error("Not drawn");
   await page.mouse.click(mark.x + mark.width / 3, mark.y + mark.height / 2);

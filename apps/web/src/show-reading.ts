@@ -17,10 +17,8 @@ import {
 } from "@margin/epub";
 import { PdfRejection, showPdf, type PdfSelection, type PdfStyle, type PdfZoom } from "@margin/pdf";
 
-/** Text selected on the Screen showing, and where that is in its Book. */
 export type SelectedText = TextRange & Pick<TextSelection, "text" | "box">;
 
-/** A Highlight to draw, filled with a CSS colour. */
 export type DrawnHighlight = TextRange & { id: string; fill: string };
 
 /** A Book shown in the reader, whatever its kind: the EPUB engine's view, moved by BookLocations. */
@@ -68,7 +66,6 @@ export async function showReading({
   container: HTMLElement;
   style: BookStyle;
   onRelocate: (screen: ShownScreen) => void;
-  /** Called each time a PDF Book's Pages are zoomed or moved. */
   onZoom: () => void;
 }): Promise<ReadingView> {
   if (reading.kind === "pdf")

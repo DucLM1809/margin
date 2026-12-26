@@ -80,7 +80,6 @@ interface Sheet {
   paper: HTMLElement;
   /** Settles once it is drawn, or can't be: then it stays blank. */
   ready: Promise<void>;
-  /** The Page's text and where it is, once it is ready; none on a Page without text. */
   readonly letters: PageLetters;
   setNight(night: boolean): void;
   /** Draw it again for a zoom; it keeps the drawing it has until then. */
@@ -299,7 +298,6 @@ function drawSheet({
   fit: Fit;
   night: boolean;
   failed: Promise<never>;
-  /** An element in the document, to measure the Page's text in unseen. */
   host: HTMLElement;
 }): Sheet {
   const element = document.createElement("div");
