@@ -39,6 +39,7 @@ import {
   showReading,
   type ReadingView,
   type DrawnHighlight,
+  type SelectedText,
   type ShownScreen,
 } from "../show-reading";
 import { useElementWidth } from "../use-element-width";
@@ -611,18 +612,21 @@ function Reader({
   const writeNote = (highlight: Highlight) =>
     showNote({ mode: "writing", highlightId: highlight.id, draft: highlight.note ?? "" });
 
+  const highlightText = ({
+    selection: { box: _box, ...passage },
+    colour,
+  }: {
+    selection: SelectedText;
+    colour: HighlightColour;
+  }) => library.addHighlight({ bookId: reading.book.id, colour, ...passage });
+
   const noteFromPopover = async () => {
     if (!popover) return;
     try {
       switch (popover.kind) {
         case "selection": {
           // A Note needs a Highlight: text not highlighted yet becomes a Yellow one.
-          const { box: _box, ...passage } = popover.selection;
-          const made = await library.addHighlight({
-            bookId: reading.book.id,
-            colour: "YELLOW",
-            ...passage,
-          });
+          const made = await highlightText({ selection: popover.selection, colour: "YELLOW" });
           await refreshHighlights();
           if (made) writeNote(made);
           else closePopover();
@@ -696,15 +700,11 @@ function Reader({
       if (!popover) return;
       switch (popover.kind) {
         case "selection": {
-          const { box, ...passage } = popover.selection;
-          const saved = await library.addHighlight({
-            bookId: reading.book.id,
-            colour,
-            ...passage,
-          });
+          const { selection } = popover;
+          const saved = await highlightText({ selection, colour });
           view.current?.clearSelection();
           await refreshHighlights();
-          setPopover(saved ? { kind: "highlight", highlight: saved, box } : null);
+          setPopover(saved ? { kind: "highlight", highlight: saved, box: selection.box } : null);
           return;
         }
         case "highlight": {
