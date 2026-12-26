@@ -43,9 +43,9 @@ async function expectGreenOnLetter2(page: Page) {
 async function expectBookmarkOnLetter2(page: Page) {
   await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await openBookmarks(page);
-  const mark = bookmarkList(page).getByRole("listitem");
-  await expect(mark).toHaveCount(1);
-  await expect(mark).toContainText("Page 5");
+  const bookmark = bookmarkList(page).getByRole("listitem");
+  await expect(bookmark).toHaveCount(1);
+  await expect(bookmark).toContainText("Page 5");
   await settled(contents(page));
 }
 
@@ -77,7 +77,7 @@ test(
 );
 
 test(
-  "a PDF Book only on the desktop waits on the phone with its Generated cover, and importing its file there brings back its marks and Reading position",
+  "a PDF Book only on the desktop waits on the phone with its Generated cover, and importing its file there brings back its Highlight, Note, Bookmark and Reading position",
   { tag: "@desktop" },
   async ({ browser, baseURL }) => {
     if (!baseURL) throw new Error("No baseURL");
@@ -92,6 +92,12 @@ test(
     await noteField(desktop, PASSAGE).fill("The voyage begins.");
     await desktop.getByRole("button", { name: "Save" }).click();
     await expect(desktop.getByText("Note saved to Notes")).toBeVisible();
+
+    // The Note, made last, is on the phone before the file, so the import is what restores it.
+    await phone.goto("/notes");
+    const item = phone.getByRole("article");
+    await expect(item).toContainText("The voyage begins.", { timeout: 15_000 });
+    await phone.goto("/library");
 
     const band = phone.getByRole("region", { name: "On your other devices" });
     await expect(band.getByRole("listitem")).toHaveCount(1, { timeout: 15_000 });
@@ -117,7 +123,6 @@ test(
     await expect(noteMarker(phone, PASSAGE)).toBeVisible();
     await expectBookmarkOnLetter2(phone);
     await phone.goto("/notes");
-    const item = phone.getByRole("article");
     await expect(item).toHaveCount(1);
     await expect(item).toContainText(PASSAGE);
     await expect(item).toContainText("The voyage begins.");
