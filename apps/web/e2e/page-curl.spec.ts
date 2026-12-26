@@ -615,7 +615,8 @@ test.describe("in a Spread", { tag: "@desktop" }, () => {
     await expect(leaf(page)).toBeVisible();
     // Bound at the spine, the leaf folds on the right Screen alone.
     const frame = await page.getByTestId("page-frame").boundingBox();
-    const width = frame?.width ?? 0;
+    if (!frame) throw new Error("No page frame");
+    const { width } = frame;
     // The last move may still be on its way to the page.
     await expect.poll(async () => (await fold(page)).top).toBeLessThan(width * 0.75);
     const { top, bottom } = await fold(page);
