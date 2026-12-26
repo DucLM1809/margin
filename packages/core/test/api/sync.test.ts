@@ -1510,6 +1510,50 @@ describe("A PDF Book on two Devices", () => {
     expect((await onlyBook(laptop.library)).id).toBe(onLaptop.id);
   });
 
+  it("imported here too, comes with its Highlights, Notes, Bookmarks and Reading position", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = await fixture("text-with-outline.pdf");
+    const { id: bookId } = await importOne(laptop.library, file);
+    const made = await laptop.library.addHighlight({
+      bookId,
+      kind: "pdf",
+      start: { page: 5, offset: 20 },
+      end: { page: 5, offset: 44 },
+      colour: "GREEN",
+      text: "a passage",
+    });
+    if (!made) throw new Error("No Highlight");
+    await laptop.library.setNote({ highlightId: made.id, note: "A thought." });
+    const bookmark = await laptop.library.addBookmark({
+      bookId,
+      kind: "pdf",
+      page: 8,
+      offset: 0,
+      text: "Chapter 1",
+    });
+    const position = { kind: "pdf", page: 9, offset: 0 } as const;
+    await laptop.library.recordPosition({ bookId, cause: "page-turn", ...position });
+    await syncAll(laptop, phone);
+
+    const onPhone = await importOne(phone.library, file);
+
+    expect(onPhone).toMatchObject({ id: bookId, status: "READING", progress: { page: 9 } });
+    const highlights = await phone.library.highlights(bookId);
+    expect(highlights).toEqual(await laptop.library.highlights(bookId));
+    expect(highlights).toMatchObject([
+      {
+        id: made.id,
+        kind: "pdf",
+        start: { page: 5, offset: 20 },
+        end: { page: 5, offset: 44 },
+        colour: "GREEN",
+        note: "A thought.",
+      },
+    ]);
+    expect(await phone.library.bookmarks(bookId)).toEqual([bookmark]);
+    expect(await phone.library.open(bookId)).toMatchObject({ reading: { position } });
+  });
+
   it("Removed on one is listed there among the Books on other Devices", async () => {
     const [laptop, phone] = await twoDevices();
     const file = await fixture("text-without-outline.pdf");
