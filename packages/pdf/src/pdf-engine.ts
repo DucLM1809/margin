@@ -35,10 +35,6 @@ export type PdfInspection =
 
 const COVER = { width: 640, height: 960 };
 
-/**
- * Read a PDF file in a worker of its own. Rejects when the worker dies or
- * stops answering, which says nothing about the PDF.
- */
 export async function inspect(
   file: Blob,
   { onProgress = () => {} }: InspectOptions,

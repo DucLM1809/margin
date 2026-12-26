@@ -39,7 +39,8 @@ type Removal = "idle" | "removing" | "removed";
 
 /**
  * DesktopStateError for a Book: what went wrong, the way back to the library,
- * and, when the Book is known, its cover and Remove from library.
+ * Reload Margin when that may help, and, when the Book is known, its cover and
+ * Remove from library.
  */
 export function BookError({ problem }: { problem: BookProblem }) {
   if (!useDesktopLayout()) return <PhoneBookError problem={problem} />;

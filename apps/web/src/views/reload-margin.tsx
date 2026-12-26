@@ -2,10 +2,9 @@ import { Button } from "@margin/ui";
 import { useState } from "react";
 import { t } from "../i18n/t";
 
-/** How long a new version may take to install before Margin reloads without it. */
 const INSTALL_WITHIN = 20_000;
 
-/** Reloads Margin, for when this version's files are gone; an installed app has no reload of its own. */
+/** Reloads Margin, for when this version's files are gone; an app installed on a phone may have no reload of its own. */
 export function ReloadMargin({ className }: { className?: string }) {
   const [reloading, setReloading] = useState(false);
 

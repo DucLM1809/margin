@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
-/** The app's own script and the PDF engine: the files a deploy replaces under new names. */
 const REPLACED = /\/assets\/(?:index|pdf-engine)-[\w-]+\.js/;
 
-/** A site serving Margin's build that can deploy a new version of it, dropping the files it replaces. */
 export interface DeployedSite {
   url: string;
-  /** Serve a new version from now on: its own app script and PDF engine, the old ones gone. */
   deploy: () => void;
   close: () => Promise<void>;
 }
 
-/**
- * Serve the build at `from` on an origin of its own. A real server, as
- * Playwright can't route the browser's request for an updated service worker.
- */
+/** A real server, as Playwright can't route the browser's request for an updated service worker. */
 export async function serveDeployedSite(from: string): Promise<DeployedSite> {
   const NEW = "-deployed";
   let deployed = false;
