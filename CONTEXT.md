@@ -37,7 +37,7 @@ A Device of the Account holding a Book's file: importing the Book there makes it
 _Avoid_: Copy, replica
 
 **Generated cover**:
-A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for an EPUB Book with no cover image, or a PDF Book whose first Page can't be drawn; otherwise a PDF Book's cover is its first Page.
+A typographic cover (colour, hand-lettered title and, when the EPUB names one, the author) made for an EPUB Book with no cover image, a PDF Book whose first Page can't be drawn, or any Book Not on this Device, since no cover image syncs; otherwise a PDF Book's cover is its first Page.
 _Avoid_: Placeholder cover
 
 ## Reading
