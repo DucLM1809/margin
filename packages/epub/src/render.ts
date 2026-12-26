@@ -177,8 +177,8 @@ export interface BookView {
   /**
    * Take hold of the page, to turn it by hand with the Curl page-turn style.
    * Null, having done nothing, when it can't be: with another style, at the
-   * Book's first or last Screen, in a Spread, or before the Screen turned to is
-   * ready. A held page springs back when anything else moves the Book.
+   * Book's first or last Screen, or before the Screen turned to is ready. A
+   * held page springs back when anything else moves the Book.
    */
   grabPage(grab: { direction: TurnDirection; at: Point }): HeldPage | null;
   /** Show the Screen holding the place a CFI points to (a chapter's start, a Bookmark). */
