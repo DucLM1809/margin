@@ -322,7 +322,7 @@ function drawSheet({
   // Set once it is drawn.
   let picture: Picture | null = null;
   let drawnFor = 1;
-  let letters: PageLetters = { text: "", runs: [] };
+  let letters: PageLetters = { text: "", lines: [] };
 
   const applyNight = () => {
     if (!picture || picture.inverted === night) return;

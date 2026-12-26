@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isDesktop, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
@@ -266,6 +267,62 @@ test("a long press selects the word under it", async ({ page }) => {
 
   await selectionBar(page).getByRole("button", { name: "Note" }).click();
   await expect(noteField(page, "Letter")).toBeFocused();
+});
+
+/**
+ * A PDF of one Page in two columns: three lines, a gap and one more in the left
+ * one, lines all the way down in the right one. It has no cross-reference
+ * table: pdf.js finds the objects itself.
+ */
+function twoColumnPdf(): string {
+  const column = ({ name, x, rows }: { name: string; x: number; rows: number[] }) =>
+    rows.map(
+      (row) => `1 0 0 1 ${x} ${700 - row * 16} Tm (${name} line ${row} of its own column) Tj`,
+    );
+  const content = [
+    "BT /F1 12 Tf",
+    ...column({ name: "Left", x: 72, rows: [1, 2, 3, 9] }),
+    ...column({ name: "Right", x: 330, rows: [1, 2, 3, 4, 5, 6, 7, 8, 9] }),
+    "ET",
+  ].join("\n");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join("");
+  return `%PDF-1.7\n${body}trailer\n<< /Root 1 0 R /Size ${objects.length + 1} >>\n%%EOF\n`;
+}
+
+test("a selection stays in its column when let go beside another one's lines", async ({
+  page,
+}, testInfo) => {
+  const file = testInfo.outputPath("two-columns.pdf");
+  await writeFile(file, twoColumnPdf());
+  await importAndOpen(page, file);
+  const canvas = await sheet(page, 1).locator("canvas").boundingBox();
+  if (!canvas) throw new Error("No Page");
+  const at = ({ x, row }: { x: number; row: number }) => ({
+    x: canvas.x + (canvas.width * x) / 612,
+    y: canvas.y + (canvas.height * (792 - 704 + row * 16)) / 792,
+  });
+
+  // From the first line down into the gap, level with a line of the right column.
+  const [from, to] = [at({ x: 73, row: 1 }), at({ x: 150, row: 5 })];
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+
+  await expect(selectionOn(page, 1)).toHaveCount(3);
+  await selectionBar(page).getByRole("button", { name: "Note" }).click();
+  await expect(
+    page.getByRole("textbox", {
+      name: /^Note on “Left line 1 of its own column Left line/,
+    }),
+  ).toBeFocused();
 });
 
 test("Pages without text can't be selected", async ({ page }) => {

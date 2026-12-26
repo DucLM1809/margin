@@ -1,11 +1,11 @@
-import type { Box } from "./page-letters";
+import type { PageBox } from "./page-letters";
 import type { PdfStyle } from "./pdf-view";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export type PageMark =
-  | { kind: "highlight"; id: string; fill: string; lines: readonly Box[] }
-  | { kind: "selection" | "search-match"; lines: readonly Box[] };
+  | { kind: "highlight"; id: string; fill: string; lines: readonly PageBox[] }
+  | { kind: "selection" | "search-match"; lines: readonly PageBox[] };
 
 export function drawMarks({
   marks,

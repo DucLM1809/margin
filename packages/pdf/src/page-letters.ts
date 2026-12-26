@@ -1,7 +1,8 @@
 import { TextLayer, type PDFPageProxy } from "pdfjs-dist";
 import { pageTextOf } from "./page-text";
 
-export interface Box {
+/** A box in shares of its Page, from 0 to 1. */
+export interface PageBox {
   left: number;
   top: number;
   right: number;
@@ -11,18 +12,17 @@ export interface Box {
 interface Letter {
   from: number;
   to: number;
-  box: Box;
+  box: PageBox;
 }
 
-interface Run {
+interface Line {
   letters: Letter[];
-  box: Box;
-  line: number;
+  box: PageBox;
 }
 
 export interface PageLetters {
   text: string;
-  runs: Run[];
+  lines: Line[];
 }
 
 /** pdf.js lays a text layer out unturned, and leaves turning it with its Page to its viewer's CSS. */
@@ -32,7 +32,7 @@ const TURNED = new Map([
   [270, "rotate(270deg) translateX(-100%)"],
 ]);
 
-/** How much of its height, above and below, still counts as a run's own: half the gap to the next line. */
+/** How much of its height, above and below, still counts as a line's own: half the gap to the next line. */
 const LINE_GAP = 0.25;
 
 export async function readLetters({
@@ -44,7 +44,7 @@ export async function readLetters({
 }): Promise<PageLetters> {
   const content = await page.getTextContent();
   const text = pageTextOf(content);
-  if (text.trim() === "") return { text, runs: [] };
+  if (text.trim() === "") return { text, lines: [] };
   const viewport = page.getViewport({ scale: 1 });
   const container = document.createElement("div");
   // What pdf.js's viewer gives a text layer in its CSS, which Margin doesn't ship.
@@ -64,20 +64,24 @@ export async function readLetters({
   host.append(container);
   try {
     const sheet = container.getBoundingClientRect();
-    const runs: Run[] = [];
+    const lines: Line[] = [];
+    let letters: Letter[] = [];
+    const endLine = () => {
+      const box = around(letters.map((letter) => letter.box));
+      if (box) lines.push({ letters, box });
+      letters = [];
+    };
     let at = 0;
     let index = 0;
-    let line = 0;
     for (const item of content.items) {
       if (!("str" in item)) continue;
       const element = layer.textDivs[index++];
-      const letters = element ? lettersOf({ element, at, sheet }) : [];
-      const box = around(letters.map((letter) => letter.box));
-      if (box) runs.push({ letters, box, line });
+      if (element) letters.push(...lettersOf({ element, at, sheet }));
       at += item.str.length + (item.hasEOL ? 1 : 0);
-      if (item.hasEOL) line++;
+      if (item.hasEOL) endLine();
     }
-    return { text, runs };
+    endLine();
+    return { text, lines };
   } finally {
     container.remove();
   }
@@ -126,54 +130,41 @@ export function linesOf({
   letters: PageLetters;
   from: number;
   to: number;
-}): Box[] {
-  const lines = new Map<number, Box[]>();
-  for (const run of letters.runs) {
-    const inRange = run.letters.filter((letter) => letter.from < to && letter.to > from);
-    if (inRange.length === 0) continue;
-    lines.set(run.line, [...(lines.get(run.line) ?? []), ...inRange.map(({ box }) => box)]);
-  }
-  return [...lines.values()].flatMap((boxes) => around(boxes) ?? []);
+}): PageBox[] {
+  return letters.lines.flatMap((line) => {
+    // Most lines aren't in it: only those that are have their letters gone through.
+    if ((line.letters[0]?.from ?? to) >= to || (line.letters.at(-1)?.to ?? from) <= from) return [];
+    const inRange = line.letters.filter((letter) => letter.from < to && letter.to > from);
+    return around(inRange.map(({ box }) => box)) ?? [];
+  });
 }
 
+/** The offset in a Page's text nearest a point, or null on a Page without text. */
 export function offsetAt({
   letters,
   point,
   size,
 }: {
   letters: PageLetters;
+  /** In shares of the Page. */
   point: { x: number; y: number };
   /** The Page's size, as its shares aren't as wide as they are high. */
   size: { width: number; height: number };
 }): number | null {
-  const away = ({ left, top, right, bottom }: Box) => ({
+  const away = ({ left, top, right, bottom }: PageBox) => ({
     x: Math.max(left - point.x, 0, point.x - right) * size.width,
     y: Math.max(top - point.y, 0, point.y - bottom) * size.height,
   });
-  let run: Run | null = null;
-  let nearest = { x: Infinity, y: Infinity };
-  for (const candidate of letters.runs) {
-    const { x, y } = away(candidate.box);
-    const { top, bottom } = candidate.box;
-    const level = y <= (bottom - top) * size.height * LINE_GAP ? 0 : y;
-    if (level < nearest.y || (level === nearest.y && x < nearest.x)) {
-      run = candidate;
-      nearest = { x, y: level };
-    }
-  }
-  const first = run?.letters[0];
-  const last = run?.letters.at(-1);
-  if (!run || !first || !last) return null;
-  let letter = first;
-  let closest = Infinity;
-  for (const candidate of run.letters) {
-    const { x, y } = away(candidate.box);
-    if (Math.hypot(x, y) < closest) {
-      letter = candidate;
-      closest = Math.hypot(x, y);
-    }
-  }
-  // Past the middle of the letter, the way its run is read: leftwards or turned, too.
+  const line = lineNearest({ lines: letters.lines, away });
+  const first = line?.letters[0];
+  const last = line?.letters.at(-1);
+  if (!line || !first || !last) return null;
+  const letter = nearest({
+    of: line.letters,
+    distance: ({ box }) => Math.hypot(away(box).x, away(box).y),
+  });
+  if (!letter) return null;
+  // Past the middle of the letter, the way its line is read: leftwards or turned, too.
   const middleOf = ({ box }: Letter) => ({
     x: ((box.left + box.right) / 2) * size.width,
     y: ((box.top + box.bottom) / 2) * size.height,
@@ -185,8 +176,60 @@ export function offsetAt({
   return past > 0 ? letter.to : letter.from;
 }
 
+/**
+ * The line level with a point, such as a short one it is beside, else the one
+ * nearest above or below. Where the point is in a column, a line level with it
+ * in another column doesn't count.
+ */
+function lineNearest({
+  lines,
+  away,
+}: {
+  lines: readonly Line[];
+  away: (box: PageBox) => { x: number; y: number };
+}): Line | null {
+  const inColumn = nearest({
+    of: lines.filter(({ box }) => away(box).x === 0),
+    distance: ({ box }) => away(box).y,
+  });
+  const level = nearest({
+    of: lines.filter(({ box }) => {
+      const { y } = away({ ...box, ...withGap(box) });
+      return y === 0 && (!inColumn || isOver({ a: box, b: inColumn.box }));
+    }),
+    distance: ({ box }) => away(box).x,
+  });
+  return level ?? inColumn ?? nearest({ of: lines, distance: ({ box }) => away(box).y });
+}
+
+/** A line's top and bottom with its half of the gaps to the lines around it. */
+function withGap({ top, bottom }: PageBox): Pick<PageBox, "top" | "bottom"> {
+  const gap = (bottom - top) * LINE_GAP;
+  return { top: top - gap, bottom: bottom + gap };
+}
+
+/** Whether one box is above, below or on another, not beside it. */
+function isOver({ a, b }: { a: PageBox; b: PageBox }): boolean {
+  return a.left < b.right && b.left < a.right;
+}
+
+function nearest<T>({
+  of,
+  distance,
+}: {
+  of: readonly T[];
+  distance: (candidate: T) => number;
+}): T | null {
+  let found: { candidate: T; at: number } | null = null;
+  for (const candidate of of) {
+    const at = distance(candidate);
+    if (!found || at < found.at) found = { candidate, at };
+  }
+  return found?.candidate ?? null;
+}
+
 /** The box around some boxes, or null when there are none. */
-export function around(boxes: readonly Box[]): Box | null {
+export function around(boxes: readonly PageBox[]): PageBox | null {
   if (boxes.length === 0) return null;
   return {
     left: Math.min(...boxes.map(({ left }) => left)),

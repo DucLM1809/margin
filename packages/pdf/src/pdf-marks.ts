@@ -1,22 +1,26 @@
-import { around, linesOf, offsetAt, type Box, type PageLetters } from "./page-letters";
+import { around, linesOf, offsetAt, type PageBox, type PageLetters } from "./page-letters";
 import { drawMarks, type PageMark } from "./page-marks";
 import type { PdfStyle } from "./pdf-view";
+import type { Point } from "./pdf-zoom";
 
-interface Point {
-  x: number;
-  y: number;
+/** A box in the app's viewport (CSS px). */
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 /** A place in a PDF: a Page, and a character offset in its text. */
-interface PdfPlace {
+interface PdfLocation {
   page: number;
   offset: number;
 }
 
 /** Text in a PDF, from its first character to just past its last. */
 export interface PdfRange {
-  start: PdfPlace;
-  end: PdfPlace;
+  start: PdfLocation;
+  end: PdfLocation;
 }
 
 /** Text selected on the Screen showing. */
@@ -129,7 +133,7 @@ export function createMarks({
   };
   const seenBoxesOf = (range: PdfRange) => boxesOf(range).flatMap((box) => inFrame(box) ?? []);
 
-  const placeAt = ({ x, y }: Point): PdfPlace | null => {
+  const placeAt = ({ x, y }: Point): PdfLocation | null => {
     const pages = showing().map((page) => ({ page, box: page.paper.getBoundingClientRect() }));
     const beside = ({ left, right }: DOMRect) => Math.max(left - x, 0, x - right);
     const [nearest] = pages.sort((a, b) => beside(a.box) - beside(b.box));
@@ -145,7 +149,7 @@ export function createMarks({
     return offset === null ? null : { page: page.number, offset };
   };
 
-  const wordOn = ({ page, offset }: PdfPlace) => {
+  const wordOn = ({ page, offset }: PdfLocation) => {
     const text = showing().find(({ number }) => number === page)?.letters.text ?? "";
     return wordAt({ text, offset });
   };
@@ -252,12 +256,12 @@ function partOn({
   };
 }
 
-function linesOn({ page, range }: { page: MarkedPage; range: PdfRange }): Box[] {
+function linesOn({ page, range }: { page: MarkedPage; range: PdfRange }): PageBox[] {
   const part = partOn({ page, range });
   return part ? linesOf({ letters: page.letters, ...part }) : [];
 }
 
-function sorted(a: PdfPlace, b: PdfPlace): [PdfPlace, PdfPlace] {
+function sorted(a: PdfLocation, b: PdfLocation): [PdfLocation, PdfLocation] {
   return (a.page - b.page || a.offset - b.offset) <= 0 ? [a, b] : [b, a];
 }
 
