@@ -70,8 +70,18 @@ export async function inspectPdf(file: Blob, options: InspectOptions = {}): Prom
     throw new PdfEngineNotLoaded({ cause });
   });
   const outcome = await engine.inspect(file, options);
-  if (outcome.status === "rejected") throw new PdfRejection(outcome.code, { cause: outcome.cause });
-  return outcome.facts;
+  switch (outcome.status) {
+    case "read":
+      return outcome.facts;
+    case "rejected":
+      throw new PdfRejection(outcome.code, { cause: outcome.cause });
+    case "not-loaded":
+      throw new PdfEngineNotLoaded({ cause: outcome.cause });
+    default: {
+      const _exhaustive: never = outcome;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Read a PDF file's text, Page by Page. Throws when it can't be read, or pdf.js can't be loaded. */

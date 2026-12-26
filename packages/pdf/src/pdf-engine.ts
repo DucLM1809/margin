@@ -1,7 +1,7 @@
 // Embedded scripts never run: only pdf.js's `pdf.sandbox` module runs them, and it is never loaded (ADR-0010).
 import { PasswordException, type PDFDocumentProxy } from "pdfjs-dist";
 import type { InspectOptions, PdfRejectionCode, ShowPdfOptions } from "./index";
-import { openPdf, type OpenedPdf } from "./open-pdf";
+import { EngineFileMissing, openPdf, type OpenedPdf } from "./open-pdf";
 import { pageTexts, type PdfPageText } from "./page-text";
 import { viewPdf, type PdfView } from "./pdf-view";
 
@@ -30,13 +30,14 @@ export interface PdfFacts {
 /** Values, not a thrown class, so this chunk imports nothing from the app's own and keeps its name across deploys. */
 export type PdfInspection =
   | { status: "read"; facts: PdfFacts }
+  | { status: "not-loaded"; cause: unknown }
   | { status: "rejected"; code: PdfRejectionCode; cause?: unknown };
 
 const COVER = { width: 640, height: 960 };
 
 /**
- * Read a PDF file in a worker of its own. Rejects when the worker doesn't
- * load, dies or stops answering, which says nothing about the PDF.
+ * Read a PDF file in a worker of its own. Rejects when the worker dies or
+ * stops answering, which says nothing about the PDF.
  */
 export async function inspect(
   file: Blob,
@@ -55,6 +56,9 @@ export async function inspect(
       },
     });
     return await Promise.race([reading, opened.failed]);
+  } catch (error) {
+    if (error instanceof EngineFileMissing) return { status: "not-loaded", cause: error };
+    throw error;
   } finally {
     await opened.close();
   }
@@ -143,13 +147,6 @@ async function readPdf({
   } catch (error) {
     if (error instanceof EngineFileMissing) throw error;
     return { status: "rejected", code: isLocked(error) ? "locked" : "damaged", cause: error };
-  }
-}
-
-class EngineFileMissing extends Error {
-  constructor() {
-    super("A PDF engine file didn't load");
-    this.name = "EngineFileMissing";
   }
 }
 

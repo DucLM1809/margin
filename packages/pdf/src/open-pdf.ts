@@ -7,6 +7,13 @@ const STALLED_AFTER = 60_000;
 // Apart from `new Worker(...)`, or Vite would bundle the worker again as a script of the app's.
 const WORKER_URL = new URL("../node_modules/pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url);
 
+export class EngineFileMissing extends Error {
+  constructor() {
+    super("A PDF engine file didn't load");
+    this.name = "EngineFileMissing";
+  }
+}
+
 interface AssetRequest {
   kind: "cMapUrl" | "standardFontDataUrl" | "wasmUrl";
   filename: string;
@@ -104,7 +111,12 @@ function watchWorker(port: Worker): {
     reject = rejectFailed;
   });
   port.addEventListener("error", (event) => {
-    reject(new Error(`The PDF worker failed: ${event.message}`));
+    // A script that doesn't load says so with a bare Event; only one that ran has a message.
+    reject(
+      event instanceof ErrorEvent
+        ? new Error(`The PDF worker failed: ${event.message}`)
+        : new EngineFileMissing(),
+    );
   });
   const wait = () =>
     setTimeout(() => reject(new Error("The PDF worker stopped answering")), STALLED_AFTER);
