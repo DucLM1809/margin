@@ -9,7 +9,8 @@ import type { PdfView, ViewPdfOptions } from "./pdf-view";
 
 export type { PdfChapter, PdfFacts } from "./pdf-engine";
 export type { PdfPageText } from "./page-text";
-export type { PdfMatch, PdfScreen, PdfStyle, PdfView } from "./pdf-view";
+export type { PdfHighlight, PdfRange, PdfSelection } from "./pdf-marks";
+export type { PdfScreen, PdfStyle, PdfView } from "./pdf-view";
 export type { PdfZoom } from "./pdf-zoom";
 
 /**

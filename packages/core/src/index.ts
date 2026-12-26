@@ -43,6 +43,7 @@ export {
   type QueuedImport,
 } from "./library";
 export { startOf, type BookLocation, type InEpub, type InPdf, type TextRange } from "./locations";
+export { quoteOfPdf } from "./pdf-search";
 export type { PendingChange } from "./pending-changes";
 export type { SyncedChange, SyncOutcome, SyncStatus } from "./sync";
 export {

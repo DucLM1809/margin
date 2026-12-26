@@ -29,6 +29,19 @@ function acrossLines(text: string): string {
 }
 
 /**
+ * Selected text of a PDF as it is quoted: its lines run on, as they are a line
+ * of the Page each, not a paragraph. A word broken by a hyphen keeps it, as in
+ * a Search match.
+ */
+export function quoteOfPdf(text: string): string {
+  return text
+    .replace(LINE_END_HYPHENS, "-")
+    .replace(SPACELESS_BREAKS, "")
+    .replace(/[\p{Cc}\s]+/gu, " ")
+    .trim();
+}
+
+/**
  * Read a PDF's text to search it. It has no paragraphs to keep apart, so each
  * Page is searched as one, and a match never runs from one Page into the next.
  */

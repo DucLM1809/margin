@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PdfReading } from "../src/index";
+import { quoteOfPdf, type PdfReading } from "../src/index";
 import { fixture } from "./fixtures";
 import { freshLibrary, importOne } from "./library-helper";
 import { buildPdf } from "./pdf-builder";
@@ -109,5 +109,17 @@ describe("Search in a PDF Book", () => {
     const { hits, capped } = await reading.search("word");
     expect(hits).toHaveLength(200);
     expect(capped).toBe(true);
+  });
+});
+
+describe("A quote from a PDF Book", () => {
+  it("runs on over line breaks, keeping a hyphen that breaks a word", () => {
+    expect(quoteOfPdf("It was a quiet\nmorning, and the mon-\nster\u0000 slept.\n")).toBe(
+      "It was a quiet morning, and the mon-ster slept.",
+    );
+  });
+
+  it("joins Chinese and Japanese lines without a space", () => {
+    expect(quoteOfPdf("吾輩は猫\nである")).toBe("吾輩は猫である");
   });
 });
