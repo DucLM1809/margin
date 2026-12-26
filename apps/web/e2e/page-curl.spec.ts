@@ -639,4 +639,33 @@ test.describe("in a Spread", { tag: "@desktop" }, () => {
     expect(await spreadLines(page)).toEqual(first);
     expect(await curls()).toBe(4);
   });
+
+  test("a leaf grabbed by its corner tilts, and lands on the right Spread", async ({ page }) => {
+    const { first, second } = await threeSpreads(page);
+    const finger = await touch(page);
+
+    for (const [y, peeled] of [
+      [0.88, "bottom"],
+      [0.12, "top"],
+    ] as const) {
+      const corner = { x: 0.95, y };
+      await finger.down(corner);
+      await finger.drag({ from: corner, to: { x: 0.7, y } });
+      await expect(leaf(page)).toBeVisible();
+      // How much further over the grabbed corner is than the other one.
+      const tilt = async () => {
+        const { top, bottom } = await fold(page);
+        return peeled === "bottom" ? top - bottom : bottom - top;
+      };
+      await expect.poll(tilt).toBeGreaterThan(20);
+      await finger.letGo();
+      await rest(page);
+      expect(await spreadLines(page)).toEqual(first);
+    }
+
+    await dragPage(page, { from: { x: 0.95, y: 0.88 }, to: { x: 0.3, y: 0.88 } });
+    await lineAfterTurn(page, first.left[0] ?? 0);
+    await rest(page);
+    expect(await spreadLines(page)).toEqual(second);
+  });
 });
