@@ -433,6 +433,7 @@ export const en = {
   "offline.retry": "Retry",
   "offline.checking": "Checking the connection",
   "offline.checkingButton": "Checking",
+  "reload.action": "Reload Margin",
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",
@@ -444,7 +445,7 @@ export const en = {
     "Its file is no longer on this device. Import the EPUB again to keep reading.",
   "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
   "bookError.engineNotLoaded":
-    "Margin couldn’t load what it needs to show this Book. Check your connection and try again.",
+    "Margin couldn’t load what it needs to show this Book. Check your connection, then reload Margin.",
   "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
   "book.unsupported": "Update Margin to open this Book.",
 } as const;

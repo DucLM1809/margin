@@ -296,18 +296,23 @@ test("has no serious axe issues, in Day and Night, with Text and theme open", as
   await expectNoSeriousAxeIssues(page);
 });
 
-test.describe("when the PDF engine can't be loaded", { tag: "@desktop" }, () => {
+test.describe("when the PDF engine can't be loaded", () => {
   // Off, or it would serve the engine it kept.
   test.use({ serviceWorkers: "block" });
 
-  test("says so, rather than call the file damaged", async ({ page }) => {
+  test("says to reload, rather than call the file damaged", async ({ page }) => {
     await importAndOpen(page, TEXT_PDF);
     await page.route(/\/assets\/pdf-engine/, (route) => route.abort());
 
     await page.reload();
 
     await expect(page.getByRole("alert")).toContainText(
-      "Margin couldn’t load what it needs to show this Book.",
+      "Margin couldn’t load what it needs to show this Book. Check your connection, then reload Margin.",
     );
+    await expectNoSeriousAxeIssues(page);
+
+    await page.unroute(/\/assets\/pdf-engine/);
+    await page.getByRole("button", { name: "Reload Margin" }).click();
+    await expect(footer(page)).toContainText("Page 1 of 15");
   });
 });
