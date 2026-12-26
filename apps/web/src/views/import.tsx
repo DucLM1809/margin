@@ -421,6 +421,8 @@ function failureMessage(reason: ImportFailure): MessageKey {
       return "import.failed.scanned";
     case "duplicate":
       return "import.failed.duplicate";
+    case "engine-not-loaded":
+      return "import.failed.engine-not-loaded";
     case "unexpected":
       return "import.failed.unexpected";
     default: {

@@ -10,7 +10,14 @@ import { API_BASE_PATH } from "./api";
 import type { DeviceId, EmailAddress } from "./api/auth";
 import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
-import { inspectPdf, isPdf, PdfRejection, type PdfFacts, type PdfRejectionCode } from "@margin/pdf";
+import {
+  inspectPdf,
+  isPdf,
+  PdfEngineNotLoaded,
+  PdfRejection,
+  type PdfFacts,
+  type PdfRejectionCode,
+} from "@margin/pdf";
 import {
   generatedCover,
   type Book,
@@ -79,10 +86,11 @@ import {
 
 /**
  * Why a file did not become a Book: the EPUB's or PDF's own problem, a file whose
- * content hash is already in the library, or something unforeseen, such as
- * the Device running out of space.
+ * content hash is already in the library, a PDF engine that didn't load, or
+ * something unforeseen, such as the Device running out of space.
  */
-export type ImportFailure = EpubRejectionCode | PdfRejectionCode | "duplicate" | "unexpected";
+export type ImportFailure =
+  EpubRejectionCode | PdfRejectionCode | "duplicate" | "engine-not-loaded" | "unexpected";
 
 /** How one file's Import ended. */
 export type ImportOutcome =
@@ -470,6 +478,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     } catch (error) {
       if (error instanceof EpubRejection || error instanceof PdfRejection) {
         return { file: file.name, status: "failed", reason: error.code };
+      }
+      if (error instanceof PdfEngineNotLoaded) {
+        return { file: file.name, status: "failed", reason: "engine-not-loaded" };
       }
       throw error;
     }

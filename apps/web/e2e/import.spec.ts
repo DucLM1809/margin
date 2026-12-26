@@ -532,6 +532,23 @@ test.describe("The PDF engine", () => {
     await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 3");
   });
 
+  test.describe("gone since a deploy replaced it", () => {
+    // Off, or it would serve the engine it kept.
+    test.use({ serviceWorkers: "block" });
+
+    test("the reader is told to reload, and other files still join the library", async ({
+      page,
+    }) => {
+      await page.route(/\/assets\/pdf-engine/, (route) => route.fulfill({ status: 404 }));
+      await page.goto("/library");
+
+      await chooseFiles(page, [TEXT_PDF, NO_COVER]);
+
+      await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+      await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
+    });
+  });
+
   test.describe("under a policy that forbids eval", () => {
     // Off, so the test can add the policy to every file as it is served.
     test.use({ serviceWorkers: "block" });

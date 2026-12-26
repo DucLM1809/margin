@@ -143,6 +143,8 @@ export const en = {
   "import.failed.scanned":
     "A scanned PDF: most of its pages are pictures, with no text to search or highlight",
   "import.failed.duplicate": "Already in your library",
+  "import.failed.engine-not-loaded":
+    "Margin couldn’t load what it needs to read PDFs. Check your connection, then reload Margin and add it again",
   "import.failed.unexpected": "Margin couldn’t add it to your library. Try again",
   "import.remove": "Remove",
   "import.open": "Open",
