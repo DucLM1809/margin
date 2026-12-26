@@ -1,10 +1,10 @@
 import {
   isHighlightId,
+  startOf,
   isOnScreen,
   type BookStatus,
   type Bookmark,
   type Highlight,
-  type InEpub,
   type HighlightColour,
   type HighlightId,
   type BookLocation,
@@ -38,6 +38,8 @@ import {
   pageInChapterStart,
   showReading,
   type ReadingView,
+  type DrawnHighlight,
+  type SelectedText,
   type ShownScreen,
 } from "../show-reading";
 import { useElementWidth } from "../use-element-width";
@@ -273,6 +275,11 @@ const KEYBOARD_SELECTION = {
   "aria-keyshortcuts": "Shift+ArrowRight Shift+ArrowLeft Shift+ArrowDown Shift+ArrowUp",
 };
 
+const KEYBOARD_IN_PDF = {
+  "aria-describedby": `${KEYBOARD_SELECTION["aria-describedby"]} ${KEYBOARD_ZOOM["aria-describedby"]}`,
+  "aria-keyshortcuts": `${KEYBOARD_SELECTION["aria-keyshortcuts"]} ${KEYBOARD_ZOOM["aria-keyshortcuts"]}`,
+};
+
 /** The arrow keys that, with Shift, select text from the keyboard. */
 const SELECTION_KEYS = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"] as const;
 type SelectionKey = (typeof SELECTION_KEYS)[number];
@@ -346,13 +353,14 @@ function Reader({
   const [status, setStatus] = useState<BookStatus>(reading.book.status);
   // Counts Screens shown, so every Page turn is announced, even one that stays on the same Page.
   const [screens, setScreens] = useState(0);
+  const [zooms, setZooms] = useState(0);
   const [chromeShown, setChromeShown] = useState(true);
   const wide = useMediaQuery(`(min-width: ${WIDE_MIN_WIDTH}px)`);
   // Below DESKTOP_MIN_WIDTH the phone artboards: Reader, ReaderType, ReaderToc.
   const phone = !useDesktopLayout();
-  const [highlights, setHighlights] = useState<InEpub<Highlight>[]>([]);
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
   // The Highlights the Book should draw, for a Book shown after they load.
-  const highlightsToDraw = useRef<InEpub<Highlight>[]>([]);
+  const highlightsToDraw = useRef<Highlight[]>([]);
   // What the Highlight popover is open on, if anything.
   const [popover, setPopover] = useState<PopoverTarget | null>(null);
   // Whether the popover was opened from the keyboard, so takes focus.
@@ -427,6 +435,16 @@ function Reader({
         }
         // Not waited for: the library applies its writes in order before any later read.
         void library.recordPosition({ bookId, cause, ...at }).catch(() => {});
+      },
+      onZoom: () => {
+        if (cancelled) return;
+        // The popover hangs over text that moved away; Note markers follow theirs.
+        shown?.clearSelection();
+        keyboardSelection.current = null;
+        setPopover(null);
+        if (highlightsToDraw.current.some(({ note }) => note !== null)) {
+          setZooms((count) => count + 1);
+        }
       },
     })
       .then((bookView) => {
@@ -531,7 +549,7 @@ function Reader({
       .then((saved) => {
         if (cancelled) return;
         const target = saved.find(({ id }) => id === openAt);
-        if (target) void view.current?.goTo(target).catch(() => {});
+        if (target) void view.current?.goTo(startOf(target)).catch(() => {});
         setSearchParams({}, { replace: true });
       })
       .catch(() => {});
@@ -540,7 +558,7 @@ function Reader({
     };
   }, [library, reading, openAtParam, bookShown, setSearchParams]);
 
-  // Place the Notes after each Screen change (a turn, a jump, a layout) and Highlight change.
+  // Place the Notes after each Screen change (a turn, a jump, a layout, a zoom) and Highlight change.
   useEffect(() => {
     const frame = pageFrame.current?.getBoundingClientRect();
     if (!frame || !bookShown) return;
@@ -559,7 +577,7 @@ function Reader({
         ];
       }),
     );
-  }, [screens, highlights, bookShown, marginColumns]);
+  }, [screens, zooms, highlights, bookShown, marginColumns]);
 
   const closePopover = useCallback(() => {
     view.current?.clearSelection();
@@ -594,19 +612,21 @@ function Reader({
   const writeNote = (highlight: Highlight) =>
     showNote({ mode: "writing", highlightId: highlight.id, draft: highlight.note ?? "" });
 
+  const highlightText = ({
+    selection: { box: _box, ...passage },
+    colour,
+  }: {
+    selection: SelectedText;
+    colour: HighlightColour;
+  }) => library.addHighlight({ bookId: reading.book.id, colour, ...passage });
+
   const noteFromPopover = async () => {
     if (!popover) return;
     try {
       switch (popover.kind) {
         case "selection": {
           // A Note needs a Highlight: text not highlighted yet becomes a Yellow one.
-          const { selection } = popover;
-          const made = await library.addHighlight({
-            bookId: reading.book.id,
-            cfi: selection.cfi,
-            colour: "YELLOW",
-            text: selection.text,
-          });
+          const made = await highlightText({ selection: popover.selection, colour: "YELLOW" });
           await refreshHighlights();
           if (made) writeNote(made);
           else closePopover();
@@ -681,12 +701,7 @@ function Reader({
       switch (popover.kind) {
         case "selection": {
           const { selection } = popover;
-          const saved = await library.addHighlight({
-            bookId: reading.book.id,
-            cfi: selection.cfi,
-            colour,
-            text: selection.text,
-          });
+          const saved = await highlightText({ selection, colour });
           view.current?.clearSelection();
           await refreshHighlights();
           setPopover(saved ? { kind: "highlight", highlight: saved, box: selection.box } : null);
@@ -899,7 +914,7 @@ function Reader({
   const pickResult = (hit: SearchHit) => {
     setSearchMatch(hit);
     void navigate(bookPath);
-    const start: BookLocation = hit.kind === "pdf" ? { kind: "pdf", ...hit.start } : hit;
+    const start = startOf(hit);
     void view.current?.goTo(start).catch(() => {});
   };
 
@@ -1313,8 +1328,7 @@ function Reader({
         <main
           ref={readerArea}
           aria-label={reading.book.title}
-          // A PDF's text can't be selected yet (#161).
-          {...(reading.kind === "epub" ? KEYBOARD_SELECTION : KEYBOARD_ZOOM)}
+          {...(reading.kind === "epub" ? KEYBOARD_SELECTION : KEYBOARD_IN_PDF)}
           className={cn(
             "flex min-w-0 flex-1 items-stretch justify-center",
             wide && "gap-3 px-4 py-8",
@@ -1678,6 +1692,9 @@ function LastScreen({
 }
 
 /** Highlights as the Book draws them: in drawing order, each in its colour's fill. */
-function toDrawn(highlights: readonly InEpub<Highlight>[]) {
-  return highlights.map(({ id, cfi, colour }) => ({ id, cfi, fill: HIGHLIGHT_LOOK[colour].fill }));
+function toDrawn(highlights: readonly Highlight[]): DrawnHighlight[] {
+  return highlights.map((highlight) => ({
+    ...highlight,
+    fill: HIGHLIGHT_LOOK[highlight.colour].fill,
+  }));
 }

@@ -74,6 +74,7 @@ describe("The Sync switch", () => {
     const book = await importOne(laptop.library, buildEpub(BOOK));
     await laptop.library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });

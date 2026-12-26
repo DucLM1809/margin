@@ -1,5 +1,5 @@
-import type { RangeCfi } from "@margin/epub";
-import type { SyncedLocation, SyncedRange } from "./api/sync";
+import { isRangeCfi, type RangeCfi } from "@margin/epub";
+import { SyncedRange, type SyncedLocation } from "./api/sync";
 
 /**
  * Where a Reading position or Bookmark is in its Book, keyed by the Book's
@@ -23,7 +23,6 @@ export type InPdf<T> = Extract<T, { kind: "pdf" }>;
  * The EPUB branch as stored: kind optional, since records stored before Book
  * kinds have none.
  */
-// shortcut: the Library's EPUB inputs (recordPosition, addHighlight) reuse this, so callers may leave kind out; require it once addHighlight takes PDF locations (#161).
 export type StoredEpub<T extends { kind: "epub" }> = Omit<T, "kind"> & { kind?: "epub" };
 
 /**
@@ -50,4 +49,35 @@ export function locationOf(
   return row.kind === "pdf"
     ? { kind: "pdf", page: row.page, offset: row.offset }
     : { kind: "epub", cfi: row.cfi };
+}
+
+export function storedRange(row: {
+  kind?: unknown;
+  cfi?: unknown;
+  start?: unknown;
+  end?: unknown;
+}): TextRange | null {
+  const { cfi, start, end } = row;
+  const kind = storedKind(row);
+  switch (kind) {
+    case "epub":
+      return typeof cfi === "string" && isRangeCfi(cfi) ? { kind, cfi } : null;
+    case "pdf": {
+      const range = SyncedRange.safeParse({ kind, start, end }).data;
+      return range?.kind === "pdf" ? range : null;
+    }
+    case null:
+      return null;
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Where a text range starts; a location is its own start. */
+export function startOf(at: BookLocation | TextRange): BookLocation {
+  if (at.kind === "epub") return { kind: "epub", cfi: at.cfi };
+  const { page, offset } = "start" in at ? at.start : at;
+  return { kind: "pdf", page, offset };
 }

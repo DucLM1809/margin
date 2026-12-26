@@ -1,5 +1,5 @@
 /** Somewhere in the window, or how far to move in it (CSS px). */
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }

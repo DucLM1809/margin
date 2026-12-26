@@ -20,14 +20,7 @@ import {
 } from "./book";
 import { latestHighlights, type BookDetail } from "./book-detail";
 import { inBookOrder, snippetOf, type Bookmark } from "./bookmarks";
-import {
-  locationOf,
-  storedKind,
-  type BookLocation,
-  type InEpub,
-  type InPdf,
-  type StoredEpub,
-} from "./locations";
+import { locationOf, storedKind, type BookLocation, type TextRange } from "./locations";
 import { notesExport, type ExportScope, type NotesExport } from "./export";
 import { featuredNote, somethingNew, type FinishedBook } from "./finished";
 import {
@@ -170,11 +163,7 @@ export interface Library {
    * and whether a Page turn brought it there. A location of another kind than
    * the Book's is not saved.
    */
-  recordPosition(
-    position: { bookId: string; cause: ScreenChange } & (
-      StoredEpub<InEpub<BookLocation>> | InPdf<BookLocation>
-    ),
-  ): Promise<void>;
+  recordPosition(position: { bookId: string; cause: ScreenChange } & BookLocation): Promise<void>;
   /** A Book's Bookmarks, in the order their places come in the Book. */
   bookmarks(bookId: string): Promise<Bookmark[]>;
   /**
@@ -189,12 +178,13 @@ export interface Library {
    * A Book's Highlights, the oldest first: the order they are drawn in, so
    * where two overlap the newer is on top. Kept while the Book is removed.
    */
-  highlights(bookId: string): Promise<InEpub<Highlight>[]>;
+  highlights(bookId: string): Promise<Highlight[]>;
   /**
-   * Highlight a text range in an EPUB Book (a range CFI) in a colour, keeping
-   * its text. Returns the Highlight, or null when the Book isn't in the library.
+   * Highlight a text range in a Book in a colour, keeping its text. Returns the
+   * Highlight, or null when the Book isn't in the library or the range is of
+   * another kind than the Book's.
    */
-  addHighlight(highlight: NewHighlight): Promise<InEpub<Highlight> | null>;
+  addHighlight(highlight: NewHighlight): Promise<Highlight | null>;
   /**
    * Every Highlight in the library, grouped by Book, each placed on its Page
    * and in its chapter: the Books in the order of their most recent Highlight,
@@ -989,36 +979,35 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     async exportNotes({ scope, date }) {
       return notesExport({ groups: await highlightGroups(), scope, date });
     },
-    async addHighlight({ bookId, cfi, colour, text }) {
+    async addHighlight({ bookId, colour, text, ...range }) {
       const added = await write(() =>
         db.transaction("rw", db.books, db.bookTexts, db.highlights, db.outbox, async () => {
           const [record, stored] = await Promise.all([
             db.books.get(bookId),
             db.bookTexts.get(bookId),
           ]);
-          if (!record || !isHere(record) || record.kind === "pdf") return null;
-          const bookText = epubTextOf(stored);
+          if (!record || !isHere(record) || record.kind !== range.kind) return null;
           const id = crypto.randomUUID();
           // randomUUID always makes one; the check gives it its type.
           if (!isHighlightId(id)) return null;
           const now = stamp();
-          const highlight: InEpub<Highlight> = {
+          const highlight: Highlight = {
             id,
             bookId,
-            kind: "epub",
-            cfi,
+            ...range,
             colour,
             text,
             note: null,
             createdAt: now,
             updatedAt: now,
           };
+          const place = placeHighlight({ range, text: stored });
           await db.highlights.add({
             ...highlight,
             deletedAt: null,
             fieldChanges: { colour: changedHere(now), note: changedHere(now) },
             origin: "made-here",
-            ...(bookText ? { place: highlightPlace({ ...bookText, cfi }) } : {}),
+            ...(place ? { place } : {}),
           });
           await db.outbox.add({ entity: "highlight", id, kind: "put", at: now });
           return highlight;
@@ -1207,7 +1196,7 @@ function inAddedOrder(listed: readonly { record: BookRecord; book: Book }[]): Bo
 
 /** A Highlight read from a stored row, with the place kept on the row, if it keeps one. */
 interface StoredHighlight {
-  highlight: InEpub<Highlight>;
+  highlight: Highlight;
   keptPlace: HighlightPlace | undefined;
 }
 
@@ -1220,7 +1209,7 @@ function readHighlights(rows: readonly unknown[]): StoredHighlight[] {
 }
 
 /** The Highlights among stored rows that are whole and not deleted. */
-function liveHighlights(rows: readonly unknown[]): InEpub<Highlight>[] {
+function liveHighlights(rows: readonly unknown[]): Highlight[] {
   return readHighlights(rows).map(({ highlight }) => highlight);
 }
 
@@ -1234,12 +1223,29 @@ function placeHighlights({
 }: {
   live: readonly StoredHighlight[];
   text: BookTextRecord | undefined;
-}): InEpub<PlacedHighlight>[] {
-  const epubText = epubTextOf(text);
+}): PlacedHighlight[] {
   return live.map(({ highlight, keptPlace }) => ({
     ...highlight,
-    place: keptPlace ?? (epubText ? highlightPlace({ ...epubText, cfi: highlight.cfi }) : null),
+    place: keptPlace ?? placeHighlight({ range: highlight, text }),
   }));
+}
+
+function placeHighlight({
+  range,
+  text,
+}: {
+  range: TextRange;
+  text: BookTextRecord | undefined;
+}): HighlightPlace | null {
+  if (range.kind === "epub") {
+    const epubText = epubTextOf(text);
+    return epubText ? highlightPlace({ ...epubText, cfi: range.cfi }) : null;
+  }
+  if (text?.kind !== "pdf") return null;
+  const { page } = range.start;
+  // A chapter's number doesn't depend on the Book's length, which isn't at hand.
+  const { chapter } = placeOnPage({ chapters: text.chapters, page, pageCount: page });
+  return { page, chapter: chapter?.number ?? null };
 }
 
 /** One change to a Highlight that isn't deleted: the kinds a Highlight's PendingChange names, besides `put`. */

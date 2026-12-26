@@ -1,10 +1,11 @@
-import type {
-  BookLocation,
-  PdfReading,
-  ReadingBook,
-  ScreenPlace,
-  ScreenRange,
-  TextRange,
+import {
+  quoteOfPdf,
+  type BookLocation,
+  type PdfReading,
+  type ReadingBook,
+  type ScreenPlace,
+  type ScreenRange,
+  type TextRange,
 } from "@margin/core";
 import {
   showBook,
@@ -12,16 +13,27 @@ import {
   type BookStyle,
   type BookView,
   type Relocation,
+  type TextSelection,
 } from "@margin/epub";
-import { PdfRejection, showPdf, type PdfStyle, type PdfZoom } from "@margin/pdf";
+import { PdfRejection, showPdf, type PdfSelection, type PdfStyle, type PdfZoom } from "@margin/pdf";
+
+export type SelectedText = TextRange & Pick<TextSelection, "text" | "box">;
+
+export type DrawnHighlight = TextRange & { id: string; fill: string };
 
 /** A Book shown in the reader, whatever its kind: the EPUB engine's view, moved by BookLocations. */
-export type ReadingView = Omit<BookView, "goTo" | "follow" | "showSearchMatch"> & {
+export type ReadingView = Omit<
+  BookView,
+  "goTo" | "follow" | "showSearchMatch" | "select" | "selectWords" | "setHighlights"
+> & {
   goTo(location: BookLocation): Promise<void>;
   follow(location: BookLocation): Promise<void>;
   /** Null in an EPUB Book, whose text size does that. */
   zoom: PdfZoom | null;
   showSearchMatch(match: TextRange): void;
+  select(...span: Parameters<BookView["select"]>): SelectedText | null;
+  selectWords(...span: Parameters<BookView["selectWords"]>): SelectedText | null;
+  setHighlights(highlights: readonly DrawnHighlight[]): void;
 };
 
 /** A Screen the reader moved to. */
@@ -48,13 +60,16 @@ export async function showReading({
   container,
   style,
   onRelocate,
+  onZoom,
 }: {
   reading: ReadingBook;
   container: HTMLElement;
   style: BookStyle;
   onRelocate: (screen: ShownScreen) => void;
+  onZoom: () => void;
 }): Promise<ReadingView> {
-  if (reading.kind === "pdf") return showPdfReading({ reading, container, style, onRelocate });
+  if (reading.kind === "pdf")
+    return showPdfReading({ reading, container, style, onRelocate, onZoom });
   const view = await showBook({
     file: reading.file,
     container,
@@ -79,7 +94,15 @@ export async function showReading({
     showSearchMatch: (match) => {
       if (match.kind === "epub") view.showSearchMatch(match.cfi);
     },
+    select: (span) => selectedInEpub(view.select(span)),
+    selectWords: (span) => selectedInEpub(view.selectWords(span)),
+    setHighlights: (highlights) =>
+      view.setHighlights(highlights.flatMap((drawn) => (drawn.kind === "epub" ? [drawn] : []))),
   };
+}
+
+function selectedInEpub(selection: TextSelection | null): SelectedText | null {
+  return selection && { ...selection, kind: "epub" };
 }
 
 async function showPdfReading({
@@ -87,11 +110,13 @@ async function showPdfReading({
   container,
   style,
   onRelocate,
+  onZoom,
 }: {
   reading: PdfReading;
   container: HTMLElement;
   style: BookStyle;
   onRelocate: (screen: ShownScreen) => void;
+  onZoom: () => void;
 }): Promise<ReadingView> {
   const view = await showPdf({
     file: reading.file,
@@ -108,35 +133,30 @@ async function showPdfReading({
         cause,
         atEnd,
       }),
+    onZoom,
   });
   return {
-    zoom: view.zoom,
-    next: () => view.next(),
-    prev: () => view.prev(),
+    ...view,
     goTo: async (at) => (at.kind === "pdf" ? view.goTo(at.page) : undefined),
     follow: async (at) => (at.kind === "pdf" ? view.follow(at.page) : undefined),
     setStyle: (next) => {
       view.setStyle(pdfStyleOf(next));
       return Promise.resolve();
     },
-    destroy: () => view.destroy(),
     // Curl shows as Fade in a PDF, so there is no page to hold.
     grabPage: () => null,
     showSearchMatch: (match) => {
-      if (match.kind !== "pdf") return;
-      const { start, end } = match;
-      view.showSearchMatch({ page: start.page, from: start.offset, to: end.offset });
+      if (match.kind === "pdf") view.showSearchMatch(match);
     },
-    clearSearchMatch: () => view.clearSearchMatch(),
-    // A PDF's text can't be selected or highlighted yet (#161).
-    select: () => null,
-    selectWords: () => null,
-    wordsOnScreen: () => 0,
-    clearSelection: () => {},
-    setHighlights: () => {},
-    highlightAt: () => null,
-    highlightPlaces: () => [],
+    select: (span) => selectedInPdf(view.select(span)),
+    selectWords: (span) => selectedInPdf(view.selectWords(span)),
+    setHighlights: (highlights) =>
+      view.setHighlights(highlights.flatMap((drawn) => (drawn.kind === "pdf" ? [drawn] : []))),
   };
+}
+
+function selectedInPdf(selection: PdfSelection | null): SelectedText | null {
+  return selection && { ...selection, kind: "pdf", text: quoteOfPdf(selection.text) };
 }
 
 /** Curl draws an EPUB's text, so in a PDF it shows as Fade. */

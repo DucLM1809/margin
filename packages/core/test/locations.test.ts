@@ -155,7 +155,7 @@ describe("a stored row", () => {
     expect((await openOne(library, bookId)).position).toBeNull();
     expect(await library.books()).toMatchObject([{ progress: null, lastRead: null }]);
     // Laying the Book out doesn't write over it.
-    await library.recordPosition({ bookId, cfi: CFI, cause: "layout" });
+    await library.recordPosition({ bookId, kind: "epub", cfi: CFI, cause: "layout" });
 
     for (const table of ["highlights", "bookmarks", "readingPositions"]) {
       expect(await raw.table(table).toArray()).toMatchObject([{ kind: "djvu" }]);

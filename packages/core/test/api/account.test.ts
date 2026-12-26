@@ -102,6 +102,7 @@ describe("the Account", () => {
     await openOne(library, book.id);
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1200 }),
       cause: "page-turn",
     });
@@ -113,6 +114,7 @@ describe("the Account", () => {
     });
     const highlight = await library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: passage(),
       colour: "GREEN",
       text: "a passage",

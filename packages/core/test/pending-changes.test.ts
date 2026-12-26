@@ -73,6 +73,7 @@ describe("changes waiting to sync", () => {
 
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1200 }),
       cause: "page-turn",
     });
@@ -118,6 +119,7 @@ describe("changes waiting to sync", () => {
     const book = await importOne(library, buildEpub(TWO_CHAPTERS));
     const highlight = await library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "YELLOW",
       text: "a passage",
@@ -143,6 +145,7 @@ describe("changes waiting to sync", () => {
     const book = await importOne(library, buildEpub(TWO_CHAPTERS));
     const highlight = await library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "YELLOW",
       text: "a passage",

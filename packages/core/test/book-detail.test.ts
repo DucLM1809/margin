@@ -41,12 +41,14 @@ describe("Book detail", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const kept = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: rangeAt({ spine: 0, start: 10, end: 60 }),
       colour: "YELLOW",
       text: "kept",
     });
     const deleted = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: rangeAt({ spine: 1, start: 5, end: 25 }),
       colour: "GREEN",
       text: "deleted",
@@ -99,6 +101,7 @@ describe("Book detail", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 1500 }),
       cause: "page-turn",
     });
@@ -124,6 +127,7 @@ describe("Book detail", () => {
       made.push(
         await addOne(library, {
           bookId: book.id,
+          kind: "epub",
           cfi: rangeAt({ spine, start, end: start + 20 }),
           colour: "YELLOW",
           text: `passage ${made.length + 1}`,
@@ -132,6 +136,7 @@ describe("Book detail", () => {
     }
     await addOne(library, {
       bookId: other.id,
+      kind: "epub",
       cfi: rangeAt({ spine: 0, start: 10, end: 30 }),
       colour: "PINK",
       text: "elsewhere",
@@ -176,7 +181,7 @@ describe("opening a Book somewhere other than its Reading position", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const last = cfiAt({ spine: 2, offset: 1100 });
-    await library.recordPosition({ bookId: book.id, cfi: last, cause: "page-turn" });
+    await library.recordPosition({ bookId: book.id, kind: "epub", cfi: last, cause: "page-turn" });
     await library.markFinished(book.id);
 
     const outcome = await library.open(book.id, { kind: "start" });
@@ -199,6 +204,7 @@ describe("opening a Book somewhere other than its Reading position", () => {
 
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1100 }),
       cause: "page-turn",
     });
@@ -226,7 +232,7 @@ describe("opening a Book somewhere other than its Reading position", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const cfi = cfiAt({ spine: 1, offset: 1500 });
-    await library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
 
     const outcome = await library.open(book.id, { kind: "chapter", chapter: 9 });
 

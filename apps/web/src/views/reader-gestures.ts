@@ -1,6 +1,6 @@
-import type { HeldPage, HighlightHit, Point, TextSelection, TurnDirection } from "@margin/epub";
+import type { HeldPage, HighlightHit, Point, TurnDirection } from "@margin/epub";
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
-import type { ReadingView } from "../show-reading";
+import type { ReadingView, SelectedText } from "../show-reading";
 
 /** Shortest horizontal touch drag that counts as a swipe (px). */
 const SWIPE_MIN_DISTANCE = 40;
@@ -25,7 +25,7 @@ type PressPhase =
    */
   | { kind: "pressing"; longPress: number | null }
   /** Selecting, after a mouse drag or a touch held still: the selection as it stands. */
-  | { kind: "selecting"; selection: TextSelection | null }
+  | { kind: "selecting"; selection: SelectedText | null }
   /** Turning the page by hand (the Curl page-turn style). */
   | { kind: "turning"; page: HeldPage; direction: TurnDirection }
   /** Moving around a zoomed page. */
@@ -98,7 +98,7 @@ export function useReaderGestures({
   onForward: () => void;
   onBack: () => void;
   /** A selection was made; it stays drawn until cleared. */
-  onSelect: (selection: TextSelection) => void;
+  onSelect: (selection: SelectedText) => void;
   onOpenHighlight: (hit: HighlightHit) => void;
   onDismiss: () => void;
 }) {

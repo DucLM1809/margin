@@ -18,6 +18,7 @@ async function startReading(library: Library, bookId: string): Promise<void> {
   await library.open(bookId);
   await library.recordPosition({
     bookId,
+    kind: "epub",
     cfi: cfiAt({ spine: 0, offset: 1200 }),
     cause: "page-turn",
   });

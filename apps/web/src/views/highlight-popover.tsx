@@ -1,16 +1,17 @@
 import { HIGHLIGHT_COLOURS, type Highlight, type HighlightColour } from "@margin/core";
-import type { Box, TextSelection } from "@margin/epub";
+import type { Box } from "@margin/epub";
 import { cn } from "@margin/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { t } from "../i18n/t";
 import { HIGHLIGHT_LOOK } from "../reading-style";
+import type { SelectedText } from "../show-reading";
 
 /**
  * What the Highlight popover is open on: text just selected, not yet
  * highlighted, or a Highlight that was tapped (or just made), with where it is.
  */
 export type PopoverTarget =
-  | { kind: "selection"; selection: TextSelection }
+  | { kind: "selection"; selection: SelectedText }
   | { kind: "highlight"; highlight: Highlight; box: Box };
 
 /** Where a popover's text is in the app's viewport, the text itself, and its colour if highlighted. */

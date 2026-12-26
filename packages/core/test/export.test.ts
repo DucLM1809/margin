@@ -2,6 +2,7 @@ import { isRangeCfi, type RangeCfi } from "@margin/epub";
 import { describe, expect, it } from "vitest";
 import type { Highlight, Library, NewHighlight } from "../src/index";
 import { buildEpub, text } from "./epub-builder";
+import { fixture } from "./fixtures";
 import { freshLibrary, importOne } from "./library-helper";
 
 /** Three Pages in chapter One (Pages 1 to 3), two in chapter Two (Pages 4 and 5). */
@@ -52,12 +53,14 @@ async function markedLibrary() {
   const unattributed = await importOne(library, buildEpub({ ...TWO_CHAPTERS, title: "No Author" }));
   await addOne(library, {
     bookId: unattributed.id,
+    kind: "epub",
     cfi: OPENING,
     colour: "PINK",
     text: "1. Not a list",
   });
   await addOne(library, {
     bookId: marked.id,
+    kind: "epub",
     cfi: CHAPTER_TWO,
     colour: "PINK",
     text: "# Not a heading",
@@ -65,6 +68,7 @@ async function markedLibrary() {
   });
   await addOne(library, {
     bookId: marked.id,
+    kind: "epub",
     cfi: OPENING,
     colour: "YELLOW",
     text: "It was the best of times.",
@@ -72,6 +76,7 @@ async function markedLibrary() {
   });
   await addOne(library, {
     bookId: marked.id,
+    kind: "epub",
     cfi: PAGE_TWO,
     colour: "GREEN",
     text: "First paragraph.\nSecond paragraph.",
@@ -151,6 +156,26 @@ describe("Export", () => {
     expect(one?.markdown).toBe(NO_AUTHOR);
   });
 
+  it("cites a PDF Book's Highlights by Page", async () => {
+    const library = await freshLibrary();
+    const { id: bookId } = await importOne(library, await fixture("text-without-outline.pdf"));
+    await addOne(library, {
+      bookId,
+      kind: "pdf",
+      start: { page: 3, offset: 10 },
+      end: { page: 3, offset: 30 },
+      colour: "GREEN",
+      text: "It was a quiet morning.",
+      note: "Before the storm.",
+    });
+
+    const exported = await library.exportNotes({ scope: { kind: "all" }, date: TODAY });
+
+    expect(exported?.markdown).toContain(
+      "\n> It was a quiet morning.\n\nBefore the storm.\n\nPage 3 · Green\n",
+    );
+  });
+
   it("escapes markup in the title, author, quotes and Notes, and keeps title and author on one line", async () => {
     const library = await freshLibrary();
     const book = await importOne(
@@ -163,6 +188,7 @@ describe("Export", () => {
     );
     await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: OPENING,
       colour: "YELLOW",
       text: "See [this](javascript:alert(1)) and <b>bold</b>, a_b *c* `d` ~e~ | f \\ &amp; g\n> not a quote",
@@ -195,7 +221,13 @@ Page 1 · Yellow
       library,
       buildEpub({ ...TWO_CHAPTERS, title: 'AC/DC: "Live" at the *Hall*? | yes\\no' }),
     );
-    await addOne(library, { bookId: book.id, cfi: OPENING, colour: "GREEN", text: "loud" });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "GREEN",
+      text: "loud",
+    });
 
     const exported = await library.exportNotes({
       scope: { kind: "book", bookId: book.id },
