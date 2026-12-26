@@ -9,10 +9,7 @@ import { distance, fromHex, pixelsIn } from "./pixels";
 import { settled } from "./reader-layout";
 import { footer, turnPage } from "./reader-page";
 
-// The PDF Books gate: a phone and a desktop on one Account share a PDF Book's
-// Reading position, Bookmarks, Highlights and Notes, its file staying on each.
-
-/** 15 Pages; "Letter 2" is the heading of Page 5, which opens a Spread. */
+/** "Letter 2" heads Page 5, the first of its Spread: the footer names only that one. */
 const TEXT_PDF = path.resolve(import.meta.dirname, "../../../fixtures/pdf/text-with-outline.pdf");
 const TITLE = "Frankenstein: Letters and Two Chapters";
 const PASSAGE = "Letter 2";
@@ -24,7 +21,6 @@ async function turnToLetter2(page: Page) {
   while (!(await footer(page).textContent())?.includes("Page 5 of 15")) await turnPage(page);
 }
 
-/** Select Page 5's heading, its first two words, from the keyboard, and highlight it Green. */
 async function highlightLetter2(page: Page) {
   await page.keyboard.press("Shift+ArrowRight");
   await expect(selectionBar(page)).toBeVisible();
@@ -33,7 +29,6 @@ async function highlightLetter2(page: Page) {
   await expect(swatch(highlightBar(page), "Green")).toHaveAttribute("aria-pressed", "true");
 }
 
-/** Page 5's heading is highlighted, in Green. */
 async function expectGreenOnLetter2(page: Page) {
   await expect(highlightOn(page, 5)).toHaveCount(1, { timeout: 15_000 });
   const green = fromHex(await token(page, "--reader-hl-green"));
@@ -45,7 +40,6 @@ async function expectGreenOnLetter2(page: Page) {
     .toBe(true);
 }
 
-/** The Book's only Bookmark is on Page 5. */
 async function expectBookmarkOnLetter2(page: Page) {
   await expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await openBookmarks(page);
@@ -102,7 +96,6 @@ test(
     const band = phone.getByRole("region", { name: "On your other devices" });
     await expect(band.getByRole("listitem")).toHaveCount(1, { timeout: 15_000 });
     await expect(band.getByRole("heading", { name: TITLE })).toBeVisible();
-    // The desktop's cover is the first Page; here its title and author are lettered instead.
     const cover = band.getByTestId("book-cover");
     await expect(cover).toContainText(TITLE);
     await expect(cover).toContainText("Mary Shelley");
