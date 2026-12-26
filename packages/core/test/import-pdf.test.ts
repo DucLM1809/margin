@@ -272,7 +272,7 @@ describe("Importing a PDF", () => {
   it("fails without blaming the file when a character map doesn't load", async () => {
     const library = await freshLibrary();
     const file = await fixture("synthetic/japanese.pdf");
-    const realFetch = window.fetch;
+    const realFetch = window.fetch.bind(window);
     vi.spyOn(window, "fetch").mockImplementation((input, init) =>
       String(input instanceof Request ? input.url : input).includes(".bcmap")
         ? Promise.resolve(new Response(null, { status: 404 }))
