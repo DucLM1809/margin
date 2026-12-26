@@ -1,7 +1,6 @@
-import { isRangeCfi } from "@margin/epub";
 import { HIGHLIGHT_COLOURS } from "./api/sync";
 import type { Book } from "./book";
-import { storedKind, type InEpub, type StoredEpub, type TextRange } from "./locations";
+import { storedRange, type TextRange } from "./locations";
 
 export { HIGHLIGHT_COLOURS };
 export type HighlightColour = (typeof HIGHLIGHT_COLOURS)[number];
@@ -27,7 +26,7 @@ interface HighlightFacts {
   id: HighlightId;
   bookId: string;
   colour: HighlightColour;
-  /** The highlighted text as it was when highlighted, so it can be shown without the EPUB. */
+  /** The highlighted text as it was when highlighted, so it can be shown without the Book. */
   text: string;
   /** The Highlight's one Note (see CONTEXT.md): never blank, or null when it has none. */
   note: string | null;
@@ -37,9 +36,8 @@ interface HighlightFacts {
   updatedAt: number;
 }
 
-/** What it takes to make a Highlight in an EPUB; the library adds its id and times. */
-export type NewHighlight = Pick<HighlightFacts, "bookId" | "colour" | "text"> &
-  StoredEpub<InEpub<TextRange>>;
+/** What it takes to make a Highlight; the library adds its id and times. */
+export type NewHighlight = Pick<HighlightFacts, "bookId" | "colour" | "text"> & TextRange;
 
 /** Where a Highlight's text starts in its Book: the same on every Device (ADR-0002). */
 export interface HighlightPlace {
@@ -83,17 +81,16 @@ export function inDrawingOrder<T extends Highlight>(highlights: readonly T[]): T
 
 /**
  * A Highlight from a stored row, or null when the row isn't a whole one, or
- * isn't in an EPUB (see storedKind): PDF Highlights are kept, not shown yet.
+ * its location is of a kind this version can't read (see storedKind).
  */
-export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
+export function parseHighlight(stored: unknown): Highlight | null {
   if (typeof stored !== "object" || stored === null) return null;
-  const field = (key: keyof InEpub<Highlight>): unknown =>
+  const field = (key: keyof HighlightFacts): unknown =>
     key in stored ? Reflect.get(stored, key) : undefined;
-  const [id, bookId, kind, cfi, colour, text, note, createdAt, updatedAt] = [
+  const range = storedRange(stored);
+  const [id, bookId, colour, text, note, createdAt, updatedAt] = [
     field("id"),
     field("bookId"),
-    field("kind"),
-    field("cfi"),
     field("colour"),
     field("text"),
     field("note"),
@@ -105,9 +102,7 @@ export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
     typeof id !== "string" ||
     !isHighlightId(id) ||
     typeof bookId !== "string" ||
-    storedKind({ kind }) !== "epub" ||
-    typeof cfi !== "string" ||
-    !isRangeCfi(cfi) ||
+    range === null ||
     knownColour === undefined ||
     typeof text !== "string" ||
     typeof createdAt !== "number" ||
@@ -120,8 +115,7 @@ export function parseHighlight(stored: unknown): InEpub<Highlight> | null {
   return {
     id,
     bookId,
-    kind: "epub",
-    cfi,
+    ...range,
     colour: knownColour,
     text,
     note: knownNote,

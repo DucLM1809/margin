@@ -83,12 +83,13 @@ describe("a jump to a chapter or a Bookmark", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1200 }),
       cause: "page-turn",
     });
     const target = cfiAt({ spine: 2, offset: 0 });
 
-    await library.recordPosition({ bookId: book.id, cfi: target, cause: "jump" });
+    await library.recordPosition({ bookId: book.id, kind: "epub", cfi: target, cause: "jump" });
 
     expect((await openOne(library, book.id)).position).toBe(target);
   });
@@ -98,12 +99,14 @@ describe("a jump to a chapter or a Bookmark", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 0 }),
       cause: "layout",
     });
 
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 2, offset: 0 }),
       cause: "jump",
     });
@@ -133,7 +136,7 @@ describe("Bookmarks", () => {
     });
 
     expect(await library.bookmarks(book.id)).toMatchObject([
-      { bookId: book.id, cfi, page: 5, snippet: "It was a dark night." },
+      { bookId: book.id, kind: "epub", cfi, page: 5, snippet: "It was a dark night." },
     ]);
   });
 

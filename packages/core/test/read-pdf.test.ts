@@ -89,7 +89,12 @@ describe("Reading a PDF Book", () => {
   it("never takes a CFI as its Reading position", async () => {
     const { library, bookId } = await onePdf();
 
-    await library.recordPosition({ bookId, cause: "page-turn", cfi: "epubcfi(/6/2!/4/2/1:0)" });
+    await library.recordPosition({
+      bookId,
+      cause: "page-turn",
+      kind: "epub",
+      cfi: "epubcfi(/6/2!/4/2/1:0)",
+    });
 
     expect((await openPdf({ library, bookId })).position).toBeNull();
     expect(await library.books()).toMatchObject([{ status: "NEW", progress: null }]);

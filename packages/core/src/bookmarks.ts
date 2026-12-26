@@ -1,5 +1,5 @@
 import { compareCfi } from "@margin/epub";
-import type { BookLocation } from "./locations";
+import { startOf, type BookLocation, type TextRange } from "./locations";
 
 /**
  * A saved Reading position the user marked deliberately (see CONTEXT.md), at
@@ -60,10 +60,12 @@ export function isOnScreen({ at, screen }: { at: BookLocation; screen: ScreenRan
  * Places in a Book (Bookmarks, Highlights) in the order they come in its text;
  * the older first where two start together.
  */
-export function inBookOrder<T extends BookLocation & { createdAt: number }>(
+export function inBookOrder<T extends (BookLocation | TextRange) & { createdAt: number }>(
   places: readonly T[],
 ): T[] {
-  return [...places].sort((a, b) => compareLocations({ a, b }) || a.createdAt - b.createdAt);
+  return [...places].sort(
+    (a, b) => compareLocations({ a: startOf(a), b: startOf(b) }) || a.createdAt - b.createdAt,
+  );
 }
 
 function compareLocations({ a, b }: { a: BookLocation; b: BookLocation }): number {

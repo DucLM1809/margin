@@ -124,7 +124,12 @@ describe("Sync between two Devices on one Account", () => {
     const { chapters } = await openOne(laptop.library, onLaptop.id);
     const cfi = chapters[3]?.start ?? "";
 
-    await laptop.library.recordPosition({ bookId: onLaptop.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({
+      bookId: onLaptop.id,
+      kind: "epub",
+      cfi,
+      cause: "page-turn",
+    });
     await syncAll(laptop, phone);
 
     expect(onPhone.id).toBe(onLaptop.id);
@@ -144,7 +149,7 @@ describe("Sync between two Devices on one Account", () => {
 
     // Neither Device is asked to sync: a change is sent within a second, and
     // a visible tab asks for changes every 5 seconds.
-    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
 
     await vi.waitFor(
       () =>
@@ -170,10 +175,20 @@ describe("Sync between two Devices on one Account", () => {
 
     // The laptop reads first, offline; the phone reads later and sends first.
     await laptop.goOffline();
-    await laptop.library.recordPosition({ bookId: book.id, cfi: older, cause: "page-turn" });
+    await laptop.library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: older,
+      cause: "page-turn",
+    });
     expect(await laptop.library.syncNow()).toEqual({ status: "offline" });
     await nextMillisecond();
-    await phone.library.recordPosition({ bookId: book.id, cfi: newer, cause: "page-turn" });
+    await phone.library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: newer,
+      cause: "page-turn",
+    });
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
     await laptop.goOnline();
     await syncAll(laptop, phone);
@@ -204,8 +219,18 @@ describe("Sync between two Devices on one Account", () => {
       await Promise.all([laptop.goOffline(), phone.goOffline()]);
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(Date.now() + 1000);
-      await laptop.library.recordPosition({ bookId: book.id, cfi: fromLaptop, cause: "page-turn" });
-      await phone.library.recordPosition({ bookId: book.id, cfi: fromPhone, cause: "page-turn" });
+      await laptop.library.recordPosition({
+        bookId: book.id,
+        kind: "epub",
+        cfi: fromLaptop,
+        cause: "page-turn",
+      });
+      await phone.library.recordPosition({
+        bookId: book.id,
+        kind: "epub",
+        cfi: fromPhone,
+        cause: "page-turn",
+      });
       vi.useRealTimers();
       for (const device of order) {
         await device.goOnline();
@@ -232,7 +257,7 @@ describe("Sync between two Devices on one Account", () => {
     // Offline for longer than an access token lasts.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 20 * MINUTE);
-    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
     const requests = vi.spyOn(window, "fetch");
 
     await laptop.goOnline();
@@ -257,7 +282,7 @@ describe("Sync between two Devices on one Account", () => {
     const cfi = cfiAt({ spine: 1, offset: 1500 });
 
     await laptop.goOffline();
-    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
     expect(await laptop.library.syncNow()).toEqual({ status: "offline" });
     await laptop.goOnline();
 
@@ -276,7 +301,7 @@ describe("Sync between two Devices on one Account", () => {
     const file = buildEpub(BOOK);
     const book = await importOne(laptop.library, file);
     const cfi = cfiAt({ spine: 1, offset: 1500 });
-    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
     const changes = syncedChanges(phone.library);
 
     await syncAll(laptop, phone);
@@ -298,6 +323,7 @@ describe("Signing in on Devices that already have libraries", () => {
     const onLaptop = await importOne(laptop.library, file);
     const laptopHighlight = await laptop.library.addHighlight({
       bookId: onLaptop.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "YELLOW",
       text: "aaaa",
@@ -311,13 +337,19 @@ describe("Signing in on Devices that already have libraries", () => {
     });
     const phoneHighlight = await phone.library.addHighlight({
       bookId: onPhone.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "PINK",
       text: "aaaa",
     });
     await nextMillisecond();
     const cfi = cfiAt({ spine: 2, offset: 100 });
-    await phone.library.recordPosition({ bookId: onPhone.id, cfi, cause: "page-turn" });
+    await phone.library.recordPosition({
+      bookId: onPhone.id,
+      kind: "epub",
+      cfi,
+      cause: "page-turn",
+    });
     const changes = syncedChanges(phone.library);
 
     await signIn(laptop.library, email);
@@ -373,11 +405,13 @@ describe("Signing in to another Account", () => {
     const theirs = await importOne(laptop.library, buildEpub(BOOK));
     await laptop.library.recordPosition({
       bookId: theirs.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
     const theirHighlight = await laptop.library.addHighlight({
       bookId: theirs.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "GREEN",
       text: "aaaa",
@@ -423,7 +457,7 @@ describe("A change the API refuses", () => {
     raw.close();
     const cfi = cfiAt({ spine: 2, offset: 100 });
 
-    await phone.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await phone.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
 
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
     expect(await phone.library.pendingChanges()).toEqual([]);
@@ -457,6 +491,7 @@ describe("Sync now", () => {
     await laptop.goOffline();
     await laptop.library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
@@ -517,6 +552,7 @@ describe("Favorites and Book status", () => {
     await nextMillisecond();
     await phone.library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
@@ -553,6 +589,7 @@ describe("Favorites and Book status", () => {
 
     await phone.library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 2, offset: 100 }),
       cause: "page-turn",
     });
@@ -648,6 +685,7 @@ describe("Where and when a Book was last read", () => {
 
     await laptop.library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
@@ -677,6 +715,7 @@ describe("Where and when a Book was last read", () => {
     await openOne(phone.library, readHere.id);
     await phone.library.recordPosition({
       bookId: readHere.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
@@ -684,6 +723,7 @@ describe("Where and when a Book was last read", () => {
 
     await laptop.library.recordPosition({
       bookId: readThere.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 100 }),
       cause: "page-turn",
     });
@@ -708,6 +748,7 @@ describe("Highlights, Notes and Bookmarks", () => {
     const shared = await sharedBook();
     const made = await shared.laptop.library.addHighlight({
       bookId: shared.book.id,
+      kind: "epub",
       cfi: LATER_PASSAGE,
       colour: "GREEN",
       text: "a later passage",
@@ -724,6 +765,7 @@ describe("Highlights, Notes and Bookmarks", () => {
     const book = await importOne(laptop.library, file);
     const made = await laptop.library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: LATER_PASSAGE,
       colour: "GREEN",
       text: "a later passage",
@@ -843,6 +885,7 @@ describe("Highlights, Notes and Bookmarks", () => {
     // Neither Device is asked to sync.
     await laptop.library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: PASSAGE,
       colour: "YELLOW",
       text: "aaaa",
@@ -918,6 +961,7 @@ describe("On your other Devices", () => {
     const book = await importOne(laptop.library, file);
     const highlight = await laptop.library.addHighlight({
       bookId: book.id,
+      kind: "epub",
       cfi: LATER_PASSAGE,
       colour: "GREEN",
       text: "a later passage",
@@ -929,7 +973,7 @@ describe("On your other Devices", () => {
       text: "aaaa",
     });
     const cfi = cfiAt({ spine: 1, offset: 1500 });
-    await laptop.library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await laptop.library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
     await syncAll(laptop, phone);
     return { laptop, phone, file, book, highlight, bookmark, cfi };
   }
@@ -1651,8 +1695,9 @@ describe("A PDF location on two Devices", () => {
     expect(await raw.table("bookmarks").toArray()).toMatchObject([{ id, ...at }]);
     raw.close();
     expect(await library.bookmarks(bookId)).toMatchObject([{ id, ...at, snippet: "aaaa" }]);
-    // Not shown until this version can draw them.
-    expect(await library.highlights(bookId)).toEqual([]);
+    expect(await library.highlights(bookId)).toMatchObject([
+      { id, kind: "pdf", start: { page: 2, offset: 7 }, colour: "YELLOW", note: "Mine" },
+    ]);
   });
 });
 
@@ -1999,7 +2044,7 @@ describe("A location this version of Margin can't read", () => {
 
     const epub = await importOne(phone.library, buildEpub(BOOK));
     const cfi = cfiAt({ spine: 1, offset: 100 });
-    await phone.library.recordPosition({ bookId: epub.id, cfi, cause: "page-turn" });
+    await phone.library.recordPosition({ bookId: epub.id, kind: "epub", cfi, cause: "page-turn" });
     await phone.library.addBookmark({ bookId: epub.id, kind: "epub", cfi, text: "aaaa" });
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
 

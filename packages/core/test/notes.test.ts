@@ -50,6 +50,7 @@ describe("Highlights by Book", () => {
     const book = await bookIn(library, { title: "Marked", author: "Ann Author" });
     const highlight = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: OPENING,
       colour: "GREEN",
       text: "kept",
@@ -71,9 +72,27 @@ describe("Highlights by Book", () => {
   it("place each Highlight on its Page and in its chapter", async () => {
     const library = await freshLibrary();
     const book = await bookIn(library, { title: "Placed" });
-    await addOne(library, { bookId: book.id, cfi: OPENING, colour: "YELLOW", text: "a" });
-    await addOne(library, { bookId: book.id, cfi: PAGE_TWO, colour: "YELLOW", text: "b" });
-    await addOne(library, { bookId: book.id, cfi: CHAPTER_TWO, colour: "YELLOW", text: "c" });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "YELLOW",
+      text: "a",
+    });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: PAGE_TWO,
+      colour: "YELLOW",
+      text: "b",
+    });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: CHAPTER_TWO,
+      colour: "YELLOW",
+      text: "c",
+    });
 
     const [group] = await library.highlightsByBook();
 
@@ -88,8 +107,20 @@ describe("Highlights by Book", () => {
     const name = `test-${crypto.randomUUID()}`;
     const library = await freshLibrary(name);
     const book = await bookIn(library, { title: "Elsewhere" });
-    await addOne(library, { bookId: book.id, cfi: PAGE_TWO, colour: "YELLOW", text: "b" });
-    await addOne(library, { bookId: book.id, cfi: CHAPTER_TWO, colour: "YELLOW", text: "c" });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: PAGE_TWO,
+      colour: "YELLOW",
+      text: "b",
+    });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: CHAPTER_TWO,
+      colour: "YELLOW",
+      text: "c",
+    });
     // As for a Book known only from another Device: its record, no text.
     const db = new Dexie(name);
     await db.open();
@@ -107,9 +138,27 @@ describe("Highlights by Book", () => {
   it("list a Book's Highlights in the order of its text, whenever they were made", async () => {
     const library = await freshLibrary();
     const book = await bookIn(library, { title: "Text order" });
-    await addOne(library, { bookId: book.id, cfi: CHAPTER_TWO, colour: "PINK", text: "last" });
-    await addOne(library, { bookId: book.id, cfi: OPENING, colour: "GREEN", text: "first" });
-    await addOne(library, { bookId: book.id, cfi: PAGE_TWO, colour: "YELLOW", text: "middle" });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: CHAPTER_TWO,
+      colour: "PINK",
+      text: "last",
+    });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "GREEN",
+      text: "first",
+    });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: PAGE_TWO,
+      colour: "YELLOW",
+      text: "middle",
+    });
 
     const [group] = await library.highlightsByBook();
 
@@ -121,10 +170,34 @@ describe("Highlights by Book", () => {
     const older = await bookIn(library, { title: "Older" });
     const newer = await bookIn(library, { title: "Newer" });
     const quiet = await bookIn(library, { title: "Quiet" });
-    await addOne(library, { bookId: quiet.id, cfi: OPENING, colour: "YELLOW", text: "q" });
-    await addOne(library, { bookId: older.id, cfi: OPENING, colour: "YELLOW", text: "o1" });
-    await addOne(library, { bookId: newer.id, cfi: OPENING, colour: "YELLOW", text: "n" });
-    await addOne(library, { bookId: older.id, cfi: PAGE_TWO, colour: "YELLOW", text: "o2" });
+    await addOne(library, {
+      bookId: quiet.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "YELLOW",
+      text: "q",
+    });
+    await addOne(library, {
+      bookId: older.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "YELLOW",
+      text: "o1",
+    });
+    await addOne(library, {
+      bookId: newer.id,
+      kind: "epub",
+      cfi: OPENING,
+      colour: "YELLOW",
+      text: "n",
+    });
+    await addOne(library, {
+      bookId: older.id,
+      kind: "epub",
+      cfi: PAGE_TWO,
+      colour: "YELLOW",
+      text: "o2",
+    });
 
     const groups = await library.highlightsByBook();
 
@@ -140,6 +213,7 @@ describe("Highlights by Book", () => {
     const book = await bookIn(library, { title: "Cleared" });
     const highlight = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: OPENING,
       colour: "YELLOW",
       text: "x",
@@ -154,7 +228,13 @@ describe("Highlights by Book", () => {
     const library = await freshLibrary();
     const file = buildEpub({ ...TWO_CHAPTERS, title: "Gone" });
     const book = await importOne(library, file);
-    await addOne(library, { bookId: book.id, cfi: CHAPTER_TWO, colour: "PINK", text: "kept" });
+    await addOne(library, {
+      bookId: book.id,
+      kind: "epub",
+      cfi: CHAPTER_TWO,
+      colour: "PINK",
+      text: "kept",
+    });
 
     await library.remove(book.id);
     expect(await library.highlightsByBook()).toMatchObject([

@@ -28,8 +28,18 @@ async function readBook(library: Library): Promise<{ file: File; book: Book }> {
   const file = buildEpub(TWO_CHAPTERS);
   const book = await importOne(library, file);
   await openOne(library, book.id);
-  await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
-  await library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
+  await library.recordPosition({
+    bookId: book.id,
+    kind: "epub",
+    cfi: cfiAt(START),
+    cause: "layout",
+  });
+  await library.recordPosition({
+    bookId: book.id,
+    kind: "epub",
+    cfi: cfiAt(NEXT),
+    cause: "page-turn",
+  });
   await library.addBookmark({
     bookId: book.id,
     kind: "epub",
@@ -118,7 +128,12 @@ describe("Remove", () => {
     const [read] = await library.books();
     await library.remove(book.id);
 
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LATER), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LATER),
+      cause: "page-turn",
+    });
     await library.markFinished(book.id);
     await library.setFavorite({ bookId: book.id, favorite: false });
     expect(

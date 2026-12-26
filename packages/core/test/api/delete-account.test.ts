@@ -33,11 +33,13 @@ async function readOn(library: Library, title: string) {
   await openOne(library, book.id);
   await library.recordPosition({
     bookId: book.id,
+    kind: "epub",
     cfi: cfiAt({ spine: 0, offset: 1200 }),
     cause: "page-turn",
   });
   const highlight = await library.addHighlight({
     bookId: book.id,
+    kind: "epub",
     cfi: PASSAGE,
     colour: "GREEN",
     text: "a passage",

@@ -40,6 +40,7 @@ async function highlightPassages(
     made.push(
       await addOne(library, {
         bookId,
+        kind: "epub",
         cfi: rangeAt({ spine: 0, start, end: start + 20 }),
         colour: "GREEN",
         text: `passage ${index + 1}`,
@@ -119,12 +120,14 @@ describe("Finished book", () => {
     // The most recent Highlight comes earliest in the text.
     const latest = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: rangeAt({ spine: 1, start: 10, end: 30 }),
       colour: "PINK",
       text: "later in the Book",
     });
     const newest = await addOne(library, {
       bookId: book.id,
+      kind: "epub",
       cfi: rangeAt({ spine: 0, start: 10, end: 30 }),
       colour: "YELLOW",
       text: "early on",
@@ -159,6 +162,7 @@ describe("Finished book", () => {
     const finishedToo = await bookIn(library, "Also Finished");
     await library.recordPosition({
       bookId: reading.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 0, offset: 1100 }),
       cause: "page-turn",
     });

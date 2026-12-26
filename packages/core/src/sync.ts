@@ -1,4 +1,3 @@
-import { isRangeCfi } from "@margin/epub";
 import { z } from "zod";
 import type { ApiSession, AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
@@ -34,13 +33,7 @@ import {
 import { generatedCover } from "./book";
 import { isHighlightId } from "./highlights";
 import type { Library } from "./library";
-import {
-  isStoredEpub,
-  locationOf,
-  storedKind,
-  type BookLocation,
-  type TextRange,
-} from "./locations";
+import { isStoredEpub, locationOf, storedKind, storedRange, type BookLocation } from "./locations";
 import type { PendingChange } from "./pending-changes";
 import {
   parseSharedReadingSettings,
@@ -1323,13 +1316,6 @@ async function applyPosition({
   return [{ kind: "reading-position", bookId, location }];
 }
 
-/** A synced range as a Highlight keeps it; null for a CFI that isn't a range. */
-function textRangeOf(location: SyncedRange): TextRange | null {
-  if (location.kind === "pdf") return location;
-  const { kind, cfi } = location;
-  return isRangeCfi(cfi) ? { kind, cfi } : null;
-}
-
 /** When, and on which Device, a Reading position here was recorded. */
 function positionStampOf({
   local,
@@ -1408,7 +1394,7 @@ function newHighlightRecord({
   deviceId: DeviceId;
 }): HighlightRecord | null {
   const { id, bookId, text, createdAt, place, colour, note, deletedAt } = highlight;
-  const range = textRangeOf(location);
+  const range = storedRange(location);
   if (deletedAt !== null || !isHighlightId(id) || !range) return null;
   return {
     id,

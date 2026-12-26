@@ -31,7 +31,7 @@ describe("Reading position", () => {
     await openOne(library, book.id);
     const cfi = cfiAt({ spine: 1, offset: 1500 });
 
-    await library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
 
     expect((await openOne(library, book.id)).position).toBe(cfi);
   });
@@ -40,12 +40,13 @@ describe("Reading position", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     const cfi = cfiAt({ spine: 1, offset: 1500 });
-    await library.recordPosition({ bookId: book.id, cfi, cause: "page-turn" });
+    await library.recordPosition({ bookId: book.id, kind: "epub", cfi, cause: "page-turn" });
 
     // Reopened in a smaller window: the Screen holding the position starts earlier.
     await openOne(library, book.id);
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 1200 }),
       cause: "layout",
     });
@@ -58,7 +59,12 @@ describe("Reading position", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await openOne(library, book.id);
 
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(START),
+      cause: "layout",
+    });
 
     expect((await openOne(library, book.id)).position).toBe(cfiAt(START));
   });
@@ -75,7 +81,12 @@ describe("where a Book opens", () => {
   it("is the chapter and Page of the Reading position", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LAST), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LAST),
+      cause: "page-turn",
+    });
 
     expect((await openOne(library, book.id)).opening).toEqual({ chapter: 3, page: 7, fraction: 1 });
   });
@@ -91,8 +102,18 @@ describe("Book status", () => {
     await openOne(library, book.id);
 
     // The opening Screen, laid out and then laid out again at another size.
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(START),
+      cause: "layout",
+    });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(START),
+      cause: "layout",
+    });
 
     expect(await statusOf(library, book.id)).toBe("NEW");
   });
@@ -101,9 +122,19 @@ describe("Book status", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await openOne(library, book.id);
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(START),
+      cause: "layout",
+    });
 
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(NEXT),
+      cause: "page-turn",
+    });
 
     expect(await statusOf(library, book.id)).toBe("READING");
   });
@@ -112,7 +143,12 @@ describe("Book status", () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await openOne(library, book.id);
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LAST), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LAST),
+      cause: "page-turn",
+    });
 
     await library.markFinished(book.id);
 
@@ -122,11 +158,21 @@ describe("Book status", () => {
   it("stays Finished when the Book is opened again without a Page turn", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LAST), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LAST),
+      cause: "page-turn",
+    });
     await library.markFinished(book.id);
 
     await openOne(library, book.id);
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LAST), cause: "layout" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LAST),
+      cause: "layout",
+    });
 
     expect(await statusOf(library, book.id)).toBe("FINISHED");
   });
@@ -134,11 +180,26 @@ describe("Book status", () => {
   it("goes back to Reading when a Finished Book is read further", async () => {
     const library = await freshLibrary();
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(LAST), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(LAST),
+      cause: "page-turn",
+    });
     await library.markFinished(book.id);
 
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(START), cause: "layout" });
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(START),
+      cause: "layout",
+    });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(NEXT),
+      cause: "page-turn",
+    });
 
     expect(await statusOf(library, book.id)).toBe("READING");
   });
@@ -162,6 +223,7 @@ describe("progress through a Book", () => {
 
     await library.recordPosition({
       bookId: book.id,
+      kind: "epub",
       cfi: cfiAt({ spine: 1, offset: 1500 }),
       cause: "page-turn",
     });
@@ -199,7 +261,12 @@ describe("recent Books", () => {
     const book = await importOne(library, buildEpub(THREE_CHAPTERS));
     await openOne(library, book.id);
 
-    await library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
+    await library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(NEXT),
+      cause: "page-turn",
+    });
 
     expect(await library.recent()).toMatchObject([
       { id: book.id, status: "READING", progress: { chapter: 1, page: 2 } },
@@ -214,7 +281,12 @@ describe("what the library shows", () => {
     await openOne(library, book.id);
 
     // The reader doesn't wait for its writes; leaving it must still show them.
-    void library.recordPosition({ bookId: book.id, cfi: cfiAt(NEXT), cause: "page-turn" });
+    void library.recordPosition({
+      bookId: book.id,
+      kind: "epub",
+      cfi: cfiAt(NEXT),
+      cause: "page-turn",
+    });
     void library.markFinished(book.id);
 
     expect(await library.books()).toMatchObject([{ status: "FINISHED", progress: { page: 2 } }]);
