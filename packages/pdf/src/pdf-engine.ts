@@ -85,7 +85,13 @@ export async function show({ file, ...options }: ShowPdfOptions): Promise<PdfSho
       return { status: "rejected", code: isLocked(cause) ? "locked" : "damaged", cause };
     }
     opened.settled();
-    return { status: "shown", view: await viewPdf({ ...options, opened, pdf: loaded.pdf }) };
+    const view = await viewPdf({ ...options, opened, pdf: loaded.pdf });
+    // Character maps that didn't load leave text out of the Pages.
+    if (opened.missing.includes("cMapUrl")) {
+      view.destroy();
+      throw new EngineFileMissing();
+    }
+    return { status: "shown", view };
   } catch (error) {
     await opened.close();
     throw error;

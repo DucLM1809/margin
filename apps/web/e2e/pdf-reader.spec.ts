@@ -15,6 +15,9 @@ const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 /** 4 Pages, 2 of them only a picture. */
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
+/** Its text is readable only through one of pdf.js's character maps. */
+const JAPANESE_PDF = path.join(PDFS, "synthetic/japanese.pdf");
+
 const pageFrame = (page: Page) => page.getByTestId("page-frame");
 const sheets = (page: Page) => pageFrame(page).locator("[data-page]");
 
@@ -314,5 +317,17 @@ test.describe("when the PDF engine can't be loaded", () => {
     await page.unroute(/\/assets\/pdf-engine/);
     await page.getByRole("button", { name: "Reload Margin" }).click();
     await expect(footer(page)).toContainText("Page 1 of 15");
+  });
+
+  test("says to reload when a character map is gone, rather than leave text out", async ({
+    page,
+  }) => {
+    await importAndOpen(page, JAPANESE_PDF);
+    await page.route(/\.bcmap$/, (route) => route.fulfill({ status: 404 }));
+
+    await page.reload();
+
+    await expect(page.getByRole("alert")).toContainText("then reload Margin.");
+    await expect(page.getByRole("button", { name: "Reload Margin" })).toBeVisible();
   });
 });
