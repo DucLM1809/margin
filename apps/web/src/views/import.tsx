@@ -1,4 +1,4 @@
-import type { ImportFailure, QueuedImport } from "@margin/core";
+import { isUnderWay, type ImportFailure, type QueuedImport } from "@margin/core";
 import { Button, buttonVariants, cn, ProgressBar } from "@margin/ui";
 import { useRef, type RefObject } from "react";
 import { Link, useLocation } from "react-router";
@@ -28,7 +28,7 @@ export function ImportView() {
   // A reload would lose the files still under way.
   const offersReload =
     imports.some((item) => item.status === "failed" && item.reason === "engine-not-loaded") &&
-    !imports.some((item) => item.status === "waiting" || item.status === "reading");
+    !imports.some(isUnderWay);
   const toLibrary = useRef<HTMLAnchorElement>(null);
 
   // Always in the page, so screen readers hear the summary change.

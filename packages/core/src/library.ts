@@ -105,6 +105,10 @@ export type QueuedImport = { id: string } & (
   | ImportOutcome
 );
 
+export function isUnderWay(item: QueuedImport): boolean {
+  return item.status === "waiting" || item.status === "reading";
+}
+
 export interface Library {
   /** Every Book on this Device, oldest first: not Removed, nor Not on this Device. */
   books(): Promise<Book[]>;
@@ -442,10 +446,6 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
 
   function updateQueued(item: QueuedImport): void {
     setQueue(queue.map((queued) => (queued.id === item.id ? item : queued)));
-  }
-
-  function isUnderWay(item: QueuedImport): boolean {
-    return item.status === "waiting" || item.status === "reading";
   }
 
   async function runImport({ id, file }: { id: string; file: File }): Promise<ImportOutcome> {
