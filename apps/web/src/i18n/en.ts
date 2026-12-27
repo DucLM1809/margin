@@ -143,6 +143,8 @@ export const en = {
   "import.failed.scanned":
     "A scanned PDF: most of its pages are pictures, with no text to search or highlight",
   "import.failed.duplicate": "Already in your library",
+  "import.failed.engine-not-loaded":
+    "Margin couldn’t load what it needs to read PDFs. Check your connection, then reload Margin and add it again",
   "import.failed.unexpected": "Margin couldn’t add it to your library. Try again",
   "import.remove": "Remove",
   "import.open": "Open",
@@ -431,6 +433,8 @@ export const en = {
   "offline.retry": "Retry",
   "offline.checking": "Checking the connection",
   "offline.checkingButton": "Checking",
+  "reload.action": "Reload Margin",
+  "reload.reloading": "Reloading Margin",
   "bookError.title": "Margin can’t open this book",
   "bookError.namedTitle": "{title} can’t be opened",
   "bookError.remove": "Remove from library",
@@ -442,7 +446,7 @@ export const en = {
     "Its file is no longer on this device. Import the EPUB again to keep reading.",
   "bookError.damaged": "Its file is damaged, so Margin can’t lay out its pages.",
   "bookError.engineNotLoaded":
-    "Margin couldn’t load what it needs to show this Book. Check your connection and try again.",
+    "Margin couldn’t load what it needs to show this Book. Check your connection, then reload Margin.",
   "bookError.unreadable": "Margin couldn’t read it from this device’s storage. Try again.",
   "book.unsupported": "Update Margin to open this Book.",
 } as const;

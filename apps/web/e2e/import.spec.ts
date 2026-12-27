@@ -6,6 +6,7 @@ import vercel from "../vercel.json" with { type: "json" };
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
+import { serveDeployedSite } from "./deploys";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -32,6 +33,8 @@ async function chooseFiles(page: Page, files: string | string[]) {
   await chooseFilesButton(page).click();
   await (await chooser).setFiles(files);
 }
+
+const reloadMargin = (page: Page) => page.getByRole("button", { name: "Reload Margin" });
 
 /** Pick a file, then go back to the library once it is added. */
 async function chooseFile(page: Page, file: string) {
@@ -530,6 +533,110 @@ test.describe("The PDF engine", () => {
     await bookCard(page, "text-without-outline").getByRole("link").first().click();
     await mainAction(page).click();
     await expect(page.getByRole("contentinfo")).toContainText("Page 1 of 3");
+  });
+
+  test.describe("gone since a deploy replaced it", () => {
+    // Off, or it would serve the engine it kept.
+    test.use({ serviceWorkers: "block" });
+
+    test("the reader is told to reload, and other files still join the library", async ({
+      page,
+    }) => {
+      await page.route(/\/assets\/pdf-engine/, (route) => route.fulfill({ status: 404 }));
+      await page.goto("/library");
+
+      await chooseFiles(page, [TEXT_PDF, NO_COVER]);
+
+      await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+      await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
+      await expectNoSeriousAxeIssues(page);
+      await expectNoSidewaysScroll(page);
+    });
+
+    test("Reload Margin waits until no file is under way", async ({ page }) => {
+      let answerSecond = () => {};
+      const second = new Promise<void>((resolve) => (answerSecond = resolve));
+      let asked = 0;
+      await page.route(/\/assets\/pdf-engine/, async (route) => {
+        if (++asked === 2) await second;
+        await route.fulfill({ status: 404 });
+      });
+      await page.goto("/library");
+      await chooseFiles(page, [TEXT_PDF, UNTITLED_PDF]);
+
+      await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
+      await expect(queueRow(page, "text-without-outline.pdf")).toContainText("Reading chapters");
+      await expect(reloadMargin(page)).toHaveCount(0);
+
+      answerSecond();
+      await expect(reloadMargin(page)).toBeVisible();
+    });
+  });
+
+  test("one press of Reload Margin brings in the version a deploy made", async ({
+    page,
+    baseURL,
+  }) => {
+    assert(baseURL);
+    const site = await serveDeployedSite(baseURL);
+    try {
+      await page.goto(`${site.url}/library`);
+      await expect
+        .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+        .toBe(true);
+      site.deploy();
+      await chooseFiles(page, TEXT_PDF);
+      await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
+
+      const reloaded = page.waitForEvent("load");
+      await reloadMargin(page).click();
+      await reloaded;
+
+      await page.getByRole("link", { name: "Go to library" }).click();
+      await chooseFiles(page, TEXT_PDF);
+      await expect(queueRow(page, TEXT_PDF_TITLE)).toContainText("Added to your library");
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("a file added while Reload Margin waits for the new version isn't cut off", async ({
+    page,
+    baseURL,
+  }) => {
+    assert(baseURL);
+    const site = await serveDeployedSite(baseURL);
+    try {
+      await page.goto(`${site.url}/library`);
+      await expect
+        .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+        .toBe(true);
+      let release = () => {};
+      site.deploy(new Promise((resolve) => (release = resolve)));
+      await chooseFiles(page, TEXT_PDF);
+      await reloadMargin(page).click();
+      await expect(page.getByRole("button", { name: "Reloading Margin" })).toBeDisabled();
+
+      await dropFiles({
+        target: page.getByRole("table", { name: "Import queue" }),
+        files: [NO_COVER],
+      });
+      await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
+      const newVersionInCharge = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            navigator.serviceWorker.addEventListener("controllerchange", () => resolve());
+          }),
+      );
+      release();
+      await newVersionInCharge;
+
+      // Long enough for a reload to have started.
+      await page.waitForTimeout(1_000);
+      await expect(queueRow(page, "A Book Without a Cover")).toBeVisible();
+    } finally {
+      await site.close();
+    }
   });
 
   test.describe("under a policy that forbids eval", () => {

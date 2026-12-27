@@ -9,6 +9,7 @@ import { Cover } from "./cover";
 import { useDesktopLayout } from "./app-shell";
 import { BandBackLink } from "./band-back-link";
 import { LibraryLink } from "./library-link";
+import { ReloadMargin } from "./reload-margin";
 
 /**
  * Why the reader couldn't show a Book: the Library's reasons, a file that won't
@@ -38,7 +39,8 @@ type Removal = "idle" | "removing" | "removed";
 
 /**
  * DesktopStateError for a Book: what went wrong, the way back to the library,
- * and, when the Book is known, its cover and Remove from library.
+ * Reload Margin when that may help, and, when the Book is known, its cover and
+ * Remove from library.
  */
 export function BookError({ problem }: { problem: BookProblem }) {
   if (!useDesktopLayout()) return <PhoneBookError problem={problem} />;
@@ -66,8 +68,9 @@ function ProblemDetails({ problem }: { problem: BookProblem }) {
       return (
         <div className="flex w-[min(100%,640px)] flex-col gap-3.5 self-center">
           <ErrorAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
-          <div className="mt-5">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <BackToLibrary />
+            {problem.reason === "engine-not-loaded" ? <ReloadMargin /> : null}
           </div>
         </div>
       );
@@ -149,6 +152,7 @@ function PhoneProblemDetails({ problem }: { problem: BookProblem }) {
           <PhoneAlert heading={t("bookError.title")} reason={t(REASON[problem.reason])} />
           <div className={PHONE_ACTIONS}>
             <BackToLibrary className="w-full" />
+            {problem.reason === "engine-not-loaded" ? <ReloadMargin className="w-full" /> : null}
           </div>
         </>
       );

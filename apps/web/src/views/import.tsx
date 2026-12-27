@@ -1,4 +1,4 @@
-import type { ImportFailure, QueuedImport } from "@margin/core";
+import { isUnderWay, type ImportFailure, type QueuedImport } from "@margin/core";
 import { Button, buttonVariants, cn, ProgressBar } from "@margin/ui";
 import { useRef, type RefObject } from "react";
 import { Link, useLocation } from "react-router";
@@ -8,6 +8,7 @@ import { useLibrary } from "../library-context";
 import { AppShell, TITLE_HEADING, useDesktopLayout, type Layout } from "./app-shell";
 import { Cover } from "./cover";
 import { LeftOut, parseImportRouteState, useBookDrop } from "./drop-zone";
+import { ReloadMargin } from "./reload-margin";
 
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 0 });
 
@@ -24,6 +25,10 @@ export function ImportView() {
   const { leftOut: initialLeftOut } = parseImportRouteState(useLocation().state);
   const { dragging, leftOut, dropTarget } = useBookDrop(initialLeftOut);
   const added = imports.filter((item) => item.status === "added").length;
+  // A reload would lose the files still under way.
+  const offersReload =
+    imports.some((item) => item.status === "failed" && item.reason === "engine-not-loaded") &&
+    !imports.some(isUnderWay);
   const toLibrary = useRef<HTMLAnchorElement>(null);
 
   // Always in the page, so screen readers hear the summary change.
@@ -102,6 +107,7 @@ export function ImportView() {
               fallbackFocus={toLibrary}
               layout={desktop ? "desktop" : "phone"}
             />
+            {offersReload ? <ReloadMargin className="self-start" /> : null}
             <p className="m-0 text-base leading-normal text-ink-2">{t("import.leaveNote")}</p>
           </>
         ) : (
@@ -421,6 +427,8 @@ function failureMessage(reason: ImportFailure): MessageKey {
       return "import.failed.scanned";
     case "duplicate":
       return "import.failed.duplicate";
+    case "engine-not-loaded":
+      return "import.failed.engine-not-loaded";
     case "unexpected":
       return "import.failed.unexpected";
     default: {

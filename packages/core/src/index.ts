@@ -35,6 +35,7 @@ export {
   type PlacedHighlight,
 } from "./highlights";
 export {
+  isUnderWay,
   openLibrary,
   type ImportFailure,
   type ImportOutcome,

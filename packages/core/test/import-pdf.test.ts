@@ -62,6 +62,7 @@ const FIXTURES: {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** A fixture with some of its bytes changed for as many others. */
@@ -262,10 +263,25 @@ describe("Importing a PDF", () => {
     nextWorkerFrom("/no-such-worker.mjs");
 
     expect(await library.import([file])).toMatchObject([
-      { status: "failed", reason: "unexpected" },
+      { status: "failed", reason: "engine-not-loaded" },
     ]);
 
     expect(await importOne(library, file)).toMatchObject({ kind: "pdf" });
+  });
+
+  it("fails without blaming the file when a character map doesn't load", async () => {
+    const library = await freshLibrary();
+    const file = await fixture("synthetic/japanese.pdf");
+    const realFetch = window.fetch.bind(window);
+    vi.spyOn(window, "fetch").mockImplementation((input, init) =>
+      String(input instanceof Request ? input.url : input).includes(".bcmap")
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : realFetch(input, init),
+    );
+
+    expect(await library.import([file])).toMatchObject([
+      { status: "failed", reason: "engine-not-loaded" },
+    ]);
   });
 
   it("gives up on a worker that stops answering, and goes on with the queue", async () => {

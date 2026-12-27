@@ -10,7 +10,14 @@ import { API_BASE_PATH } from "./api";
 import type { DeviceId, EmailAddress } from "./api/auth";
 import { describeDevice } from "./device";
 import { EpubRejection, inspectEpub, type BookFacts, type EpubRejectionCode } from "@margin/epub";
-import { inspectPdf, isPdf, PdfRejection, type PdfFacts, type PdfRejectionCode } from "@margin/pdf";
+import {
+  inspectPdf,
+  isPdf,
+  PdfEngineNotLoaded,
+  PdfRejection,
+  type PdfFacts,
+  type PdfRejectionCode,
+} from "@margin/pdf";
 import {
   generatedCover,
   type Book,
@@ -79,10 +86,11 @@ import {
 
 /**
  * Why a file did not become a Book: the EPUB's or PDF's own problem, a file whose
- * content hash is already in the library, or something unforeseen, such as
- * the Device running out of space.
+ * content hash is already in the library, a PDF engine that didn't load, or
+ * something unforeseen, such as the Device running out of space.
  */
-export type ImportFailure = EpubRejectionCode | PdfRejectionCode | "duplicate" | "unexpected";
+export type ImportFailure =
+  EpubRejectionCode | PdfRejectionCode | "duplicate" | "engine-not-loaded" | "unexpected";
 
 /** How one file's Import ended. */
 export type ImportOutcome =
@@ -96,6 +104,10 @@ export type QueuedImport = { id: string } & (
   | { file: string; status: "reading"; fraction: number }
   | ImportOutcome
 );
+
+export function isUnderWay(item: QueuedImport): boolean {
+  return item.status === "waiting" || item.status === "reading";
+}
 
 export interface Library {
   /** Every Book on this Device, oldest first: not Removed, nor Not on this Device. */
@@ -436,10 +448,6 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     setQueue(queue.map((queued) => (queued.id === item.id ? item : queued)));
   }
 
-  function isUnderWay(item: QueuedImport): boolean {
-    return item.status === "waiting" || item.status === "reading";
-  }
-
   async function runImport({ id, file }: { id: string; file: File }): Promise<ImportOutcome> {
     let reported = 0;
     updateQueued({ id, file: file.name, status: "reading", fraction: reported });
@@ -470,6 +478,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
     } catch (error) {
       if (error instanceof EpubRejection || error instanceof PdfRejection) {
         return { file: file.name, status: "failed", reason: error.code };
+      }
+      if (error instanceof PdfEngineNotLoaded) {
+        return { file: file.name, status: "failed", reason: "engine-not-loaded" };
       }
       throw error;
     }
