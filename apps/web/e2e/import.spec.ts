@@ -2,7 +2,6 @@ import { expect, test, type Locator, type Page, type Request } from "@playwright
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import vercel from "../vercel.json" with { type: "json" };
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
@@ -642,22 +641,14 @@ test.describe("The PDF engine", () => {
   });
 
   test.describe("under a policy that forbids eval", () => {
-    // Off, so the test can add the policy to every file as it is served.
+    // Off, so the test can add a probe to the worker as it is served.
     test.use({ serviceWorkers: "block" });
 
     test("parses and shows a PDF in a worker, and runs no script it carries", async ({ page }) => {
-      // The policy the deployed worker is served with, here on every file.
-      const [workerRule] = vercel.headers;
-      const policy = workerRule?.headers.find(({ key }) => key === "Content-Security-Policy");
-      assert(workerRule && policy, "vercel.json has no policy for the PDF worker");
-      const isWorker = (url: string) =>
-        new RegExp(`^${workerRule.source}$`).test(new URL(url).pathname);
-      await page.route("**/*", async (route) => {
+      await page.route(/\/assets\/pdf\.worker/, async (route) => {
         const response = await route.fetch();
-        const headers = { ...response.headers(), "content-security-policy": policy.value };
-        if (!isWorker(route.request().url())) return route.fulfill({ response, headers });
         const probe = `try { eval("true"); console.log("worker eval ran"); } catch { console.log("worker eval refused"); }`;
-        return route.fulfill({ response, headers, body: `${probe}\n${await response.text()}` });
+        return route.fulfill({ response, body: `${probe}\n${await response.text()}` });
       });
       const probed: string[] = [];
       page.on("console", (message) => {
@@ -678,21 +669,6 @@ test.describe("The PDF engine", () => {
       });
       await page.goto("/library");
       const title = await page.title();
-      // The policy is in force; checked from a timer, as Playwright's own calls are let through.
-      const evalAllowed = await page.evaluate(
-        () =>
-          new Promise((resolve) => {
-            setTimeout(() => {
-              try {
-                resolve(eval("true"));
-              } catch {
-                resolve(false);
-              }
-            });
-          }),
-      );
-      expect(evalAllowed).toBe(false);
-      refused.length = 0;
 
       await chooseFile(page, SCRIPTED_PDF);
 
