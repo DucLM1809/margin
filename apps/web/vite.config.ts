@@ -1,8 +1,10 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { en } from "./src/i18n/en";
+import vercel from "./vercel.json" with { type: "json" };
 
 // Brand colours for the manifest and theme-color: --forest and --paper in @margin/tokens.
 const FOREST = "#1f3a2f";
@@ -35,6 +37,23 @@ export default defineConfig({
           .replaceAll("%APP_NAME%", en["app.name"])
           .replaceAll("%APP_DESCRIPTION%", en["app.description"])
           .replaceAll("%THEME_COLOR%", FOREST),
+    },
+    {
+      name: "margin-deployed-headers",
+      // `vite preview`, which the Playwright tests run against, sends vercel.json's headers too.
+      configurePreviewServer: ({ httpServer }) => {
+        httpServer.prependListener(
+          "request",
+          (request: IncomingMessage, response: ServerResponse) => {
+            const { pathname } = new URL(request.url ?? "/", "http://localhost");
+            for (const { source, headers } of vercel.headers) {
+              // shortcut: reads each source as a plain regular expression; use path-to-regexp once one has a :param.
+              if (!new RegExp(`^${source}$`).test(pathname)) continue;
+              for (const { key, value } of headers) response.setHeader(key, value);
+            }
+          },
+        );
+      },
     },
     tailwindcss(),
     VitePWA({
