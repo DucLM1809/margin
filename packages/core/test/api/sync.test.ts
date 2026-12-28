@@ -474,11 +474,14 @@ describe("Signing in to another Account", () => {
     const changes = syncedChanges(tablet.library);
     await syncAll(phone, tablet);
 
-    const marksOf = async (bookId: string) => ({
+    const highlightsAndBookmarksOf = async (bookId: string) => ({
       highlights: await phone.library.highlights(bookId),
       bookmarks: await phone.library.bookmarks(bookId),
     });
-    expect([await marksOf(epub.id), await marksOf(pdf.id)]).toEqual([
+    expect([
+      await highlightsAndBookmarksOf(epub.id),
+      await highlightsAndBookmarksOf(pdf.id),
+    ]).toEqual([
       { highlights: [highlights[0]], bookmarks: [bookmarks[0]] },
       { highlights: [highlights[1]], bookmarks: [bookmarks[1]] },
     ]);
