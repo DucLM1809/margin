@@ -529,7 +529,7 @@ describe("Signing in to another Account", () => {
     const book = await importOne(phone.library, file);
     await push.held;
     const waiting = await phone.library.pendingChanges();
-    await joinAnotherAccountUnsynced(phone);
+    await joinAnotherAccountUnsynced({ device: phone });
     push.release();
     expect(await phone.library.syncNow()).toEqual({ status: "off" });
 
@@ -538,29 +538,76 @@ describe("Signing in to another Account", () => {
     expect(await phone.library.pendingChanges()).toEqual(waiting);
   });
 
-  it("while a push is on its way keeps the change waiting when the API refuses it", async () => {
-    const phone = await freshDevice();
-    await signIn(phone.library);
-    const book = await importOne(phone.library, buildEpub(BOOK));
-    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
-    const push = holdNextAnswer({ device: phone, answer: "refusal" });
+  const tabs = [
+    { tab: "this tab", tabOf: thisTab },
+    {
+      tab: "another tab",
+      tabOf: ({ name, apiBase }: TestDevice) => freshLibrary(name, { apiBase }),
+    },
+  ];
 
-    await phone.library.setFavorite({ bookId: book.id, favorite: true });
-    await push.held;
-    const waiting = await phone.library.pendingChanges();
-    await joinAnotherAccountUnsynced(phone);
-    push.release();
-    expect(await phone.library.syncNow()).toEqual({ status: "off" });
+  it.each(tabs)(
+    "in $tab while a push is on its way keeps the change waiting when the API refuses it",
+    async ({ tabOf }) => {
+      const phone = await freshDevice();
+      await signIn(phone.library);
+      const book = await importOne(phone.library, buildEpub(BOOK));
+      expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+      const push = holdNextAnswer({ device: phone, answer: "refusal" });
 
-    expect(waiting).toHaveLength(1);
-    expect(await phone.library.pendingChanges()).toEqual(waiting);
-  });
+      await phone.library.setFavorite({ bookId: book.id, favorite: true });
+      await push.held;
+      const waiting = await phone.library.pendingChanges();
+      await joinAnotherAccountUnsynced({ device: phone, tabOf });
+      push.release();
+      expect(await phone.library.syncNow()).toEqual({ status: "off" });
+
+      expect(waiting).toHaveLength(1);
+      expect(await phone.library.pendingChanges()).toEqual(waiting);
+    },
+  );
+
+  it.each(tabs)(
+    "in $tab while a push of several changes is refused sends none of them again",
+    async ({ tabOf }) => {
+      const phone = await freshDevice();
+      const tablet = await freshDevice();
+      await signIn(phone.library);
+      const book = await importOne(phone.library, buildEpub(BOOK));
+      expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+      await phone.library.setSyncSwitch(false);
+      await phone.library.setFavorite({ bookId: book.id, favorite: true });
+      await phone.library.recordPosition({
+        bookId: book.id,
+        kind: "epub",
+        cfi: cfiAt({ spine: 1, offset: 100 }),
+        cause: "page-turn",
+      });
+      const waiting = await phone.library.pendingChanges();
+      const push = holdNextAnswer({ device: phone, answer: "refusal" });
+
+      await phone.library.setSyncSwitch(true);
+      await push.held;
+      const second = await joinAnotherAccountUnsynced({ device: phone, tabOf });
+      push.release();
+      expect(await phone.library.syncNow()).toEqual({ status: "off" });
+
+      expect(phone.library.account()).toEqual({ status: "signed-in", email: second });
+      expect(waiting.length).toBeGreaterThan(1);
+      expect(await phone.library.pendingChanges()).toEqual(waiting);
+      await signIn(tablet.library, second);
+      const changes = syncedChanges(tablet.library);
+      await syncAll(tablet);
+      expect(changes).toEqual([]);
+    },
+  );
 
   it("while a pull is on its way applies nothing of its answer", async () => {
     const [laptop, phone] = await twoDevices();
     const { id: bookId } = await importOnBoth({ laptop, phone, file: buildEpub(BOOK) });
     await syncAll(phone, laptop);
-    const pull = holdNextAnswer({ device: phone, method: "GET" });
+    // Off until the Highlight is sent, so the pull held is the one bringing it.
+    await phone.library.setSyncSwitch(false);
     await laptop.library.addHighlight({
       bookId,
       kind: "epub",
@@ -570,21 +617,35 @@ describe("Signing in to another Account", () => {
     });
     expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
 
-    const run = phone.library.syncNow();
+    const pull = holdNextAnswer({ device: phone, method: "GET" });
+    await phone.library.setSyncSwitch(true);
     await pull.held;
-    await joinAnotherAccountUnsynced(phone);
+    await joinAnotherAccountUnsynced({ device: phone });
     pull.release();
-    await run;
+    expect(await phone.library.syncNow()).toEqual({ status: "off" });
 
     expect(await phone.library.highlights(bookId)).toEqual([]);
   });
 });
 
-/** Sign a Device in to another Account with Sync off, so no run as the new Device follows. */
-async function joinAnotherAccountUnsynced({ library }: TestDevice): Promise<void> {
-  await library.signOut();
-  await library.setSyncSwitch(false);
-  await signIn(library);
+/** The tab of a Device a test already has. */
+const thisTab = ({ library }: TestDevice) => Promise.resolve(library);
+
+/**
+ * Sign a Device in to another Account, returned, in one of its tabs. Sync
+ * goes off first, in every tab, so no run as the new Device follows.
+ */
+async function joinAnotherAccountUnsynced({
+  device,
+  tabOf = thisTab,
+}: {
+  device: TestDevice;
+  tabOf?: (device: TestDevice) => Promise<Library>;
+}): Promise<string> {
+  await device.library.setSyncSwitch(false);
+  const tab = await tabOf(device);
+  await tab.signOut();
+  return signIn(tab);
 }
 
 /**

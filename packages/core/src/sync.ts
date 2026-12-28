@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiSession, AuthorizedResponse } from "./account";
+import { isSignedInAs, type ApiSession, type AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
@@ -342,11 +342,13 @@ export async function startSync({
     );
     if (isRefusal(answer)) {
       if (units.length === 1) {
-        return write(async (): Promise<SyncOutcome> => {
-          if (session.deviceId() !== deviceId) return { status: "signed-out" };
-          await db.outbox.bulkDelete(units.map(({ seq }) => seq));
-          return { status: "synced" };
-        });
+        return write(() =>
+          db.transaction("rw", [db.settings, db.outbox], async (): Promise<SyncOutcome> => {
+            if (!(await isSignedInAs({ db, deviceId }))) return { status: "signed-out" };
+            await db.outbox.bulkDelete(units.map(({ seq }) => seq));
+            return { status: "synced" };
+          }),
+        );
       }
       for (const unit of units) {
         const sent = await push({ deviceId, units: [unit] });
@@ -362,7 +364,7 @@ export async function startSync({
         [db.settings, db.unknownLocations, ...tablesNamingBooks(db)],
         async () => {
           // Signed in again while the answer was on its way: it is the old Device's.
-          if (session.deviceId() !== deviceId) return null;
+          if (!(await isSignedInAs({ db, deviceId }))) return null;
           const applied = await applyFromServer({
             db,
             deviceId,
@@ -401,7 +403,8 @@ export async function startSync({
           async () => {
             // Signed in again while this page was on its way: it is the old Device's.
             const stored = await storedSyncState(db);
-            if (stored?.deviceId !== deviceId || session.deviceId() !== deviceId) return null;
+            if (stored?.deviceId !== deviceId || !(await isSignedInAs({ db, deviceId })))
+              return null;
             const applied = await applyFromServer({
               db,
               deviceId,

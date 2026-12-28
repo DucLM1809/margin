@@ -97,7 +97,8 @@ export interface ApiSession {
    * Send a request with the access token, refreshing the session first when
    * the token has run out (as after being offline), and once more if the API
    * refuses it. A Device whose session has ended is signed out, and so is
-   * `as`, the Device asking, once another sign-in has taken its place.
+   * `as`, the Device asking (the one signed in now unless given), once
+   * another sign-in has taken its place.
    */
   request(request: ApiRequest, options?: { as?: DeviceId }): Promise<AuthorizedResponse>;
 }
@@ -184,7 +185,14 @@ export async function openAccount({
       return state;
     }
     const refreshed = response.ok ? await sessionIn(response) : null;
-    if (refreshed && started === epoch) session = refreshed;
+    if (!refreshed || started !== epoch) return state;
+    session = refreshed;
+    if (refreshed.deviceId !== deviceId) {
+      // Another tab signed in again, and the cookie is its Device's: so is this tab now.
+      epoch++;
+      deviceId = refreshed.deviceId;
+      setState({ status: "signed-in", email: refreshed.account.email });
+    }
     return state;
   }
 
@@ -224,13 +232,11 @@ export async function openAccount({
   const apiSession: ApiSession = {
     deviceId: () => deviceId,
 
-    async request(request, { as } = {}) {
-      const isSignedIn = () =>
-        state.status === "signed-in" && (as === undefined || as === deviceId);
+    async request(request, { as = deviceId } = {}) {
       // A second try, with a refreshed session, when the API refuses the token.
       for (let attempt = 1; ; attempt++) {
         if (!session || session.expiresAt - Date.now() <= REFRESH_MARGIN) await checkAccount();
-        if (!isSignedIn()) return { status: "signed-out" };
+        if (state.status !== "signed-in" || as !== deviceId) return { status: "signed-out" };
         const current = session;
         if (!current) return { status: "unreachable" };
         const response = await send({ request, accessToken: current.accessToken });
@@ -310,6 +316,18 @@ export async function openAccount({
     },
   };
   return { account, session: apiSession };
+}
+
+/** Whether this library, in whichever tab, is still signed in as `deviceId`. */
+export async function isSignedInAs({
+  db,
+  deviceId,
+}: {
+  db: MarginDatabase;
+  deviceId: DeviceId;
+}): Promise<boolean> {
+  const stored = StoredAccount.safeParse((await db.settings.get("account"))?.value);
+  return stored.success && stored.data.deviceId === deviceId;
 }
 
 /** Run `task` when no other tab of this origin is refreshing. */
