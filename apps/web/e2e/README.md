@@ -1,6 +1,6 @@
 # End-to-end tests
 
-Playwright, in Chromium, against the production build (so the service worker is real) and a real API on its own Postgres, proxied at `/api/v1` as on Vercel. Sign-in links go to the API's test mail sink. Run them with `pnpm e2e` from the repo root.
+Playwright, in Chromium, against the production build (so the service worker is real) and a real API on its own Postgres, proxied at `/api/v1` as on Vercel. `pnpm preview` also sends the headers in `vercel.json`, so every spec runs under the deployed Content-Security-Policy. Sign-in links go to the API's test mail sink. Run them with `pnpm e2e` from the repo root.
 
 ## Which artboards a test runs on
 
