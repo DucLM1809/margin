@@ -5,6 +5,9 @@ import {
   dragOver,
   highlight,
   highlightBar,
+  noteField,
+  noteMarker,
+  noteSheet,
   selectionBar,
   swatch,
   tap,
@@ -21,11 +24,6 @@ const footer = (page: Page) => page.getByRole("contentinfo");
 const leftMargin = (page: Page) => page.getByRole("region", { name: "Notes beside the left page" });
 const rightMargin = (page: Page) =>
   page.getByRole("region", { name: "Notes beside the right page" });
-const noteField = (page: Page, passage: string) =>
-  page.getByRole("textbox", { name: `Note on “${passage}”` });
-const noteMarker = (page: Page, passage: string) =>
-  page.getByRole("button", { name: `Note on “${passage}”` });
-const noteSheet = (page: Page) => page.getByRole("dialog", { name: /^Note( in the margin)?$/ });
 const toast = (page: Page) => page.getByRole("status").filter({ hasText: "Note saved to Notes" });
 
 interface SavedHighlight {
