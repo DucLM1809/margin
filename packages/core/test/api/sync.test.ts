@@ -501,7 +501,7 @@ describe("Signing in to another Account", () => {
     if (!sent || !waiting) throw new Error("No Highlight");
     await signIn(phone.library, first);
     await syncAll(laptop, phone);
-    const push = holdNextPushAnswer({ device: phone });
+    const push = holdNextAnswer({ device: phone });
 
     await phone.library.setNote({ highlightId: sent.id, note: "On its way" });
     await push.held;
@@ -517,13 +517,89 @@ describe("Signing in to another Account", () => {
 
     expect(changes).toEqual([]);
   });
+
+  it("while a push is on its way applies nothing of its answer, and keeps the change waiting", async () => {
+    const [laptop, phone] = await twoDevices();
+    const file = buildEpub(BOOK);
+    await importOne(laptop.library, file);
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+    const push = holdNextAnswer({ device: phone });
+
+    // The answer gives this Book the id the first Account keeps it by.
+    const book = await importOne(phone.library, file);
+    await push.held;
+    const waiting = await phone.library.pendingChanges();
+    await joinAnotherAccountUnsynced(phone);
+    push.release();
+    expect(await phone.library.syncNow()).toEqual({ status: "off" });
+
+    expect(await onlyBook(phone.library)).toMatchObject({ id: book.id });
+    expect(waiting).not.toEqual([]);
+    expect(await phone.library.pendingChanges()).toEqual(waiting);
+  });
+
+  it("while a push is on its way keeps the change waiting when the API refuses it", async () => {
+    const phone = await freshDevice();
+    await signIn(phone.library);
+    const book = await importOne(phone.library, buildEpub(BOOK));
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    const push = holdNextAnswer({ device: phone, answer: "refusal" });
+
+    await phone.library.setFavorite({ bookId: book.id, favorite: true });
+    await push.held;
+    const waiting = await phone.library.pendingChanges();
+    await joinAnotherAccountUnsynced(phone);
+    push.release();
+    expect(await phone.library.syncNow()).toEqual({ status: "off" });
+
+    expect(waiting).toHaveLength(1);
+    expect(await phone.library.pendingChanges()).toEqual(waiting);
+  });
+
+  it("while a pull is on its way applies nothing of its answer", async () => {
+    const [laptop, phone] = await twoDevices();
+    const { id: bookId } = await importOnBoth({ laptop, phone, file: buildEpub(BOOK) });
+    await syncAll(phone, laptop);
+    const pull = holdNextAnswer({ device: phone, method: "GET" });
+    await laptop.library.addHighlight({
+      bookId,
+      kind: "epub",
+      cfi: PASSAGE,
+      colour: "GREEN",
+      text: "aaaa",
+    });
+    expect(await laptop.library.syncNow()).toEqual({ status: "synced" });
+
+    const run = phone.library.syncNow();
+    await pull.held;
+    await joinAnotherAccountUnsynced(phone);
+    pull.release();
+    await run;
+
+    expect(await phone.library.highlights(bookId)).toEqual([]);
+  });
 });
 
-/** Hold the API's answer to the Device's next push until released, `held` once it is on its way. */
-function holdNextPushAnswer({ device }: { device: TestDevice }): {
-  held: Promise<void>;
-  release: () => void;
-} {
+/** Sign a Device in to another Account with Sync off, so no run as the new Device follows. */
+async function joinAnotherAccountUnsynced({ library }: TestDevice): Promise<void> {
+  await library.signOut();
+  await library.setSyncSwitch(false);
+  await signIn(library);
+}
+
+/**
+ * Hold the answer to the Device's next push, or pull, until released, `held`
+ * once it is on its way: the API's own, or a refusal in its place.
+ */
+function holdNextAnswer({
+  device,
+  method = "POST",
+  answer = "own",
+}: {
+  device: TestDevice;
+  method?: "GET" | "POST";
+  answer?: "own" | "refusal";
+}): { held: Promise<void>; release: () => void } {
   const send = window.fetch.bind(window);
   let hold = () => {};
   let release = () => {};
@@ -531,10 +607,11 @@ function holdNextPushAnswer({ device }: { device: TestDevice }): {
   const released = new Promise<void>((resolve) => (release = resolve));
   let holding = true;
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
-    const isPush = input === `${device.apiBase}${SYNC_PATH}` && init?.method === "POST";
-    if (!isPush || !holding) return send(input, init);
+    const isSync = typeof input === "string" && input.startsWith(`${device.apiBase}${SYNC_PATH}`);
+    if (!holding || !isSync || init?.method !== method) return send(input, init);
     holding = false;
-    const response = await send(input, init);
+    const response =
+      answer === "refusal" ? new Response(null, { status: 400 }) : await send(input, init);
     hold();
     await released;
     return response;

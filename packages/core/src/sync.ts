@@ -342,8 +342,11 @@ export async function startSync({
     );
     if (isRefusal(answer)) {
       if (units.length === 1) {
-        await write(() => db.outbox.bulkDelete(units.map(({ seq }) => seq)));
-        return { status: "synced" };
+        return write(async (): Promise<SyncOutcome> => {
+          if (session.deviceId() !== deviceId) return { status: "signed-out" };
+          await db.outbox.bulkDelete(units.map(({ seq }) => seq));
+          return { status: "synced" };
+        });
       }
       for (const unit of units) {
         const sent = await push({ deviceId, units: [unit] });
@@ -358,6 +361,8 @@ export async function startSync({
         "rw",
         [db.settings, db.unknownLocations, ...tablesNamingBooks(db)],
         async () => {
+          // Signed in again while the answer was on its way: it is the old Device's.
+          if (session.deviceId() !== deviceId) return null;
           const applied = await applyFromServer({
             db,
             deviceId,
@@ -369,6 +374,7 @@ export async function startSync({
         },
       ),
     );
+    if (changes === null) return { status: "signed-out" };
     notify(changes);
     return { status: "synced" };
   }
@@ -395,7 +401,7 @@ export async function startSync({
           async () => {
             // Signed in again while this page was on its way: it is the old Device's.
             const stored = await storedSyncState(db);
-            if (stored?.deviceId !== deviceId) return null;
+            if (stored?.deviceId !== deviceId || session.deviceId() !== deviceId) return null;
             const applied = await applyFromServer({
               db,
               deviceId,
