@@ -1,22 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { bookmarkList, bookmarkToggle, contents, openBookmarks } from "./contents";
 import { phoneAndDesktop } from "./devices";
 import { highlightBar, noteField, noteMarker, selectionBar, swatch, token } from "./highlighting";
-import { bookCards, importAndOpen, importBooks, NO_COVER, openBook } from "./library";
+import { bookCards, importAndOpen, importBooks, NO_COVER, openBook, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn } from "./pixels";
 import { settled } from "./reader-layout";
 import { footer, turnPage } from "./reader-page";
 
-/** "Letter 2" heads Page 5, the first of its Spread: the footer names only that one. */
-const TEXT_PDF = path.resolve(import.meta.dirname, "../../../fixtures/pdf/text-with-outline.pdf");
 const TITLE = "Frankenstein: Letters and Two Chapters";
 const PASSAGE = "Letter 2";
 
 const highlightOn = (page: Page, number: number) =>
   page.getByTestId("page-frame").locator(`[data-page="${number}"] [data-highlight] rect`);
 
+/** "Letter 2" heads Page 5, the first of its Spread: the footer names only that one. */
 async function turnToLetter2(page: Page) {
   while (!(await footer(page).textContent())?.includes("Page 5 of 15")) await turnPage(page);
 }

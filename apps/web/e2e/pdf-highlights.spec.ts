@@ -12,13 +12,10 @@ import {
   swatch,
   token,
 } from "./highlighting";
-import { importAndOpen } from "./library";
+import { importAndOpen, PDFS, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { footer, turnPage } from "./reader-page";
 
-const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-/** 15 Pages; "Letter 2" is the heading of Page 5, alone on its line. */
-const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 /** 4 Pages; Pages 3 and 4 are only a picture of text. */
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 

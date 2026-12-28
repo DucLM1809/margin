@@ -1,10 +1,7 @@
 import { expect, test } from "@playwright/test";
-import path from "node:path";
 import vercel from "../vercel.json" with { type: "json" };
-import { importBooks, openBook, TIME_MACHINE } from "./library";
+import { importBooks, openBook, TEXT_PDF, TIME_MACHINE } from "./library";
 import { turnPage } from "./reader-page";
-
-const TEXT_PDF = path.resolve(import.meta.dirname, "../../../fixtures/pdf/text-with-outline.pdf");
 
 test(
   "the app's pages forbid eval and other sites' scripts",
