@@ -229,4 +229,8 @@ for (const shell of ["zsh", "bash"]) {
       args: ["--filter", "@margin/web", "e2e", "a.spec.ts", "b.spec.ts"],
     });
   });
+
+  test(`the conventions command runs no e2e for an empty list in ${shell}`, () => {
+    assert.deepEqual(runCommand(shell, "echo"), { status: 0, args: [] });
+  });
 }
