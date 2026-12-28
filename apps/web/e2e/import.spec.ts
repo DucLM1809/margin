@@ -216,7 +216,7 @@ test("the Adding books header holds the title, summary and Go to library from th
 
   // Waiting, reading, added and failed rows all on screen at once.
   const reading = queueRow(page, "joseph-conrad_short-fiction.epub");
-  await expect(reading).toContainText(/Reading chapters, \d+%/);
+  await expect(reading).toContainText(/Reading the file, \d+%/);
   await expect(reading.getByRole("progressbar")).toBeVisible();
   await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
   await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");
@@ -226,7 +226,7 @@ test("the Adding books header holds the title, summary and Go to library from th
   ).toBeVisible();
   await expectNoSeriousAxeIssues(page);
   // Still waiting and still being read, so both were there for the scan.
-  await expect(reading).toContainText(/Reading chapters, \d+%/);
+  await expect(reading).toContainText(/Reading the file, \d+%/);
   await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
   await expectNoSidewaysScroll(page);
 });
@@ -291,7 +291,7 @@ test("a file waits its turn, then shows how far through its chapters it is", asy
   await chooseFiles(page, [CONRAD, TIME_MACHINE]);
 
   await expect(queueRow(page, "joseph-conrad_short-fiction.epub")).toContainText(
-    /Reading chapters, \d+%/,
+    /Reading the file, \d+%/,
   );
   await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
   await expect(page.getByRole("status")).toHaveText("2 of 2 books added", { timeout: 30_000 });
@@ -565,7 +565,9 @@ test.describe("The PDF engine", () => {
       await chooseFiles(page, [TEXT_PDF, UNTITLED_PDF]);
 
       await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
-      await expect(queueRow(page, "text-without-outline.pdf")).toContainText("Reading chapters");
+      await expect(queueRow(page, "text-without-outline.pdf")).toContainText(
+        /Reading the file, \d+%/,
+      );
       await expect(reloadMargin(page)).toHaveCount(0);
 
       answerSecond();

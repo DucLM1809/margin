@@ -131,7 +131,7 @@ export const en = {
   "import.summary.one": "{added} of {total} book added",
   "import.summary.other": "{added} of {total} books added",
   "import.waiting": "Waiting its turn",
-  "import.reading": "Reading chapters, {percent}",
+  "import.reading": "Reading the file, {percent}",
   "import.readingProgress": "Reading {file}",
   "import.added": "Added to your library",
   "import.failed.drm": "Locked with DRM, so Margin can’t open it",
