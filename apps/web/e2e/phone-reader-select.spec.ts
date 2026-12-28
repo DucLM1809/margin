@@ -11,19 +11,12 @@ import {
   tap,
 } from "./highlighting";
 import { importAndOpen } from "./library";
-import { choose } from "./reading-controls";
+import { pickTheme, THEME_NAMES } from "./reading-controls";
 
-const THEMES = ["Day", "Paper", "Night"] as const;
 const PASSAGE = { line: 3, words: "quick brown fox" };
 
 const noteSheet = (page: Page) => page.getByRole("dialog", { name: "Note in the margin" });
 const pageFrame = (page: Page) => page.getByTestId("page-frame");
-
-async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
-  await page.getByRole("button", { name: "Text and theme" }).click();
-  await choose(page, { setting: "Theme", option: theme });
-  await page.getByRole("button", { name: "Close text and theme" }).click();
-}
 
 async function openNoteSheet(page: Page) {
   await dragOver(page, PASSAGE);
@@ -124,7 +117,7 @@ test("saving a Note closes the sheet with a toast, and its marker opens it again
   await expect(noteSheet(page).getByRole("button", { name: "Edit note" })).toBeFocused();
 });
 
-for (const theme of THEMES) {
+for (const theme of THEME_NAMES) {
   test(`the popover and the note sheet have no serious accessibility issues in ${theme}`, async ({
     page,
   }) => {

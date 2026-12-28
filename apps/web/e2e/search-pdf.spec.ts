@@ -3,14 +3,11 @@ import path from "node:path";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { token } from "./highlighting";
-import { importAndOpen } from "./library";
+import { importAndOpen, PDFS, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { choose } from "./reading-controls";
 import { footer, turnPage } from "./reader-page";
 
-const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-/** 15 Pages; "Letter 2" is the heading of Page 5, and nowhere else. */
-const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 /** 4 Pages, 2 of them only a picture. */
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 

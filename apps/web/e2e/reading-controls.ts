@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { settled } from "./reader-layout";
 
 /**
  * Text sizes the Stepper offers, smallest first. Mirrors TEXT_SIZES in
@@ -13,6 +14,7 @@ export const THEMES = {
   Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
   Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
 } as const;
+export const THEME_NAMES = ["Day", "Paper", "Night"] as const satisfies (keyof typeof THEMES)[];
 
 /** The text-size Stepper in the Text & theme sheet or on Settings. */
 export function textSizeStepper(page: Page) {
@@ -56,4 +58,18 @@ export async function choose(page: Page, { setting, option }: { setting: string;
     .getByRole("radio", { name: option, exact: true });
   await radio.check();
   await expect(radio).toBeChecked();
+}
+
+/** Pick a theme from the reader: opens the Text & theme sheet, then closes it. */
+export async function pickTheme(page: Page, theme: (typeof THEME_NAMES)[number]) {
+  const sheet = page.getByRole("dialog", { name: "Text and theme" });
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Text and theme", exact: true })
+    .click();
+  await expect(sheet).toBeVisible();
+  await settled(sheet);
+  await choose(page, { setting: "Theme", option: theme });
+  await sheet.getByRole("button", { name: "Close text and theme" }).click();
+  await expect(sheet).toBeHidden();
 }

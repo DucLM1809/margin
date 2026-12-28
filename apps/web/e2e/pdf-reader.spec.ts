@@ -3,15 +3,20 @@ import path from "node:path";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
-import { importAndOpen, importBooks, openBook, openDetail, NUMBERED } from "./library";
+import {
+  importAndOpen,
+  importBooks,
+  openBook,
+  openDetail,
+  NUMBERED,
+  PDFS,
+  TEXT_PDF,
+} from "./library";
 import { distance, dominant, pixelsIn, type Rgb, type ViewportBox } from "./pixels";
 import { footer, footerPage, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 import { choose, THEMES } from "./reading-controls";
 
-const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-/** 15 Pages; Page 1 is a dark green title page. */
-const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 /** 4 Pages, 2 of them only a picture. */
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 

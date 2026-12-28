@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
-import { importAndOpen, NUMBERED } from "./library";
+import { importAndOpen, NUMBERED, TEXT_PDF } from "./library";
 import { dominant, pixelsIn } from "./pixels";
 import { footer, turnPage } from "./reader-page";
 import { choose } from "./reading-controls";
-
-/** 15 Pages, A5. */
-const TEXT_PDF = path.resolve(import.meta.dirname, "../../../fixtures/pdf/text-with-outline.pdf");
 
 interface Spot {
   x: number;

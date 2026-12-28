@@ -10,13 +10,10 @@ import {
   openBookmarks,
   openContents,
 } from "./contents";
-import { importAndOpen } from "./library";
+import { importAndOpen, PDFS, TEXT_PDF } from "./library";
 import { footer, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 
-const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-/** 15 Pages with an outline of 6 entries. */
-const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 const NO_OUTLINE_PDF = path.join(PDFS, "text-without-outline.pdf");
 /** 4 Pages without an outline; Pages 3 and 4 are only a picture. */
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");

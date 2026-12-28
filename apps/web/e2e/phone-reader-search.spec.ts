@@ -1,19 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { importAndOpen } from "./library";
-import { choose } from "./reading-controls";
-
-const THEMES = ["Day", "Paper", "Night"] as const;
+import { pickTheme, THEME_NAMES } from "./reading-controls";
 
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search in book" });
 const field = (page: Page) => page.getByRole("combobox", { name: /^Search in / });
 const results = (page: Page) => page.getByRole("option");
-
-async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
-  await page.getByRole("button", { name: "Text and theme" }).click();
-  await choose(page, { setting: "Theme", option: theme });
-  await page.getByRole("button", { name: "Close text and theme" }).click();
-}
 
 async function openSearch(page: Page) {
   await page.getByRole("button", { name: "Search in book" }).click();
@@ -73,7 +65,7 @@ test("results show their place and context, and one jumps to its Screen with the
   await expect(results(page).first()).toContainText("Line 150. The");
 });
 
-for (const theme of THEMES) {
+for (const theme of THEME_NAMES) {
   test(`search has no serious accessibility issues in ${theme}`, async ({ page }) => {
     await pickTheme(page, theme);
     await openSearch(page);

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { favoriteToggle, mainAction } from "./book-detail-page";
-import { highlight, highlightBar, tap } from "./highlighting";
+import { highlight, highlightBar, noteField, tap } from "./highlighting";
 import { NUMBERED, NO_COVER, importBooks, openBook, openDetail } from "./library";
 
 const TITLE = "Numbered Lines";
@@ -13,8 +13,6 @@ const latestHighlight = (page: Page) => page.getByRole("region", { name: "Your l
 const somethingNew = (page: Page) => page.getByRole("region", { name: "Start something new" });
 const exportButton = (page: Page) => page.getByRole("button", { name: "Export notes as Markdown" });
 const markFinished = (page: Page) => page.getByRole("button", { name: "Mark as finished" });
-const noteField = (page: Page, passage: string) =>
-  page.getByRole("textbox", { name: `Note on “${passage}”` });
 
 async function toLibrary(page: Page) {
   await page.getByRole("link", { name: "Library", exact: true }).click();

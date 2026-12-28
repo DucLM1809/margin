@@ -6,6 +6,7 @@ import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { serveDeployedSite } from "./deploys";
+import { PDFS, TEXT_PDF } from "./library";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
 const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
@@ -16,8 +17,6 @@ const RENAMED_COPY = path.join(FIXTURES, "synthetic/no-cover-renamed-copy.epub")
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const DAMAGED = path.join(FIXTURES, "synthetic/damaged.epub");
 const FIXED_LAYOUT = path.join(FIXTURES, "synthetic/fixed-layout.epub");
-const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 const TEXT_PDF_TITLE = "Frankenstein: Letters and Two Chapters";
 const UNTITLED_PDF = path.join(PDFS, "text-without-outline.pdf");
 const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
