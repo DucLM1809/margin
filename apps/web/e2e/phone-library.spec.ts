@@ -265,7 +265,7 @@ test("Adding books: each file's state and the summary, the way back, and Go to l
   await expect(page.getByRole("heading", { level: 1, name: "Adding books" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText(/^\d of 4 books added$/);
   await expect(queueRow(page, "kate-chopin_the-awakening.epub")).toContainText(
-    /Reading chapters, \d+%/,
+    /Reading the file, \d+%/,
   );
   await expect(queueRow(page, "h-g-wells_the-time-machine.epub")).toContainText("Waiting its turn");
   await expect(queueRow(page, "A Book Without a Cover")).toContainText("Added to your library");

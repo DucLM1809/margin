@@ -29,7 +29,7 @@ export async function importBooks(page: Page, files: string | string[]) {
   await expect(
     page.getByRole("status").filter({ hasText: /^\d+ of \d+ books? added$/ }),
   ).toBeVisible();
-  await expect(page.getByText(/^(Waiting its turn|Reading chapters)/)).toHaveCount(0, {
+  await expect(page.getByText(/^(Waiting its turn|Reading the file)/)).toHaveCount(0, {
     timeout: 30_000,
   });
   await page.getByRole("link", { name: "Go to library" }).click();
