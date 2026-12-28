@@ -602,6 +602,31 @@ describe("Signing in to another Account", () => {
     },
   );
 
+  it("syncs as the new Device when the answer to its sign-in was lost", async () => {
+    const phone = await freshDevice();
+    await signIn(phone.library);
+    const book = await importOne(phone.library, buildEpub(BOOK));
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    const second = newAddress();
+    await phone.library.requestSignInLink(second);
+    const send = window.fetch.bind(window);
+    const requests = vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const response = await send(input, init);
+      if (input === `${phone.apiBase}${AUTH_PATHS.verify}`) throw new TypeError("Answer lost");
+      return response;
+    });
+    const signedIn = await phone.library.completeSignIn(await lastSignInToken(second));
+    expect(signedIn).toEqual({ status: "failed" });
+    requests.mockRestore();
+
+    await phone.library.setFavorite({ bookId: book.id, favorite: true });
+    await phone.library.syncNow();
+
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    expect(phone.library.account()).toEqual({ status: "signed-in", email: second });
+    expect(await phone.library.pendingChanges()).toEqual([]);
+  });
+
   it("while a pull is on its way applies nothing of its answer", async () => {
     const [laptop, phone] = await twoDevices();
     const { id: bookId } = await importOnBoth({ laptop, phone, file: buildEpub(BOOK) });

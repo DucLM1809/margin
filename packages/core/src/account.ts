@@ -158,6 +158,21 @@ export async function openAccount({
     return parsed.success ? parsed.data : null;
   }
 
+  /** Be signed in as the Device of a session the API started. */
+  async function enter(started: SessionResponse): Promise<void> {
+    epoch++;
+    session = started;
+    deviceId = started.deviceId;
+    const { email } = started.account;
+    await write(() =>
+      db.transaction("rw", db.settings, async () => {
+        await db.settings.put({ key: "account", value: { email, deviceId: started.deviceId } });
+        await db.settings.delete("signInAddress");
+      }),
+    );
+    setState({ status: "signed-in", email });
+  }
+
   /** Forget the session: signed out here, or (the API says) elsewhere. */
   async function forget(where: "here" | "elsewhere"): Promise<void> {
     epoch++;
@@ -186,13 +201,10 @@ export async function openAccount({
     }
     const refreshed = response.ok ? await sessionIn(response) : null;
     if (!refreshed || started !== epoch) return state;
-    session = refreshed;
-    if (refreshed.deviceId !== deviceId) {
-      // Another tab signed in again, and the cookie is its Device's: so is this tab now.
-      epoch++;
-      deviceId = refreshed.deviceId;
-      setState({ status: "signed-in", email: refreshed.account.email });
-    }
+    // The cookie is another Device's: another tab signed in again, or this one did and the
+    // answer was lost.
+    if (refreshed.deviceId !== deviceId) await enter(refreshed);
+    else session = refreshed;
     return state;
   }
 
@@ -280,21 +292,8 @@ export async function openAccount({
       if (response?.status === 401) return { status: "link-not-valid" };
       const signedIn = response?.ok ? await sessionIn(response) : null;
       if (!signedIn) return { status: "failed" };
-      epoch++;
-      const { accessToken, expiresAt, account } = signedIn;
-      session = { accessToken, expiresAt };
-      deviceId = signedIn.deviceId;
-      await write(() =>
-        db.transaction("rw", db.settings, async () => {
-          await db.settings.put({
-            key: "account",
-            value: { email: account.email, deviceId: signedIn.deviceId },
-          });
-          await db.settings.delete("signInAddress");
-        }),
-      );
-      setState({ status: "signed-in", email: account.email });
-      return { status: "signed-in", email: account.email };
+      await enter(signedIn);
+      return { status: "signed-in", email: signedIn.account.email };
     },
 
     checkAccount,
