@@ -59,7 +59,6 @@ export async function choose(page: Page, { setting, option }: { setting: string;
   await expect(radio).toBeChecked();
 }
 
-/** From the reader, pick a theme in the Text & theme sheet, then close the sheet. */
 export async function pickTheme(page: Page, theme: (typeof THEME_NAMES)[number]) {
   const sheet = page.getByRole("dialog", { name: "Text and theme" });
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();

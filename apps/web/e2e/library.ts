@@ -13,10 +13,7 @@ export const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub
 export const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 
 export const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
-/**
- * 15 Pages, A5, with an outline of 6 entries. Page 1 is a dark green title
- * page; "Letter 2" is the heading of Page 5, alone on its line and nowhere else.
- */
+/** "Letter 2" is the heading of Page 5, alone on its line and nowhere else. */
 export const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
 
 /** The Library's Book cards. */
