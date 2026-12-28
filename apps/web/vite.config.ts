@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -20,6 +21,8 @@ const apiProxy = { "/api": API_URL };
 const PDF_ENGINE_CODE = "**/pdf-engine-*.js";
 const PDF_ENGINE_FILES =
   /\/assets\/(?:pdf-engine-[^/]+\.js|pdf\.worker[^/]+\.mjs|[^/]+\.(?:bcmap|pfb|wasm))$/;
+
+const HEADERS_REVISION = createHash("md5").update(JSON.stringify(vercel.headers)).digest("hex");
 
 export default defineConfig({
   build: {
@@ -73,6 +76,16 @@ export default defineConfig({
         // App shell plus Latin font files, so the app opens with no network.
         globPatterns: ["**/*.{js,css,html,svg}", "**/*-latin-*.woff2"],
         globIgnores: [PDF_ENGINE_CODE],
+        manifestTransforms: [
+          // The cached page keeps the headers it came with, so new headers must make it a new revision.
+          (entries) => ({
+            manifest: entries.map((entry) =>
+              entry.url === "index.html"
+                ? { ...entry, revision: `${entry.revision}-${HEADERS_REVISION}` }
+                : entry,
+            ),
+          }),
+        ],
         // Kept once used, so later PDFs import with no network.
         runtimeCaching: [
           {
