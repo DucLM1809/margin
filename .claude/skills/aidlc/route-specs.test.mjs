@@ -222,18 +222,20 @@ function runCommand(shell, node) {
 }
 
 for (const shell of ["zsh", "bash"]) {
-  test(`the conventions command passes each spec as its own argument in ${shell}`, () => {
+  const skip = spawnSync(shell, ["-c", ":"]).error && `${shell} is not installed`;
+
+  test(`the conventions command passes each spec as its own argument in ${shell}`, { skip }, () => {
     assert.deepEqual(runCommand(shell, "printf 'a.spec.ts\\nb.spec.ts\\n'"), {
       status: 0,
       args: ["--filter", "@margin/web", "e2e", "a.spec.ts", "b.spec.ts"],
     });
   });
 
-  test(`the conventions command runs no e2e for an empty list in ${shell}`, () => {
+  test(`the conventions command runs no e2e for an empty list in ${shell}`, { skip }, () => {
     assert.deepEqual(runCommand(shell, "echo"), { status: 0, args: [] });
   });
 
-  test(`the conventions command fails when the script does in ${shell}`, () => {
+  test(`the conventions command fails when the script does in ${shell}`, { skip }, () => {
     assert.deepEqual(runCommand(shell, "exit 1"), { status: 1, args: [] });
   });
 }
