@@ -24,6 +24,8 @@ export async function serveDeployedSite(from: string): Promise<DeployedSite> {
       if (path === "/sw.js") await workerReleased;
       const file = await fetch(new URL(path.replace(NEW, ""), from));
       const type = file.headers.get("content-type") ?? "application/octet-stream";
+      const policy = file.headers.get("content-security-policy");
+      if (policy) response.setHeader("content-security-policy", policy);
       response.writeHead(file.status, { "content-type": type, "cache-control": "no-cache" });
       if (!deployed || !/html|javascript/.test(type)) {
         return response.end(Buffer.from(await file.arrayBuffer()));
