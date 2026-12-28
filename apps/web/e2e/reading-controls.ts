@@ -62,7 +62,10 @@ export async function choose(page: Page, { setting, option }: { setting: string;
 
 export async function pickTheme(page: Page, theme: (typeof THEME_NAMES)[number]) {
   const sheet = page.getByRole("dialog", { name: "Text and theme" });
-  await page.getByRole("button", { name: "Text and theme", exact: true }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Text and theme", exact: true })
+    .click();
   await expect(sheet).toBeVisible();
   await settled(sheet);
   await choose(page, { setting: "Theme", option: theme });
