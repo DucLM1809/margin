@@ -14,7 +14,7 @@ export const THEMES = {
   Paper: { background: "rgb(245, 236, 218)", text: "rgb(42, 35, 26)" },
   Night: { background: "rgb(22, 38, 31)", text: "rgb(232, 223, 207)" },
 } as const;
-export const THEME_NAMES = ["Day", "Paper", "Night"] as const;
+export const THEME_NAMES = ["Day", "Paper", "Night"] as const satisfies (keyof typeof THEMES)[];
 
 /** The text-size Stepper in the Text & theme sheet or on Settings. */
 export function textSizeStepper(page: Page) {
@@ -60,6 +60,7 @@ export async function choose(page: Page, { setting, option }: { setting: string;
   await expect(radio).toBeChecked();
 }
 
+/** Pick a theme from the reader: opens the Text & theme sheet, then closes it. */
 export async function pickTheme(page: Page, theme: (typeof THEME_NAMES)[number]) {
   const sheet = page.getByRole("dialog", { name: "Text and theme" });
   await page
