@@ -487,7 +487,60 @@ describe("Signing in to another Account", () => {
     });
     expect(changes).toEqual([]);
   });
+
+  it("while a push is on its way sends the Account joined nothing of the first's", async () => {
+    const first = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const tablet = await freshDevice();
+    await signIn(laptop.library, first);
+    const book = await importOne(laptop.library, buildEpub(BOOK));
+    const inBook = { bookId: book.id, kind: "epub", colour: "GREEN", text: "aaaa" } as const;
+    const sent = await laptop.library.addHighlight({ ...inBook, cfi: PASSAGE });
+    const waiting = await laptop.library.addHighlight({ ...inBook, cfi: LATER_PASSAGE });
+    if (!sent || !waiting) throw new Error("No Highlight");
+    await signIn(phone.library, first);
+    await syncAll(laptop, phone);
+    const push = holdNextPushAnswer({ device: phone });
+
+    await phone.library.setNote({ highlightId: sent.id, note: "On its way" });
+    await push.held;
+    await phone.library.setNote({ highlightId: waiting.id, note: "Waiting" });
+    const second = newAddress();
+    await phone.library.signOut();
+    await signIn(phone.library, second);
+    push.release();
+    await phone.library.syncNow();
+    await signIn(tablet.library, second);
+    const changes = syncedChanges(tablet.library);
+    await syncAll(phone, tablet);
+
+    expect(changes).toEqual([]);
+  });
 });
+
+/** Hold the API's answer to the Device's next push until released, `held` once it is on its way. */
+function holdNextPushAnswer({ device }: { device: TestDevice }): {
+  held: Promise<void>;
+  release: () => void;
+} {
+  const send = window.fetch.bind(window);
+  let hold = () => {};
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (hold = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let holding = true;
+  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+    const isPush = input === `${device.apiBase}${SYNC_PATH}` && init?.method === "POST";
+    if (!isPush || !holding) return send(input, init);
+    holding = false;
+    const response = await send(input, init);
+    hold();
+    await released;
+    return response;
+  });
+  return { held, release: () => release() };
+}
 
 describe("A change the API refuses", () => {
   it("stays on this Device without stopping the changes after it", async () => {

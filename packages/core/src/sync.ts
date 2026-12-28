@@ -336,11 +336,10 @@ export async function startSync({
     deviceId: DeviceId;
     units: readonly PushUnit[];
   }): Promise<SyncOutcome> {
-    const answer = await session.request({
-      method: "POST",
-      path: SYNC_PATH,
-      body: mergedRequest(units),
-    });
+    const answer = await session.request(
+      { method: "POST", path: SYNC_PATH, body: mergedRequest(units) },
+      { as: deviceId },
+    );
     if (isRefusal(answer)) {
       if (units.length === 1) {
         await write(() => db.outbox.bulkDelete(units.map(({ seq }) => seq)));
@@ -383,7 +382,10 @@ export async function startSync({
     since: SyncCursor;
   }): Promise<SyncOutcome> {
     for (let cursor = since; ;) {
-      const answer = await session.request({ method: "GET", path: `${SYNC_PATH}?since=${cursor}` });
+      const answer = await session.request(
+        { method: "GET", path: `${SYNC_PATH}?since=${cursor}` },
+        { as: deviceId },
+      );
       const page = await readAnswer({ answer, schema: PullResponse });
       if (page.status !== "read") return page.outcome;
       const changes = await write(() =>

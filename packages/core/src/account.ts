@@ -96,9 +96,10 @@ export interface ApiSession {
   /**
    * Send a request with the access token, refreshing the session first when
    * the token has run out (as after being offline), and once more if the API
-   * refuses it. A Device whose session has ended is signed out.
+   * refuses it. A Device whose session has ended is signed out, and so is
+   * `as`, the Device asking, once another sign-in has taken its place.
    */
-  request(request: ApiRequest): Promise<AuthorizedResponse>;
+  request(request: ApiRequest, options?: { as?: DeviceId }): Promise<AuthorizedResponse>;
 }
 
 /**
@@ -223,11 +224,13 @@ export async function openAccount({
   const apiSession: ApiSession = {
     deviceId: () => deviceId,
 
-    async request(request) {
+    async request(request, { as } = {}) {
+      const isSignedIn = () =>
+        state.status === "signed-in" && (as === undefined || as === deviceId);
       // A second try, with a refreshed session, when the API refuses the token.
       for (let attempt = 1; ; attempt++) {
         if (!session || session.expiresAt - Date.now() <= REFRESH_MARGIN) await checkAccount();
-        if (state.status !== "signed-in") return { status: "signed-out" };
+        if (!isSignedIn()) return { status: "signed-out" };
         const current = session;
         if (!current) return { status: "unreachable" };
         const response = await send({ request, accessToken: current.accessToken });
