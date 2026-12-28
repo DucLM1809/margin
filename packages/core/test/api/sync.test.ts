@@ -439,6 +439,54 @@ describe("Signing in to another Account", () => {
 
     expect(changes).toEqual([{ kind: "book-added", bookId: mine.id }]);
   });
+
+  it("keeps the first Account's Highlights and Bookmarks here, in an EPUB and a PDF, and sends none", async () => {
+    const first = newAddress();
+    const laptop = await freshDevice();
+    const phone = await freshDevice();
+    const tablet = await freshDevice();
+    await signIn(laptop.library, first);
+    const epub = await importOne(laptop.library, buildEpub(BOOK));
+    const pdf = await importOne(laptop.library, await fixture("text-with-outline.pdf"));
+    const colour = "GREEN";
+    const inPdf = { bookId: pdf.id, kind: "pdf", text: "Letter 2" } as const;
+    const inEpub = { bookId: epub.id, kind: "epub", text: "aaaa" } as const;
+    const epubHighlight = await laptop.library.addHighlight({ ...inEpub, cfi: PASSAGE, colour });
+    const epubBookmark = await laptop.library.addBookmark({
+      ...inEpub,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+    });
+    const pdfHighlight = await laptop.library.addHighlight({
+      ...inPdf,
+      start: { page: 5, offset: 0 },
+      end: { page: 5, offset: 8 },
+      colour,
+    });
+    const pdfBookmark = await laptop.library.addBookmark({ ...inPdf, page: 5, offset: 0 });
+    await signIn(phone.library, first);
+    await syncAll(laptop, phone);
+
+    const second = newAddress();
+    await phone.library.signOut();
+    await signIn(phone.library, second);
+    await signIn(tablet.library, second);
+    const changes = syncedChanges(tablet.library);
+    await syncAll(phone, tablet);
+
+    const highlightsAndBookmarksOf = async (bookId: string) => ({
+      highlights: await phone.library.highlights(bookId),
+      bookmarks: await phone.library.bookmarks(bookId),
+    });
+    expect(await highlightsAndBookmarksOf(epub.id)).toEqual({
+      highlights: [epubHighlight],
+      bookmarks: [epubBookmark],
+    });
+    expect(await highlightsAndBookmarksOf(pdf.id)).toEqual({
+      highlights: [pdfHighlight],
+      bookmarks: [pdfBookmark],
+    });
+    expect(changes).toEqual([]);
+  });
 });
 
 describe("A change the API refuses", () => {
