@@ -233,4 +233,8 @@ for (const shell of ["zsh", "bash"]) {
   test(`the conventions command runs no e2e for an empty list in ${shell}`, () => {
     assert.deepEqual(runCommand(shell, "echo"), { status: 0, args: [] });
   });
+
+  test(`the conventions command fails when the script does in ${shell}`, () => {
+    assert.deepEqual(runCommand(shell, "exit 1"), { status: 1, args: [] });
+  });
 }
