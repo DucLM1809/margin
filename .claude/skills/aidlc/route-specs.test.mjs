@@ -1,6 +1,7 @@
 // Run with: node --test .claude/skills/aidlc/route-specs.test.mjs
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -204,3 +205,28 @@ test("a URL regex or string prefix names a parameter route with the param left o
     "apps/web/e2e/book.spec.ts",
   ]);
 });
+
+// Runs the conventions' own route-specs command, with node and pnpm stubbed:
+// node's stub is the script's outcome, pnpm's ends each argument with a NUL, so one holding newlines shows.
+function runCommand(shell, node) {
+  const conventions = readFileSync(new URL("./conventions.md", import.meta.url), "utf8");
+  const command = conventions.match(/`(specs=[^`]+)`/)[1];
+  const bin = mkdtempSync(join(tmpdir(), "route-specs-bin-"));
+  writeFileSync(join(bin, "node"), `#!/bin/sh\n${node}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "pnpm"), `#!/bin/sh\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
+  const { status, stdout, error } = spawnSync(shell, ["-c", command], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ZDOTDIR: bin },
+  });
+  assert.ifError(error);
+  return { status, args: stdout.split("\0").filter(Boolean) };
+}
+
+for (const shell of ["zsh", "bash"]) {
+  test(`the conventions command passes each spec as its own argument in ${shell}`, () => {
+    assert.deepEqual(runCommand(shell, "printf 'a.spec.ts\\nb.spec.ts\\n'"), {
+      status: 0,
+      args: ["--filter", "@margin/web", "e2e", "a.spec.ts", "b.spec.ts"],
+    });
+  });
+}
