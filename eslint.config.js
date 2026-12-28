@@ -29,6 +29,8 @@ export default tseslint.config(
       ".claude/skills/statechart/**",
       // AIDLC batch runs: each worktree lints itself (.claude/skills/aidlc/batch.md).
       ".claude/worktrees/**",
+      // Gitignored working notes and throwaway scripts.
+      ".scratch/**",
     ],
   },
   {
