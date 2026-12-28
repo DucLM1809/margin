@@ -206,11 +206,11 @@ test("a URL regex or string prefix names a parameter route with the param left o
   ]);
 });
 
-function runCommand(shell, node) {
+function runCommand(shell, nodeStub) {
   const conventions = readFileSync(new URL("./conventions.md", import.meta.url), "utf8");
   const command = conventions.match(/`(specs=[^`]+)`/)[1];
   const bin = mkdtempSync(join(tmpdir(), "route-specs-bin-"));
-  writeFileSync(join(bin, "node"), `#!/bin/sh\n${node}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "node"), `#!/bin/sh\n${nodeStub}\n`, { mode: 0o755 });
   // NUL-terminated, so specs joined by newlines into one argument show up as one.
   writeFileSync(join(bin, "pnpm"), `#!/bin/sh\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
   const { status, stdout, error } = spawnSync(shell, ["-c", command], {
