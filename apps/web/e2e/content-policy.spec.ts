@@ -6,9 +6,6 @@ import { turnPage } from "./reader-page";
 
 const TEXT_PDF = path.resolve(import.meta.dirname, "../../../fixtures/pdf/text-with-outline.pdf");
 
-// `pnpm preview` serves the headers in vercel.json, so every spec runs under
-// this policy. These check that it is in force.
-
 test(
   "the app's pages forbid eval and other sites' scripts",
   { tag: "@desktop" },
@@ -20,7 +17,7 @@ test(
     expect(policy).toContain("script-src 'self';");
     expect(policy).not.toContain("unsafe-eval");
 
-    // From a timer, as Playwright's own calls are let through.
+    // From a timer, as Chromium lets eval through inside Playwright's own evaluate call.
     const evalAllowed = await page.evaluate(
       () =>
         new Promise((resolve) => {

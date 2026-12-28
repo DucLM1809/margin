@@ -40,7 +40,7 @@ export default defineConfig({
     },
     {
       name: "margin-deployed-headers",
-      // `vite preview`, which the Playwright tests run against, sends vercel.json's headers too.
+      // So the Playwright tests, which run against `vite preview`, meet the deployed Content-Security-Policy.
       configurePreviewServer: ({ httpServer }) => {
         httpServer.prependListener(
           "request",

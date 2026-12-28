@@ -1,6 +1,4 @@
 import { z } from "zod";
 
-// The Content-Security-Policy (vercel.json) refuses eval; without this, zod
-// tries it as the first schema is made, and the browser reports a violation.
-// main.tsx imports this first, before any module that makes one.
+// zod tries eval when the first object schema is made, which the Content-Security-Policy reports, so main.tsx imports this first.
 z.config({ jitless: true });
