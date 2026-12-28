@@ -451,19 +451,18 @@ describe("Signing in to another Account", () => {
     const colour = "GREEN";
     const inPdf = { bookId: pdf.id, kind: "pdf", text: "Letter 2" } as const;
     const inEpub = { bookId: epub.id, kind: "epub", text: "aaaa" } as const;
-    const highlights = [
-      await laptop.library.addHighlight({ ...inEpub, cfi: PASSAGE, colour }),
-      await laptop.library.addHighlight({
-        ...inPdf,
-        start: { page: 5, offset: 0 },
-        end: { page: 5, offset: 8 },
-        colour,
-      }),
-    ];
-    const bookmarks = [
-      await laptop.library.addBookmark({ ...inEpub, cfi: cfiAt({ spine: 1, offset: 100 }) }),
-      await laptop.library.addBookmark({ ...inPdf, page: 5, offset: 0 }),
-    ];
+    const epubHighlight = await laptop.library.addHighlight({ ...inEpub, cfi: PASSAGE, colour });
+    const epubBookmark = await laptop.library.addBookmark({
+      ...inEpub,
+      cfi: cfiAt({ spine: 1, offset: 100 }),
+    });
+    const pdfHighlight = await laptop.library.addHighlight({
+      ...inPdf,
+      start: { page: 5, offset: 0 },
+      end: { page: 5, offset: 8 },
+      colour,
+    });
+    const pdfBookmark = await laptop.library.addBookmark({ ...inPdf, page: 5, offset: 0 });
     await signIn(phone.library, first);
     await syncAll(laptop, phone);
 
@@ -478,13 +477,14 @@ describe("Signing in to another Account", () => {
       highlights: await phone.library.highlights(bookId),
       bookmarks: await phone.library.bookmarks(bookId),
     });
-    expect([
-      await highlightsAndBookmarksOf(epub.id),
-      await highlightsAndBookmarksOf(pdf.id),
-    ]).toEqual([
-      { highlights: [highlights[0]], bookmarks: [bookmarks[0]] },
-      { highlights: [highlights[1]], bookmarks: [bookmarks[1]] },
-    ]);
+    expect(await highlightsAndBookmarksOf(epub.id)).toEqual({
+      highlights: [epubHighlight],
+      bookmarks: [epubBookmark],
+    });
+    expect(await highlightsAndBookmarksOf(pdf.id)).toEqual({
+      highlights: [pdfHighlight],
+      bookmarks: [pdfBookmark],
+    });
     expect(changes).toEqual([]);
   });
 });
