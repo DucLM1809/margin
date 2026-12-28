@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { settled } from "./reader-layout";
 
 /**
  * Text sizes the Stepper offers, smallest first. Mirrors TEXT_SIZES in
@@ -63,9 +64,7 @@ export async function pickTheme(page: Page, theme: (typeof THEME_NAMES)[number])
   const sheet = page.getByRole("dialog", { name: "Text and theme" });
   await page.getByRole("button", { name: "Text and theme", exact: true }).click();
   await expect(sheet).toBeVisible();
-  await sheet.evaluate((dialog) =>
-    Promise.all(dialog.getAnimations().map((animation) => animation.finished)),
-  );
+  await settled(sheet);
   await choose(page, { setting: "Theme", option: theme });
   await sheet.getByRole("button", { name: "Close text and theme" }).click();
   await expect(sheet).toBeHidden();
