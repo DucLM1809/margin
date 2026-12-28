@@ -206,13 +206,12 @@ test("a URL regex or string prefix names a parameter route with the param left o
   ]);
 });
 
-// Runs the conventions' own route-specs command, with node and pnpm stubbed:
-// node's stub is the script's outcome, pnpm's ends each argument with a NUL, so one holding newlines shows.
 function runCommand(shell, node) {
   const conventions = readFileSync(new URL("./conventions.md", import.meta.url), "utf8");
   const command = conventions.match(/`(specs=[^`]+)`/)[1];
   const bin = mkdtempSync(join(tmpdir(), "route-specs-bin-"));
   writeFileSync(join(bin, "node"), `#!/bin/sh\n${node}\n`, { mode: 0o755 });
+  // NUL-terminated, so specs joined by newlines into one argument show up as one.
   writeFileSync(join(bin, "pnpm"), `#!/bin/sh\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
   const { status, stdout, error } = spawnSync(shell, ["-c", command], {
     encoding: "utf8",
