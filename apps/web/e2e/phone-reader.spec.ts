@@ -1,12 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { readFromDetail } from "./book-detail-page";
-import { choose, textSizeStepper } from "./reading-controls";
+import { choose, pickTheme, textSizeStepper, THEME_NAMES } from "./reading-controls";
 import { TIME_MACHINE, importBooks } from "./library";
 
 // The phone artboards Reader, ReaderType, ReaderToc and StateBookOpening, below 768 px.
-
-const THEMES = ["Day", "Paper", "Night"] as const;
 
 const topBar = (page: Page) => page.getByRole("banner");
 const footer = (page: Page) => page.getByRole("contentinfo");
@@ -37,13 +35,6 @@ async function openSheet(page: Page, button: "Contents" | "Text and theme") {
 async function goToChapter(page: Page, chapter: string) {
   const sheet = await openSheet(page, "Contents");
   await sheet.getByRole("button", { name: new RegExp(`^${chapter} `) }).click();
-  await expect(sheet).toBeHidden();
-}
-
-async function pickTheme(page: Page, theme: (typeof THEMES)[number]) {
-  const sheet = await openSheet(page, "Text and theme");
-  await choose(page, { setting: "Theme", option: theme });
-  await sheet.getByRole("button", { name: "Close text and theme" }).click();
   await expect(sheet).toBeHidden();
 }
 
@@ -278,7 +269,7 @@ test("axe-core finds no serious issues on the phone reader, its sheets and state
   await openBook(page);
   await goToChapter(page, "I");
 
-  for (const theme of THEMES) {
+  for (const theme of THEME_NAMES) {
     await pickTheme(page, theme);
     await expectNoSeriousAxeIssues(page);
 
