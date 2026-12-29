@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiSession, AuthorizedResponse } from "./account";
+import { isSignedInAs, type ApiSession, type AuthorizedResponse } from "./account";
 import { DeviceId } from "./api/auth";
 import {
   BOOK_TEXT_LIMIT,
@@ -336,15 +336,19 @@ export async function startSync({
     deviceId: DeviceId;
     units: readonly PushUnit[];
   }): Promise<SyncOutcome> {
-    const answer = await session.request({
-      method: "POST",
-      path: SYNC_PATH,
-      body: mergedRequest(units),
-    });
+    const answer = await session.request(
+      { method: "POST", path: SYNC_PATH, body: mergedRequest(units) },
+      { as: deviceId },
+    );
     if (isRefusal(answer)) {
       if (units.length === 1) {
-        await write(() => db.outbox.bulkDelete(units.map(({ seq }) => seq)));
-        return { status: "synced" };
+        return write(() =>
+          db.transaction("rw", [db.settings, db.outbox], async (): Promise<SyncOutcome> => {
+            if (!(await isSignedInAs({ db, deviceId }))) return { status: "signed-out" };
+            await db.outbox.bulkDelete(units.map(({ seq }) => seq));
+            return { status: "synced" };
+          }),
+        );
       }
       for (const unit of units) {
         const sent = await push({ deviceId, units: [unit] });
@@ -359,6 +363,8 @@ export async function startSync({
         "rw",
         [db.settings, db.unknownLocations, ...tablesNamingBooks(db)],
         async () => {
+          // Signed in again while the answer was on its way: it is the old Device's.
+          if (!(await isSignedInAs({ db, deviceId }))) return null;
           const applied = await applyFromServer({
             db,
             deviceId,
@@ -370,6 +376,7 @@ export async function startSync({
         },
       ),
     );
+    if (changes === null) return { status: "signed-out" };
     notify(changes);
     return { status: "synced" };
   }
@@ -383,7 +390,10 @@ export async function startSync({
     since: SyncCursor;
   }): Promise<SyncOutcome> {
     for (let cursor = since; ;) {
-      const answer = await session.request({ method: "GET", path: `${SYNC_PATH}?since=${cursor}` });
+      const answer = await session.request(
+        { method: "GET", path: `${SYNC_PATH}?since=${cursor}` },
+        { as: deviceId },
+      );
       const page = await readAnswer({ answer, schema: PullResponse });
       if (page.status !== "read") return page.outcome;
       const changes = await write(() =>
@@ -393,7 +403,8 @@ export async function startSync({
           async () => {
             // Signed in again while this page was on its way: it is the old Device's.
             const stored = await storedSyncState(db);
-            if (stored?.deviceId !== deviceId) return null;
+            if (stored?.deviceId !== deviceId || !(await isSignedInAs({ db, deviceId })))
+              return null;
             const applied = await applyFromServer({
               db,
               deviceId,

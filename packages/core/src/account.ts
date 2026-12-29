@@ -96,9 +96,11 @@ export interface ApiSession {
   /**
    * Send a request with the access token, refreshing the session first when
    * the token has run out (as after being offline), and once more if the API
-   * refuses it. A Device whose session has ended is signed out.
+   * refuses it. A Device whose session has ended is signed out, and so is
+   * `as`, the Device asking (the one signed in now unless given), once
+   * another sign-in has taken its place.
    */
-  request(request: ApiRequest): Promise<AuthorizedResponse>;
+  request(request: ApiRequest, options?: { as?: DeviceId }): Promise<AuthorizedResponse>;
 }
 
 /**
@@ -156,6 +158,21 @@ export async function openAccount({
     return parsed.success ? parsed.data : null;
   }
 
+  /** Be signed in as the Device of a session the API started. */
+  async function enter(started: SessionResponse): Promise<void> {
+    epoch++;
+    session = started;
+    deviceId = started.deviceId;
+    const { email } = started.account;
+    await write(() =>
+      db.transaction("rw", db.settings, async () => {
+        await db.settings.put({ key: "account", value: { email, deviceId: started.deviceId } });
+        await db.settings.delete("signInAddress");
+      }),
+    );
+    setState({ status: "signed-in", email });
+  }
+
   /** Forget the session: signed out here, or (the API says) elsewhere. */
   async function forget(where: "here" | "elsewhere"): Promise<void> {
     epoch++;
@@ -183,7 +200,11 @@ export async function openAccount({
       return state;
     }
     const refreshed = response.ok ? await sessionIn(response) : null;
-    if (refreshed && started === epoch) session = refreshed;
+    if (!refreshed || started !== epoch) return state;
+    // The cookie is another Device's: another tab signed in again, or this one did and the
+    // answer was lost.
+    if (refreshed.deviceId !== deviceId) await enter(refreshed);
+    else session = refreshed;
     return state;
   }
 
@@ -223,11 +244,11 @@ export async function openAccount({
   const apiSession: ApiSession = {
     deviceId: () => deviceId,
 
-    async request(request) {
+    async request(request, { as = deviceId } = {}) {
       // A second try, with a refreshed session, when the API refuses the token.
       for (let attempt = 1; ; attempt++) {
         if (!session || session.expiresAt - Date.now() <= REFRESH_MARGIN) await checkAccount();
-        if (state.status !== "signed-in") return { status: "signed-out" };
+        if (state.status !== "signed-in" || as !== deviceId) return { status: "signed-out" };
         const current = session;
         if (!current) return { status: "unreachable" };
         const response = await send({ request, accessToken: current.accessToken });
@@ -271,21 +292,8 @@ export async function openAccount({
       if (response?.status === 401) return { status: "link-not-valid" };
       const signedIn = response?.ok ? await sessionIn(response) : null;
       if (!signedIn) return { status: "failed" };
-      epoch++;
-      const { accessToken, expiresAt, account } = signedIn;
-      session = { accessToken, expiresAt };
-      deviceId = signedIn.deviceId;
-      await write(() =>
-        db.transaction("rw", db.settings, async () => {
-          await db.settings.put({
-            key: "account",
-            value: { email: account.email, deviceId: signedIn.deviceId },
-          });
-          await db.settings.delete("signInAddress");
-        }),
-      );
-      setState({ status: "signed-in", email: account.email });
-      return { status: "signed-in", email: account.email };
+      await enter(signedIn);
+      return { status: "signed-in", email: signedIn.account.email };
     },
 
     checkAccount,
@@ -307,6 +315,18 @@ export async function openAccount({
     },
   };
   return { account, session: apiSession };
+}
+
+/** Whether this library, in whichever tab, is still signed in as `deviceId`. */
+export async function isSignedInAs({
+  db,
+  deviceId,
+}: {
+  db: MarginDatabase;
+  deviceId: DeviceId;
+}): Promise<boolean> {
+  const stored = StoredAccount.safeParse((await db.settings.get("account"))?.value);
+  return stored.success && stored.data.deviceId === deviceId;
 }
 
 /** Run `task` when no other tab of this origin is refreshing. */
