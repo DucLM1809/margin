@@ -1,14 +1,9 @@
 import { chromium, expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectDecorativeArtwork, holdSplash, skipIntro } from "./first-launch";
 import { expectNoSeriousAxeIssues } from "./axe";
-
-const NO_COVER = path.resolve(
-  import.meta.dirname,
-  "../../../fixtures/epub/synthetic/no-cover.epub",
-);
+import { NO_COVER } from "./library";
 
 /** The art panel (520 px) and text column (480 px) sit side by side from here (welcome.tsx). */
 const WELCOME_COLUMNS_MIN_WIDTH = 1_000;

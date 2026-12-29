@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { chooseFilesButton, isDesktop, notesLink } from "./app-layout";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import {
   dragAcross,
   highlightBar,
@@ -12,6 +11,7 @@ import {
   selectionBar,
   swatch,
 } from "./highlighting";
+import { TIME_MACHINE } from "./library";
 import { distance, dominant, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { skipIntro } from "./first-launch";
 
@@ -20,8 +20,6 @@ import { skipIntro } from "./first-launch";
 // Markdown, search jumps to a word, and finishing the Book features the Note.
 // Once with the pointer, once with the keyboard alone.
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const TITLE = "The Time Machine";
 const AUTHOR = "H. G. Wells";
 /**

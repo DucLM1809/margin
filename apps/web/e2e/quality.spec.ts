@@ -13,7 +13,7 @@ import {
   swatch,
   tap,
 } from "./highlighting";
-import { NUMBERED } from "./library";
+import { FIXTURES, NO_COVER, NUMBERED, TIME_MACHINE } from "./library";
 import { chooseFilesButton, DESKTOP_MIN_WIDTH, isDesktop } from "./app-layout";
 import { skipIntro } from "./first-launch";
 
@@ -21,9 +21,6 @@ import { skipIntro } from "./first-launch";
 // Phases 1 to 3:
 // axe-core, layout from 360 px to the desktop artboards, and a keyboard-only pass.
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
-const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 
 /** Phone width, and both ends of the desktop artboards' range. */
