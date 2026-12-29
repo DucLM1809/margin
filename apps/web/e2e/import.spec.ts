@@ -6,13 +6,10 @@ import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { serveDeployedSite } from "./deploys";
-import { PDFS, TEXT_PDF } from "./library";
+import { FIXTURES, NO_COVER, PDFS, TEXT_PDF, TIME_MACHINE } from "./library";
 
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const CONRAD = path.join(FIXTURES, "joseph-conrad_short-fiction.epub");
-const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 const RENAMED_COPY = path.join(FIXTURES, "synthetic/no-cover-renamed-copy.epub");
 const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const DAMAGED = path.join(FIXTURES, "synthetic/damaged.epub");

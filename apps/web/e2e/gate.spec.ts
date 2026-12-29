@@ -1,15 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { choose } from "./reading-controls";
 import { readFromDetail } from "./book-detail-page";
 import { chooseFilesButton, isDesktop } from "./app-layout";
 import { skipIntro } from "./first-launch";
+import { TIME_MACHINE } from "./library";
 import { footer, footerPage } from "./reader-page";
 
 // The Phase 0–1 gate: a real EPUB imports and reads with no network.
-
-const FIXTURES = path.resolve(import.meta.dirname, "../../../fixtures/epub");
-const TIME_MACHINE = path.join(FIXTURES, "h-g-wells_the-time-machine.epub");
 
 const books = (page: Page) => page.getByRole("list", { name: "Books" });
 const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText: "offline" });
