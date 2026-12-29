@@ -181,7 +181,7 @@ export async function openAccount({
     as: DeviceId | null;
     where: "here" | "elsewhere";
   }): Promise<void> {
-    if (deviceId !== as) return;
+    if (deviceId !== null && deviceId !== as) return;
     epoch++;
     session = null;
     deviceId = null;

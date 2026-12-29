@@ -225,6 +225,39 @@ describe.each(["this tab", "another tab"] as const)("An Account joined in %s", (
   );
 });
 
+describe("Leaving an Account", () => {
+  it.each([
+    {
+      request: "Sign out",
+      method: "POST",
+      path: AUTH_PATHS.logout,
+      send: (library: Library) => library.signOut(),
+    },
+    {
+      request: "Delete Account",
+      method: "DELETE",
+      path: ACCOUNT_PATH,
+      send: (library: Library) => library.deleteAccount(),
+    },
+  ] as const)(
+    "with $request is signed out here, though a Sync run learned of it first",
+    async ({ method, path, send }) => {
+      const device = await freshDevice();
+      await signIn(device.library);
+      const answer = holdNextAnswer({ device, method, path });
+
+      const sent = send(device.library);
+      await answer.held;
+      expect(await device.library.syncNow()).toEqual({ status: "signed-out" });
+      expect(device.library.account()).toEqual({ status: "signed-out-elsewhere" });
+      answer.release();
+      await sent;
+
+      expect(device.library.account()).toEqual({ status: "signed-out" });
+    },
+  );
+});
+
 describe("a sign-in link", () => {
   it("signs in once", async () => {
     const library = await freshLibrary();
