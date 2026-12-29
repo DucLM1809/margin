@@ -6,7 +6,7 @@ import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { serveDeployedSite } from "./deploys";
-import { FIXTURES, NO_COVER, PDFS, TEXT_PDF, TIME_MACHINE } from "./library";
+import { FIXTURES, NO_COVER, PARTLY_SCANNED_PDF, PDFS, TEXT_PDF, TIME_MACHINE } from "./library";
 
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const CONRAD = path.join(FIXTURES, "joseph-conrad_short-fiction.epub");
@@ -16,7 +16,6 @@ const DAMAGED = path.join(FIXTURES, "synthetic/damaged.epub");
 const FIXED_LAYOUT = path.join(FIXTURES, "synthetic/fixed-layout.epub");
 const TEXT_PDF_TITLE = "Frankenstein: Letters and Two Chapters";
 const UNTITLED_PDF = path.join(PDFS, "text-without-outline.pdf");
-const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 const MOSTLY_SCANNED_PDF = path.join(PDFS, "mostly-scanned.pdf");
 const LOCKED_PDF = path.join(PDFS, "locked.pdf");
 const SCRIPTED_PDF = path.join(PDFS, "synthetic/scripted.pdf");
