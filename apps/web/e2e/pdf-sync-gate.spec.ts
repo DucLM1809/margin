@@ -6,13 +6,13 @@ import { highlightBar, noteField, noteMarker, selectionBar, swatch, token } from
 import { bookCards, importAndOpen, importBooks, NO_COVER, openBook, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn } from "./pixels";
 import { settled } from "./reader-layout";
-import { footer, turnPage } from "./reader-page";
+import { footer, pageSheet, turnPage } from "./reader-page";
 
 const TITLE = "Frankenstein: Letters and Two Chapters";
 const PASSAGE = "Letter 2";
 
 const highlightOn = (page: Page, number: number) =>
-  page.getByTestId("page-frame").locator(`[data-page="${number}"] [data-highlight] rect`);
+  pageSheet(page, number).locator("[data-highlight] rect");
 
 /** "Letter 2" heads Page 5, the first of its Spread: the footer names only that one. */
 async function turnToLetter2(page: Page) {

@@ -5,14 +5,14 @@ import { token } from "./highlighting";
 import { importAndOpen, PARTLY_SCANNED_PDF, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { choose } from "./reading-controls";
-import { footer, turnPage } from "./reader-page";
+import { footer, pageSheet, turnPage } from "./reader-page";
 
 const field = (page: Page) => page.getByRole("combobox", { name: /^Search in / });
 const results = (page: Page) => page.getByRole("option");
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search in book" });
 /** The boxes marking the Search match on a Page, one for each line it is on. */
 const markOn = (page: Page, number: number) =>
-  page.getByTestId("page-frame").locator(`[data-page="${number}"] [data-search-match] rect`);
+  pageSheet(page, number).locator("[data-search-match] rect");
 const anyMark = (page: Page) => page.locator("[data-search-match]");
 
 async function search(page: Page, query: string) {

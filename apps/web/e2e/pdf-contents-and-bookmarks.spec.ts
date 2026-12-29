@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import {
@@ -10,14 +9,10 @@ import {
   openBookmarks,
   openContents,
 } from "./contents";
-import { importAndOpen, PARTLY_SCANNED_PDF, PDFS, TEXT_PDF } from "./library";
-import { footer, turnPage } from "./reader-page";
+import { importAndOpen, NO_OUTLINE_PDF, PARTLY_SCANNED_PDF, TEXT_PDF } from "./library";
+import { footer, pageSheet, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 
-const NO_OUTLINE_PDF = path.join(PDFS, "text-without-outline.pdf");
-
-const pageSheet = (page: Page, number: number) =>
-  page.getByTestId("page-frame").locator(`[data-page="${number}"]`);
 const expectPressed = (page: Page, pressed: boolean) =>
   expect(bookmarkToggle(page)).toHaveAttribute("aria-pressed", String(pressed));
 

@@ -6,7 +6,15 @@ import { chooseFilesButton, isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { mainAction } from "./book-detail-page";
 import { serveDeployedSite } from "./deploys";
-import { FIXTURES, NO_COVER, PARTLY_SCANNED_PDF, PDFS, TEXT_PDF, TIME_MACHINE } from "./library";
+import {
+  FIXTURES,
+  NO_COVER,
+  NO_OUTLINE_PDF,
+  PARTLY_SCANNED_PDF,
+  PDFS,
+  TEXT_PDF,
+  TIME_MACHINE,
+} from "./library";
 
 const AWAKENING = path.join(FIXTURES, "kate-chopin_the-awakening.epub");
 const CONRAD = path.join(FIXTURES, "joseph-conrad_short-fiction.epub");
@@ -15,7 +23,6 @@ const DRM = path.join(FIXTURES, "synthetic/drm.epub");
 const DAMAGED = path.join(FIXTURES, "synthetic/damaged.epub");
 const FIXED_LAYOUT = path.join(FIXTURES, "synthetic/fixed-layout.epub");
 const TEXT_PDF_TITLE = "Frankenstein: Letters and Two Chapters";
-const UNTITLED_PDF = path.join(PDFS, "text-without-outline.pdf");
 const MOSTLY_SCANNED_PDF = path.join(PDFS, "mostly-scanned.pdf");
 const LOCKED_PDF = path.join(PDFS, "locked.pdf");
 const SCRIPTED_PDF = path.join(PDFS, "synthetic/scripted.pdf");
@@ -474,7 +481,7 @@ test("a damaged PDF and a file that is neither kind each say so", async ({ page 
 test("a dropped PDF is queued, named after its file when it has no title", async ({ page }) => {
   await page.goto("/library");
 
-  await dropFiles({ target: emptyShelfDropTarget(page), files: [UNTITLED_PDF, NOT_EPUB] });
+  await dropFiles({ target: emptyShelfDropTarget(page), files: [NO_OUTLINE_PDF, NOT_EPUB] });
 
   await expect(page).toHaveURL(/\/import$/);
   await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
@@ -521,7 +528,7 @@ test.describe("The PDF engine", () => {
     await context.setOffline(true);
     await page.goto("/library");
     await addBooks(page).click();
-    await chooseFiles(page, UNTITLED_PDF);
+    await chooseFiles(page, NO_OUTLINE_PDF);
     await expect(queueRow(page, "text-without-outline")).toContainText("Added to your library");
     await page.goto("/library");
     await bookCard(page, "text-without-outline").getByRole("link").first().click();
@@ -556,7 +563,7 @@ test.describe("The PDF engine", () => {
         await route.fulfill({ status: 404 });
       });
       await page.goto("/library");
-      await chooseFiles(page, [TEXT_PDF, UNTITLED_PDF]);
+      await chooseFiles(page, [TEXT_PDF, NO_OUTLINE_PDF]);
 
       await expect(queueRow(page, "text-with-outline.pdf")).toContainText("reload Margin");
       await expect(queueRow(page, "text-without-outline.pdf")).toContainText(
