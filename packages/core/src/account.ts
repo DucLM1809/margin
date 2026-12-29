@@ -173,12 +173,29 @@ export async function openAccount({
     setState({ status: "signed-in", email });
   }
 
-  /** Forget the session: signed out here, or (the API says) elsewhere. */
-  async function forget(where: "here" | "elsewhere"): Promise<void> {
+  /**
+   * Forget the session of `as`, the Device that asked: signed out here, or
+   * (the API says) elsewhere. An Account joined since, here or in another
+   * tab, stays.
+   */
+  async function forget({
+    as,
+    where,
+  }: {
+    as: DeviceId | null;
+    where: "here" | "elsewhere";
+  }): Promise<void> {
+    if (deviceId !== as) return;
     epoch++;
     session = null;
     deviceId = null;
-    await write(() => db.settings.delete("account"));
+    if (as !== null) {
+      await write(() =>
+        db.transaction("rw", db.settings, async () => {
+          if (await isSignedInAs({ db, deviceId: as })) await db.settings.delete("account");
+        }),
+      );
+    }
     if (where === "here" && state.status !== "signed-out") setState({ status: "signed-out" });
     if (where === "elsewhere" && state.status === "signed-in") {
       setState({ status: "signed-out-elsewhere" });
@@ -188,6 +205,7 @@ export async function openAccount({
   async function refresh(): Promise<AccountState> {
     if (state.status !== "signed-in") return state;
     const started = epoch;
+    const as = deviceId;
     const response = await inTurn(async () => {
       // Another tab may have refreshed while this one waited its turn; the
       // cookie it got is this one's too, so refreshing again is safe.
@@ -196,7 +214,7 @@ export async function openAccount({
     });
     if (started !== epoch || response === null) return state;
     if (response.status === 401) {
-      await forget("elsewhere");
+      await forget({ as, where: "elsewhere" });
       return state;
     }
     const refreshed = response.ok ? await sessionIn(response) : null;
@@ -300,17 +318,19 @@ export async function openAccount({
 
     async signOut() {
       // Signed out here whether or not the API hears of it.
+      const as = deviceId;
       await post({ path: AUTH_PATHS.logout });
-      await forget("here");
+      await forget({ as, where: "here" });
     },
 
     async deleteAccount() {
       if (state.status !== "signed-in") return { status: "signed-out" };
+      const as = deviceId;
       const answer = await apiSession.request({ method: "DELETE", path: ACCOUNT_PATH });
       if (answer.status !== "answered") return unanswered(answer);
       if (!answer.response.ok) return { status: "failed" };
       // The API has signed out every Device, this one with them.
-      await forget("here");
+      await forget({ as, where: "here" });
       return { status: "deleted" };
     },
   };
