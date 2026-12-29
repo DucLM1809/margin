@@ -173,11 +173,7 @@ export async function openAccount({
     setState({ status: "signed-in", email });
   }
 
-  /**
-   * Forget the session of `as`, the Device that asked: signed out here, or
-   * (the API says) elsewhere. An Account joined since, here or in another
-   * tab, stays.
-   */
+  /** An Account joined since `as` sent its request, here or in another tab, stays. */
   async function forget({
     as,
     where,

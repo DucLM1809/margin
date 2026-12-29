@@ -663,7 +663,6 @@ describe("Signing in to another Account", () => {
     expect(await otherTab.pendingChanges()).toEqual(waiting);
     expect(await storedSync(phone)).toEqual(syncState);
 
-    // Back online, a run tells this tab of the switch, and the change is sent.
     await phone.goOnline();
     await phone.library.syncNow();
     expect(await phone.library.syncNow()).toEqual({ status: "synced" });
@@ -697,7 +696,6 @@ describe("Signing in to another Account", () => {
   });
 });
 
-/** How far Sync has got on a Device, as stored for every tab. */
 async function storedSync({ name }: TestDevice): Promise<unknown> {
   const raw = new Dexie(name);
   await raw.open();
