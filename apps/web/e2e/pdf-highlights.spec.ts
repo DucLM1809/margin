@@ -13,14 +13,12 @@ import {
 } from "./highlighting";
 import { importAndOpen, PARTLY_SCANNED_PDF, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
-import { footer, turnPage } from "./reader-page";
+import { footer, pageSheet, turnPage } from "./reader-page";
 
-const sheet = (page: Page, number: number) =>
-  page.getByTestId("page-frame").locator(`[data-page="${number}"]`);
 const highlightOn = (page: Page, number: number) =>
-  sheet(page, number).locator("[data-highlight] rect");
+  pageSheet(page, number).locator("[data-highlight] rect");
 const selectionOn = (page: Page, number: number) =>
-  sheet(page, number).locator("[data-selection] rect");
+  pageSheet(page, number).locator("[data-selection] rect");
 const toast = (page: Page) => page.getByText("Note saved to Notes");
 
 async function openAtLetter2(page: Page) {
@@ -52,7 +50,7 @@ async function printedIn(page: Page, area: ViewportBox): Promise<ViewportBox> {
 
 /** Where the heading of Page 5 is printed: the only thing in the top of the Page. */
 async function heading(page: Page): Promise<ViewportBox> {
-  const canvas = await sheet(page, 5).locator("canvas").boundingBox();
+  const canvas = await pageSheet(page, 5).locator("canvas").boundingBox();
   if (!canvas) throw new Error("Page 5 isn't on the Screen");
   return printedIn(page, {
     x: canvas.x + canvas.width * 0.05,
@@ -188,7 +186,7 @@ test("a selection over two lines is quoted as one, and can be deleted once highl
   page,
 }) => {
   await openAtLetter2(page);
-  const canvas = await sheet(page, 5).locator("canvas").boundingBox();
+  const canvas = await pageSheet(page, 5).locator("canvas").boundingBox();
   if (!canvas) throw new Error("No Page");
   await page.mouse.move(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.3);
   await page.mouse.down();
@@ -231,8 +229,8 @@ test(
   async ({ page }) => {
     await openAtLetter2(page);
     const [left, right] = await Promise.all([
-      sheet(page, 5).locator("canvas").boundingBox(),
-      sheet(page, 6).locator("canvas").boundingBox(),
+      pageSheet(page, 5).locator("canvas").boundingBox(),
+      pageSheet(page, 6).locator("canvas").boundingBox(),
     ]);
     if (!left || !right) throw new Error("No Spread");
 
@@ -295,7 +293,7 @@ test("a selection stays in its column when let go beside another one's lines", a
   const file = testInfo.outputPath("two-columns.pdf");
   await writeFile(file, twoColumnPdf());
   await importAndOpen(page, file);
-  const canvas = await sheet(page, 1).locator("canvas").boundingBox();
+  const canvas = await pageSheet(page, 1).locator("canvas").boundingBox();
   if (!canvas) throw new Error("No Page");
   const at = ({ x, row }: { x: number; row: number }) => ({
     x: canvas.x + (canvas.width * x) / 612,
@@ -321,7 +319,7 @@ test("a selection stays in its column when let go beside another one's lines", a
 test("Pages without text can't be selected", async ({ page }) => {
   await importAndOpen(page, PARTLY_SCANNED_PDF);
   const across = async (number: number) => {
-    const canvas = await sheet(page, number).locator("canvas").boundingBox();
+    const canvas = await pageSheet(page, number).locator("canvas").boundingBox();
     if (!canvas) throw new Error(`Page ${number} isn't on the Screen`);
     await dragAcross(page, {
       x: canvas.x + canvas.width * 0.2,

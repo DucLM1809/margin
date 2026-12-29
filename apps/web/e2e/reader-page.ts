@@ -8,6 +8,10 @@ export async function footerPage(page: Page): Promise<number> {
   return Number(/Page (\d+) of/.exec((await footer(page).textContent()) ?? "")?.[1]);
 }
 
+/** A Page of a PDF on the Screen, by number. */
+export const pageSheet = (page: Page, number: number) =>
+  page.getByTestId("page-frame").locator(`[data-page="${number}"]`);
+
 /** Turn one Page forward in the reader, waiting for the next Screen. */
 export async function turnPage(page: Page) {
   const before = (await footer(page).textContent()) ?? "";

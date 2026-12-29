@@ -14,7 +14,7 @@ import {
   TEXT_PDF,
 } from "./library";
 import { distance, dominant, pixelsIn, type Rgb, type ViewportBox } from "./pixels";
-import { footer, footerPage, turnPage } from "./reader-page";
+import { footer, footerPage, pageSheet, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 import { choose, THEMES } from "./reading-controls";
 
@@ -220,7 +220,7 @@ async function pagePixels({
   number: number;
   box: ViewportBox;
 }): Promise<Rgb[]> {
-  const canvas = await pageFrame(page).locator(`[data-page="${number}"] canvas`).boundingBox();
+  const canvas = await pageSheet(page, number).locator("canvas").boundingBox();
   if (!canvas) throw new Error(`Page ${number} isn't shown`);
   return pixelsIn(page, {
     x: canvas.x + x * canvas.width,
