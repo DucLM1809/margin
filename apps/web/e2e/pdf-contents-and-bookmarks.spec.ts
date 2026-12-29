@@ -10,13 +10,11 @@ import {
   openBookmarks,
   openContents,
 } from "./contents";
-import { importAndOpen, PDFS, TEXT_PDF } from "./library";
+import { importAndOpen, PARTLY_SCANNED_PDF, PDFS, TEXT_PDF } from "./library";
 import { footer, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 
 const NO_OUTLINE_PDF = path.join(PDFS, "text-without-outline.pdf");
-/** 4 Pages without an outline; Pages 3 and 4 are only a picture. */
-const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 const pageSheet = (page: Page, number: number) =>
   page.getByTestId("page-frame").locator(`[data-page="${number}"]`);

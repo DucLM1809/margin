@@ -15,6 +15,8 @@ export const NO_COVER = path.join(FIXTURES, "synthetic/no-cover.epub");
 export const PDFS = path.resolve(import.meta.dirname, "../../../fixtures/pdf");
 /** "Letter 2" is the heading of Page 5, alone on its line and nowhere else. */
 export const TEXT_PDF = path.join(PDFS, "text-with-outline.pdf");
+/** 4 Pages without an outline; Pages 3 and 4 are only a picture. */
+export const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 /** The Library's Book cards. */
 export const bookCards = (page: Page) =>

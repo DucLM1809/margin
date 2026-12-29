@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
-import path from "node:path";
 import { isDesktop, notesLink } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import {
@@ -12,12 +11,9 @@ import {
   swatch,
   token,
 } from "./highlighting";
-import { importAndOpen, PDFS, TEXT_PDF } from "./library";
+import { importAndOpen, PARTLY_SCANNED_PDF, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { footer, turnPage } from "./reader-page";
-
-/** 4 Pages; Pages 3 and 4 are only a picture of text. */
-const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 const sheet = (page: Page, number: number) =>
   page.getByTestId("page-frame").locator(`[data-page="${number}"]`);

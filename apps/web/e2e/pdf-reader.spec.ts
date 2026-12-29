@@ -9,6 +9,7 @@ import {
   openBook,
   openDetail,
   NUMBERED,
+  PARTLY_SCANNED_PDF,
   PDFS,
   TEXT_PDF,
 } from "./library";
@@ -16,9 +17,6 @@ import { distance, dominant, pixelsIn, type Rgb, type ViewportBox } from "./pixe
 import { footer, footerPage, turnPage } from "./reader-page";
 import { settled } from "./reader-layout";
 import { choose, THEMES } from "./reading-controls";
-
-/** 4 Pages, 2 of them only a picture. */
-const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 /** Its text is readable only through one of pdf.js's character maps. */
 const JAPANESE_PDF = path.join(PDFS, "synthetic/japanese.pdf");

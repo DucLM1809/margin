@@ -1,15 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import path from "node:path";
 import { isDesktop } from "./app-layout";
 import { expectNoSeriousAxeIssues } from "./axe";
 import { token } from "./highlighting";
-import { importAndOpen, PDFS, TEXT_PDF } from "./library";
+import { importAndOpen, PARTLY_SCANNED_PDF, TEXT_PDF } from "./library";
 import { distance, fromHex, pixelsIn, type ViewportBox } from "./pixels";
 import { choose } from "./reading-controls";
 import { footer, turnPage } from "./reader-page";
-
-/** 4 Pages, 2 of them only a picture. */
-const PARTLY_SCANNED_PDF = path.join(PDFS, "partly-scanned.pdf");
 
 const field = (page: Page) => page.getByRole("combobox", { name: /^Search in / });
 const results = (page: Page) => page.getByRole("option");
