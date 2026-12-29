@@ -306,8 +306,12 @@ export async function startSync({
 
   async function syncOnce(deviceId: DeviceId): Promise<SyncOutcome> {
     const state = await write(() => syncStateFor({ db, deviceId }));
-    // Another tab left this Account: asking the API tells this tab, and the answer is dropped.
-    if (state === null) return pullAll({ deviceId, since: START_CURSOR });
+    if (state === null) {
+      // Another tab left this Account. Once the API has signed this Device out, asking it tells
+      // this tab; `pullAll` drops any page that comes instead.
+      const since = (await storedSyncState(db))?.cursor ?? START_CURSOR;
+      return pullAll({ deviceId, since });
+    }
     const pushed = await pushAll(deviceId);
     // Changes from other Devices still arrive when the API fails a push.
     if (pushed.status === "signed-out" || pushed.status === "offline") return pushed;
