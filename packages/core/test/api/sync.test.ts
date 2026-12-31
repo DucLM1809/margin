@@ -533,6 +533,23 @@ describe("Signing in to another Account", () => {
         expect(changes).toEqual([]);
       });
 
+      it("keeps changes made on the Account joined here, once back on the first", async () => {
+        const { laptop, phone, first, bookId, changed, deleted, bookmark } = await joinedAnother();
+        await phone.library.setNote({ highlightId: changed.id, note: "Edited" });
+        await phone.library.deleteHighlight(deleted.id);
+        await phone.library.removeBookmark(bookmark.id);
+        await phone.library.signOut();
+        await signIn(phone.library, first);
+        await syncAll(phone, laptop);
+
+        expect(await phone.library.highlights(bookId)).toMatchObject([
+          { id: changed.id, note: "Edited" },
+        ]);
+        expect(await phone.library.bookmarks(bookId)).toEqual([]);
+        expect(await laptop.library.highlights(bookId)).toEqual([changed, deleted]);
+        expect(await laptop.library.bookmarks(bookId)).toEqual([bookmark]);
+      });
+
       it("syncs changes to them again once back on the first Account", async () => {
         const { laptop, phone, first, bookId, changed, deleted, bookmark } = await joinedAnother();
         await phone.library.signOut();
