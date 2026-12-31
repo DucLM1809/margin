@@ -697,7 +697,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         if (!record || isDeleted(record)) return false;
         const at = stamp();
         await db.highlights.update(highlightId, { updatedAt: at, ...updateFor({ change, at }) });
-        await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
+        if (record.origin !== "earlier-account") {
+          await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
+        }
         return true;
       }),
     );
@@ -975,7 +977,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           if (!record || isDeleted(record)) return false;
           const now = Date.now();
           await db.bookmarks.update(bookmarkId, { deletedAt: now });
-          await db.outbox.add({ entity: "bookmark", id: bookmarkId, kind: "delete", at: now });
+          if (record.origin !== "earlier-account") {
+            await db.outbox.add({ entity: "bookmark", id: bookmarkId, kind: "delete", at: now });
+          }
           return true;
         }),
       );

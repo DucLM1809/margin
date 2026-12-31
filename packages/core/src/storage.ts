@@ -146,9 +146,11 @@ export type BookmarkRecord = (StoredEpub<InEpub<Bookmark>> | InPdf<Bookmark>) &
 /**
  * Where a Highlight or Bookmark came from: made on this Device, so Sync
  * sends it to whichever Account the Device signs in to, or brought by Sync
- * from another Device of the Account, which sent it.
+ * from another Device of the Account, which sent it. One brought from an
+ * Account the Device has since left is kept here, and changes to it don't
+ * sync, until that Account brings it again.
  */
-export type Origin = "made-here" | "synced";
+export type Origin = "made-here" | "synced" | "earlier-account";
 
 /**
  * A record that syncs is never removed: deleting it marks when (ms since the

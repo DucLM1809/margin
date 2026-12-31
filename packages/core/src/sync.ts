@@ -631,7 +631,7 @@ async function syncStateFor({
         ...(await highlightsAndBookmarksMadeHere({ db, at })),
         ...(await readingSettingsChangedHere({ db, at })),
       ];
-      await dropChangesFromOtherDevices(db);
+      await leaveToEarlierAccount(db);
       await forgetSettingsFromOtherDevices(db);
       // The Account joined now hands over its own from the start.
       await db.unknownLocations.clear();
@@ -671,16 +671,18 @@ async function syncStateFor({
 }
 
 /**
- * Forget the changes waiting to sync to Highlights and Bookmarks that came
- * from another Device: they belong to the Account the Device was signed in
- * to then, perhaps not the one it joins now.
+ * Leave the Highlights and Bookmarks that came from another Device to the
+ * Account the Device was signed in to then, perhaps not the one it joins now:
+ * forget the changes to them waiting to sync, and sync no later one until an
+ * Account brings them again.
  */
-async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
-  const [highlights, bookmarks] = await Promise.all([
-    db.highlights.filter(({ origin }) => origin === "synced").primaryKeys(),
-    db.bookmarks.filter(({ origin }) => origin === "synced").primaryKeys(),
-  ]);
-  const synced = { highlight: new Set<string>(highlights), bookmark: new Set(bookmarks) };
+async function leaveToEarlierAccount(db: MarginDatabase): Promise<void> {
+  const highlights = db.highlights.filter(({ origin }) => origin === "synced");
+  const bookmarks = db.bookmarks.filter(({ origin }) => origin === "synced");
+  const synced = {
+    highlight: new Set<string>(await highlights.primaryKeys()),
+    bookmark: new Set(await bookmarks.primaryKeys()),
+  };
   await db.outbox
     .filter(
       (change) =>
@@ -688,6 +690,8 @@ async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
         (change.entity === "bookmark" && synced.bookmark.has(change.id)),
     )
     .delete();
+  await highlights.modify({ origin: "earlier-account" });
+  await bookmarks.modify({ origin: "earlier-account" });
 }
 
 /**
