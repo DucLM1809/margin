@@ -1,9 +1,11 @@
 import { isRangeCfi, type RangeCfi } from "@margin/epub";
 import { describe, expect, it } from "vitest";
-import { API_BASE_PATH } from "../../src/api";
+import { ACCOUNT_PATH, API_BASE_PATH, AUTH_PATHS } from "../../src/api";
 import type { Library } from "../../src/index";
 import { buildEpub, cfiAt, text } from "../epub-builder";
 import { freshLibrary, importOne, openOne } from "../library-helper";
+import { freshDevice } from "../support/devices";
+import { holdNextAnswer } from "../support/hold-answer";
 import { accountStates, lastSignInToken, newAddress, signIn } from "../support/sign-in";
 
 const BOOK = {
@@ -168,6 +170,92 @@ describe("the Account", () => {
 
     expect(library.account()).toEqual({ status: "signed-in", email });
   });
+});
+
+describe.each(["this tab", "another tab"] as const)("An Account joined in %s", (joinedIn) => {
+  it.each([
+    {
+      request: "a refused refresh",
+      method: "POST",
+      path: AUTH_PATHS.refresh,
+      send: (tab: Library) => tab.checkAccount(),
+      leaveFirst: true,
+    },
+    {
+      request: "a sign-out",
+      method: "POST",
+      path: AUTH_PATHS.logout,
+      send: (tab: Library) => tab.signOut(),
+      leaveFirst: false,
+    },
+    {
+      request: "an Account deletion",
+      method: "DELETE",
+      path: ACCOUNT_PATH,
+      send: (tab: Library) => tab.deleteAccount(),
+      leaveFirst: false,
+    },
+  ] as const)(
+    "stays when the answer to $request sent before it arrives",
+    async ({ method, path, send, leaveFirst }) => {
+      const device = await freshDevice();
+      await signIn(device.library);
+      // Off, so no Sync run refreshes the session first.
+      await device.library.setSyncSwitch(false);
+      const { name, apiBase } = device;
+      // Opened offline, so its session is still to be refreshed.
+      await device.goOffline();
+      const thisTab = await freshLibrary(name, { apiBase });
+      await thisTab.checkAccount();
+      await device.goOnline();
+      if (leaveFirst) await device.library.signOut();
+      const answer = holdNextAnswer({ device, method, path });
+
+      const sent = send(thisTab);
+      await answer.held;
+      const joined = joinedIn === "this tab" ? thisTab : device.library;
+      const email = await signIn(joined);
+      answer.release();
+      await sent;
+
+      expect(joined.account()).toEqual({ status: "signed-in", email });
+      const reopened = await freshLibrary(name, { apiBase });
+      expect(reopened.account()).toEqual({ status: "signed-in", email });
+    },
+  );
+});
+
+describe("Leaving an Account", () => {
+  it.each([
+    {
+      request: "Sign out",
+      method: "POST",
+      path: AUTH_PATHS.logout,
+      send: (library: Library) => library.signOut(),
+    },
+    {
+      request: "Delete Account",
+      method: "DELETE",
+      path: ACCOUNT_PATH,
+      send: (library: Library) => library.deleteAccount(),
+    },
+  ] as const)(
+    "with $request is signed out here, though a Sync run learned of it first",
+    async ({ method, path, send }) => {
+      const device = await freshDevice();
+      await signIn(device.library);
+      const answer = holdNextAnswer({ device, method, path });
+
+      const sent = send(device.library);
+      await answer.held;
+      expect(await device.library.syncNow()).toEqual({ status: "signed-out" });
+      expect(device.library.account()).toEqual({ status: "signed-out-elsewhere" });
+      answer.release();
+      await sent;
+
+      expect(device.library.account()).toEqual({ status: "signed-out" });
+    },
+  );
 });
 
 describe("a sign-in link", () => {

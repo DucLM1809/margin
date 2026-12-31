@@ -22,6 +22,7 @@ import { buildEpub, cfiAt, text } from "../epub-builder";
 import { fixture } from "../fixtures";
 import { freshLibrary, importOne, openOne } from "../library-helper";
 import { freshDevice, type TestDevice } from "../support/devices";
+import { holdNextAnswer } from "../support/hold-answer";
 import { lastSignInToken, newAddress, signIn } from "../support/sign-in";
 
 const BOOK = {
@@ -627,6 +628,48 @@ describe("Signing in to another Account", () => {
     expect(await phone.library.pendingChanges()).toEqual([]);
   });
 
+  it("in another tab keeps a change waiting when this tab starts a Sync run as the first Device", async () => {
+    const phone = await freshDevice();
+    const tablet = await freshDevice();
+    const first = await signIn(phone.library);
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    const second = newAddress();
+    await signIn(tablet.library, second);
+    const book = await importOne(tablet.library, buildEpub(BOOK));
+    const highlight = await tablet.library.addHighlight({
+      bookId: book.id,
+      kind: "epub",
+      cfi: PASSAGE,
+      colour: "GREEN",
+      text: "aaaa",
+    });
+    if (!highlight) throw new Error("No Highlight");
+    await syncAll(tablet);
+    // Hidden, so no poll tells this tab of the switch before its run starts.
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const otherTab = await freshLibrary(phone.name, { apiBase: phone.apiBase });
+    await otherTab.signOut();
+    await signIn(otherTab, second);
+    expect(await otherTab.syncNow()).toEqual({ status: "synced" });
+    await phone.goOffline();
+    await otherTab.setNote({ highlightId: highlight.id, note: "Waiting" });
+    const waiting = await otherTab.pendingChanges();
+    const syncState = await storedSync(phone);
+    expect(phone.library.account()).toEqual({ status: "signed-in", email: first });
+
+    await phone.library.syncNow();
+
+    expect(waiting).toHaveLength(1);
+    expect(await otherTab.pendingChanges()).toEqual(waiting);
+    expect(await storedSync(phone)).toEqual(syncState);
+
+    await phone.goOnline();
+    await phone.library.syncNow();
+    expect(await phone.library.syncNow()).toEqual({ status: "synced" });
+    expect(phone.library.account()).toEqual({ status: "signed-in", email: second });
+    expect(await otherTab.pendingChanges()).toEqual([]);
+  });
+
   it("while a pull is on its way applies nothing of its answer", async () => {
     const [laptop, phone] = await twoDevices();
     const { id: bookId } = await importOnBoth({ laptop, phone, file: buildEpub(BOOK) });
@@ -653,6 +696,14 @@ describe("Signing in to another Account", () => {
   });
 });
 
+async function storedSync({ name }: TestDevice): Promise<unknown> {
+  const raw = new Dexie(name);
+  await raw.open();
+  const stored: unknown = await raw.table("settings").get("sync");
+  raw.close();
+  return stored;
+}
+
 /** The tab of a Device a test already has. */
 const thisTab = ({ library }: TestDevice) => Promise.resolve(library);
 
@@ -671,38 +722,6 @@ async function joinAnotherAccountUnsynced({
   const tab = await tabOf(device);
   await tab.signOut();
   return signIn(tab);
-}
-
-/**
- * Hold the answer to the Device's next push, or pull, until released, `held`
- * once it is on its way: the API's own, or a refusal in its place.
- */
-function holdNextAnswer({
-  device,
-  method = "POST",
-  answer = "own",
-}: {
-  device: TestDevice;
-  method?: "GET" | "POST";
-  answer?: "own" | "refusal";
-}): { held: Promise<void>; release: () => void } {
-  const send = window.fetch.bind(window);
-  let hold = () => {};
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (hold = resolve));
-  const released = new Promise<void>((resolve) => (release = resolve));
-  let holding = true;
-  vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
-    const isSync = typeof input === "string" && input.startsWith(`${device.apiBase}${SYNC_PATH}`);
-    if (!holding || !isSync || init?.method !== method) return send(input, init);
-    holding = false;
-    const response =
-      answer === "refusal" ? new Response(null, { status: 400 }) : await send(input, init);
-    hold();
-    await released;
-    return response;
-  });
-  return { held, release: () => release() };
 }
 
 describe("A change the API refuses", () => {

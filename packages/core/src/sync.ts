@@ -306,6 +306,12 @@ export async function startSync({
 
   async function syncOnce(deviceId: DeviceId): Promise<SyncOutcome> {
     const state = await write(() => syncStateFor({ db, deviceId }));
+    if (state === null) {
+      // Another tab left this Account. Once the API has signed this Device out, asking it tells
+      // this tab; `pullAll` drops any page that comes instead.
+      const since = (await storedSyncState(db))?.cursor ?? START_CURSOR;
+      return pullAll({ deviceId, since });
+    }
     const pushed = await pushAll(deviceId);
     // Changes from other Devices still arrive when the API fails a push.
     if (pushed.status === "signed-out" || pushed.status === "offline") return pushed;
@@ -581,6 +587,7 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
  * is on another Device until the Account says so. A Device signed in before
  * Highlights and Bookmarks synced sends its own once, and one signed in
  * before Books on Devices synced says once which Books' files are here.
+ * Null, with nothing written, when another Device is signed in here now.
  */
 async function syncStateFor({
   db,
@@ -588,7 +595,7 @@ async function syncStateFor({
 }: {
   db: MarginDatabase;
   deviceId: DeviceId;
-}): Promise<SyncState> {
+}): Promise<SyncState | null> {
   return db.transaction(
     "rw",
     [
@@ -601,6 +608,7 @@ async function syncStateFor({
       db.outbox,
     ],
     async () => {
+      if (!(await isSignedInAs({ db, deviceId }))) return null;
       const state = await storedSyncState(db);
       const at = Date.now();
       if (state?.deviceId === deviceId) {
