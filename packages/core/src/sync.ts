@@ -670,12 +670,7 @@ async function syncStateFor({
   );
 }
 
-/**
- * Leave the Highlights and Bookmarks that came from another Device to the
- * Account the Device was signed in to then, perhaps not the one it joins now:
- * forget the changes to them waiting to sync, and sync no later one until an
- * Account brings them again.
- */
+/** What came from another Device belongs to the Account signed in to then, perhaps not this one. */
 async function leaveToEarlierAccount(db: MarginDatabase): Promise<void> {
   const highlights = db.highlights.filter(({ origin }) => origin === "synced");
   const bookmarks = db.bookmarks.filter(({ origin }) => origin === "synced");

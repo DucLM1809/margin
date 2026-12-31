@@ -492,7 +492,6 @@ describe("Signing in to another Account", () => {
   describe.each(["epub", "pdf"] as const)(
     "with Highlights and Bookmarks of the first, in a Book of kind %s",
     (kind) => {
-      /** A phone holding two Highlights and a Bookmark a laptop made on the first Account, now on a second. */
       async function joinedAnother() {
         const first = newAddress();
         const laptop = await freshDevice();
@@ -761,7 +760,6 @@ describe("Signing in to another Account", () => {
   });
 });
 
-/** Two Highlights and a Bookmark made in a Book imported into a Library. */
 async function highlightsAndBookmarkIn({
   library,
   kind,
