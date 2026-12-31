@@ -1359,7 +1359,8 @@ function positionStampOf({
 /**
  * Keep a Highlight as the API has it: one not here, unless deleted, is added;
  * one here takes a deletion (a deletion wins over any change, whatever the
- * times), else each of its fields newer than the one here.
+ * times), else each of its fields newer than the one here. An earlier
+ * Account's becomes this Account's, so changes to it sync again.
  */
 async function applyHighlight({
   db,
@@ -1388,6 +1389,7 @@ async function applyHighlight({
     return changed;
   }
   if (local.origin === "earlier-account") {
+    // On `local` too: the newer fields below are put over it.
     local.origin = "synced";
     await db.highlights.put(local);
   }
@@ -1475,7 +1477,8 @@ function withNewerHighlightFields({
 
 /**
  * Keep a Bookmark as the API has it: one not here, unless deleted, is added;
- * one here takes a deletion.
+ * one here takes a deletion. An earlier Account's becomes this Account's, so
+ * changes to it sync again.
  */
 async function applyBookmark({
   db,
