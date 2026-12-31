@@ -146,9 +146,25 @@ export type BookmarkRecord = (StoredEpub<InEpub<Bookmark>> | InPdf<Bookmark>) &
 /**
  * Where a Highlight or Bookmark came from: made on this Device, so Sync
  * sends it to whichever Account the Device signs in to, or brought by Sync
- * from another Device of the Account, which sent it.
+ * from another Device of the Account, or of an earlier Account, which sent it.
+ * Changes to an earlier Account's stay on this Device.
  */
-export type Origin = "made-here" | "synced";
+export type Origin = "made-here" | "synced" | "earlier-account";
+
+/** Whether Sync sends the changes made here to a Highlight or Bookmark. */
+export function isChangeSent({ origin }: { origin: Origin }): boolean {
+  switch (origin) {
+    case "made-here":
+    case "synced":
+      return true;
+    case "earlier-account":
+      return false;
+    default: {
+      const _exhaustive: never = origin;
+      return _exhaustive;
+    }
+  }
+}
 
 /**
  * A record that syncs is never removed: deleting it marks when (ms since the

@@ -71,6 +71,7 @@ import {
   coverFileKey,
   epubTextOf,
   FileStore,
+  isChangeSent,
   isDeleted,
   keepStorage,
   openDatabase,
@@ -682,7 +683,8 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
 
   /**
    * Change one thing about a Highlight that isn't deleted, recording when, as
-   * a change to sync: its colour, its Note, or deleting it (a tombstone).
+   * a change to sync unless it is an earlier Account's: its colour, its Note,
+   * or deleting it (a tombstone).
    */
   async function changeHighlight({
     highlightId,
@@ -697,7 +699,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
         if (!record || isDeleted(record)) return false;
         const at = stamp();
         await db.highlights.update(highlightId, { updatedAt: at, ...updateFor({ change, at }) });
-        await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
+        if (isChangeSent(record)) {
+          await db.outbox.add({ entity: "highlight", id: highlightId, kind: change.kind, at });
+        }
         return true;
       }),
     );
@@ -975,7 +979,9 @@ export async function openLibrary(options: OpenLibraryOptions = {}): Promise<Lib
           if (!record || isDeleted(record)) return false;
           const now = Date.now();
           await db.bookmarks.update(bookmarkId, { deletedAt: now });
-          await db.outbox.add({ entity: "bookmark", id: bookmarkId, kind: "delete", at: now });
+          if (isChangeSent(record)) {
+            await db.outbox.add({ entity: "bookmark", id: bookmarkId, kind: "delete", at: now });
+          }
           return true;
         }),
       );

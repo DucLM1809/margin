@@ -631,7 +631,7 @@ async function syncStateFor({
         ...(await highlightsAndBookmarksMadeHere({ db, at })),
         ...(await readingSettingsChangedHere({ db, at })),
       ];
-      await dropChangesFromOtherDevices(db);
+      await leaveToEarlierAccount(db);
       await forgetSettingsFromOtherDevices(db);
       // The Account joined now hands over its own from the start.
       await db.unknownLocations.clear();
@@ -670,17 +670,14 @@ async function syncStateFor({
   );
 }
 
-/**
- * Forget the changes waiting to sync to Highlights and Bookmarks that came
- * from another Device: they belong to the Account the Device was signed in
- * to then, perhaps not the one it joins now.
- */
-async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
-  const [highlights, bookmarks] = await Promise.all([
-    db.highlights.filter(({ origin }) => origin === "synced").primaryKeys(),
-    db.bookmarks.filter(({ origin }) => origin === "synced").primaryKeys(),
-  ]);
-  const synced = { highlight: new Set<string>(highlights), bookmark: new Set(bookmarks) };
+/** What came from another Device belongs to the Account signed in to then, perhaps not this one. */
+async function leaveToEarlierAccount(db: MarginDatabase): Promise<void> {
+  const highlights = db.highlights.filter(({ origin }) => origin === "synced");
+  const bookmarks = db.bookmarks.filter(({ origin }) => origin === "synced");
+  const synced = {
+    highlight: new Set<string>(await highlights.primaryKeys()),
+    bookmark: new Set(await bookmarks.primaryKeys()),
+  };
   await db.outbox
     .filter(
       (change) =>
@@ -688,6 +685,8 @@ async function dropChangesFromOtherDevices(db: MarginDatabase): Promise<void> {
         (change.entity === "bookmark" && synced.bookmark.has(change.id)),
     )
     .delete();
+  await highlights.modify({ origin: "earlier-account" });
+  await bookmarks.modify({ origin: "earlier-account" });
 }
 
 /**
@@ -1360,7 +1359,8 @@ function positionStampOf({
 /**
  * Keep a Highlight as the API has it: one not here, unless deleted, is added;
  * one here takes a deletion (a deletion wins over any change, whatever the
- * times), else each of its fields newer than the one here.
+ * times), else each of its fields newer than the one here. An earlier
+ * Account's becomes this Account's, so changes to it sync again.
  */
 async function applyHighlight({
   db,
@@ -1387,6 +1387,11 @@ async function applyHighlight({
     if (!record) return [];
     await db.highlights.add(record);
     return changed;
+  }
+  if (local.origin === "earlier-account") {
+    // On `local` too: the newer fields below are put over it.
+    local.origin = "synced";
+    await db.highlights.put(local);
   }
   if (isDeleted(local)) return [];
   if (highlight.deletedAt !== null) {
@@ -1472,7 +1477,8 @@ function withNewerHighlightFields({
 
 /**
  * Keep a Bookmark as the API has it: one not here, unless deleted, is added;
- * one here takes a deletion.
+ * one here takes a deletion. An earlier Account's becomes this Account's, so
+ * changes to it sync again.
  */
 async function applyBookmark({
   db,
@@ -1494,6 +1500,9 @@ async function applyBookmark({
     const { location: _location, ...fields } = bookmark;
     await db.bookmarks.add({ ...fields, ...location, origin: "synced" });
     return changed;
+  }
+  if (local.origin === "earlier-account") {
+    await db.bookmarks.update(local.id, { origin: "synced" });
   }
   if (isDeleted(local) || bookmark.deletedAt === null) return [];
   await db.bookmarks.update(local.id, { deletedAt: bookmark.deletedAt });

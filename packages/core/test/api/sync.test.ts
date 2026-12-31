@@ -489,6 +489,87 @@ describe("Signing in to another Account", () => {
     expect(changes).toEqual([]);
   });
 
+  describe.each(["epub", "pdf"] as const)(
+    "with Highlights and Bookmarks of the first, in a Book of kind %s",
+    (kind) => {
+      async function joinedAnother() {
+        const first = newAddress();
+        const laptop = await freshDevice();
+        const phone = await freshDevice();
+        await signIn(laptop.library, first);
+        const made = await highlightsAndBookmarkIn({ library: laptop.library, kind });
+        await signIn(phone.library, first);
+        await syncAll(laptop, phone);
+        const second = newAddress();
+        await phone.library.signOut();
+        await signIn(phone.library, second);
+        await syncAll(phone);
+        return { laptop, phone, first, second, ...made };
+      }
+
+      it("sends the Account joined no change to them, and no deletion", async () => {
+        const { phone, second, bookId, changed, deleted, bookmark } = await joinedAnother();
+        const requests = vi.spyOn(window, "fetch");
+
+        await phone.library.setNote({ highlightId: changed.id, note: "Edited" });
+        await phone.library.recolourHighlight({ highlightId: changed.id, colour: "PINK" });
+        await phone.library.deleteHighlight(deleted.id);
+        await phone.library.removeBookmark(bookmark.id);
+        expect(await phone.library.pendingChanges()).toEqual([]);
+        await syncAll(phone);
+
+        const pushes = requests.mock.calls.filter(
+          ([url, init]) => url === `${phone.apiBase}${SYNC_PATH}` && init?.method === "POST",
+        );
+        expect(pushes).toEqual([]);
+        expect(await phone.library.highlights(bookId)).toMatchObject([
+          { id: changed.id, note: "Edited", colour: "PINK" },
+        ]);
+        expect(await phone.library.bookmarks(bookId)).toEqual([]);
+        const tablet = await freshDevice();
+        const changes = syncedChanges(tablet.library);
+        await signIn(tablet.library, second);
+        await syncAll(tablet);
+        expect(changes).toEqual([]);
+      });
+
+      it("keeps changes made on the Account joined here, once back on the first", async () => {
+        const { laptop, phone, first, bookId, changed, deleted, bookmark } = await joinedAnother();
+        await phone.library.setNote({ highlightId: changed.id, note: "Edited" });
+        await phone.library.deleteHighlight(deleted.id);
+        await phone.library.removeBookmark(bookmark.id);
+        await phone.library.signOut();
+        await signIn(phone.library, first);
+        await syncAll(phone, laptop);
+
+        expect(await phone.library.highlights(bookId)).toMatchObject([
+          { id: changed.id, note: "Edited" },
+        ]);
+        expect(await phone.library.bookmarks(bookId)).toEqual([]);
+        expect(await laptop.library.highlights(bookId)).toEqual([changed, deleted]);
+        expect(await laptop.library.bookmarks(bookId)).toEqual([bookmark]);
+      });
+
+      it("syncs changes to them again once back on the first Account", async () => {
+        const { laptop, phone, first, bookId, changed, deleted, bookmark } = await joinedAnother();
+        await phone.library.signOut();
+        await signIn(phone.library, first);
+        await syncAll(phone);
+
+        await phone.library.setNote({ highlightId: changed.id, note: "Edited" });
+        await phone.library.recolourHighlight({ highlightId: changed.id, colour: "PINK" });
+        await phone.library.deleteHighlight(deleted.id);
+        await phone.library.removeBookmark(bookmark.id);
+        await syncAll(phone, laptop);
+
+        expect(await laptop.library.highlights(bookId)).toMatchObject([
+          { id: changed.id, note: "Edited", colour: "PINK" },
+        ]);
+        expect(await laptop.library.bookmarks(bookId)).toEqual([]);
+      });
+    },
+  );
+
   it("while a push is on its way sends the Account joined nothing of the first's", async () => {
     const first = newAddress();
     const laptop = await freshDevice();
@@ -695,6 +776,37 @@ describe("Signing in to another Account", () => {
     expect(await phone.library.highlights(bookId)).toEqual([]);
   });
 });
+
+async function highlightsAndBookmarkIn({
+  library,
+  kind,
+}: {
+  library: Library;
+  kind: "epub" | "pdf";
+}) {
+  const file = kind === "epub" ? buildEpub(BOOK) : await fixture("text-with-outline.pdf");
+  const { id: bookId } = await importOne(library, file);
+  const shared = { bookId, text: "aaaa" };
+  const highlight = (at: "first" | "second") => {
+    const colour = "GREEN";
+    if (kind === "epub") {
+      const cfi = at === "first" ? PASSAGE : LATER_PASSAGE;
+      return library.addHighlight({ ...shared, kind, cfi, colour });
+    }
+    const page = at === "first" ? 5 : 6;
+    const range = { start: { page, offset: 0 }, end: { page, offset: 8 } };
+    return library.addHighlight({ ...shared, kind, ...range, colour });
+  };
+  const changed = await highlight("first");
+  const deleted = await highlight("second");
+  const bookmark = await library.addBookmark(
+    kind === "epub"
+      ? { ...shared, kind, cfi: cfiAt({ spine: 1, offset: 100 }) }
+      : { ...shared, kind, page: 5, offset: 0 },
+  );
+  if (!changed || !deleted || !bookmark) throw new Error("No Highlight or Bookmark");
+  return { bookId, changed, deleted, bookmark };
+}
 
 async function storedSync({ name }: TestDevice): Promise<unknown> {
   const raw = new Dexie(name);
