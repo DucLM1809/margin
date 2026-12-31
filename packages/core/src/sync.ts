@@ -1392,6 +1392,10 @@ async function applyHighlight({
     await db.highlights.add(record);
     return changed;
   }
+  if (local.origin === "earlier-account") {
+    local.origin = "synced";
+    await db.highlights.put(local);
+  }
   if (isDeleted(local)) return [];
   if (highlight.deletedAt !== null) {
     await db.highlights.update(local.id, { deletedAt: highlight.deletedAt });
@@ -1498,6 +1502,9 @@ async function applyBookmark({
     const { location: _location, ...fields } = bookmark;
     await db.bookmarks.add({ ...fields, ...location, origin: "synced" });
     return changed;
+  }
+  if (local.origin === "earlier-account") {
+    await db.bookmarks.update(local.id, { origin: "synced" });
   }
   if (isDeleted(local) || bookmark.deletedAt === null) return [];
   await db.bookmarks.update(local.id, { deletedAt: bookmark.deletedAt });
