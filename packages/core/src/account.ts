@@ -201,7 +201,6 @@ export async function openAccount({
   async function refresh(): Promise<AccountState> {
     if (state.status !== "signed-in") return state;
     const started = epoch;
-    const as = deviceId;
     const response = await inTurn(async () => {
       // Another tab may have refreshed while this one waited its turn; the
       // cookie it got is this one's too, so refreshing again is safe.
@@ -210,7 +209,7 @@ export async function openAccount({
     });
     if (started !== epoch || response === null) return state;
     if (response.status === 401) {
-      await forget({ as, where: "elsewhere" });
+      await forget({ as: deviceId, where: "elsewhere" });
       return state;
     }
     const refreshed = response.ok ? await sessionIn(response) : null;

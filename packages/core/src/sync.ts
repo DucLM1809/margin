@@ -587,6 +587,7 @@ async function storedSyncState(db: MarginDatabase): Promise<SyncState | null> {
  * is on another Device until the Account says so. A Device signed in before
  * Highlights and Bookmarks synced sends its own once, and one signed in
  * before Books on Devices synced says once which Books' files are here.
+ * Null, with nothing written, when another Device is signed in here now.
  */
 async function syncStateFor({
   db,

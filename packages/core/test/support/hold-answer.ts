@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { SYNC_PATH } from "../../src/api";
 import type { TestDevice } from "./devices";
 
+/** Hold the answer to a Device's next matching request, the API's own or a refusal, until `release`. */
 export function holdNextAnswer({
   device,
   method = "POST",
